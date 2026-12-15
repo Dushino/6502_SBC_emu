@@ -43,7 +43,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 2 | Technology check: SDL3 + Dear ImGui | A9 | done (manual check UI-1 by the author) |
 | 3 | Bus, memory and bank switching | A2 | done |
 | 4 | CPU: NMOS 6502 | A1 | done |
-| 5 | CPU: WDC 65C02 | A1 | planned |
+| 5 | CPU: WDC 65C02 | A1 | done |
 | 6 | Machine and timing | A7 | planned |
 | 7 | File formats | A4 | planned |
 | 8 | Configuration file and command line | A3 | planned |
@@ -143,8 +143,11 @@ All of this phase lives in `sbc-core` and runs without a window.
 - The 65C02 instructions and addressing modes, `RMB/SMB/BBR/BBS`, `WAI`,
   `STP`, 65C02 decimal mode with its extra cycle.
 - Reserved opcodes stop with an error.
-- **Tests:** unit tests for the new instructions; Klaus Dormann's 65C02
-  extended opcodes test; SingleStepTests for the WDC 65C02.
+- **Tests:** unit tests for the new instructions, `WAI` and `STP`; Klaus
+  Dormann's 6502 functional test and 65C02 extended opcodes test (its test
+  of reserved opcodes as NOPs is skipped, see
+  `crates/sbc-core/tests/data/klaus2m5/README.md`); SingleStepTests for the
+  WDC 65C02 except `WAI` and `STP`, which they do not cover.
 
 ### Step 6: Machine and timing
 

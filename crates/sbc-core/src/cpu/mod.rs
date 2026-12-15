@@ -1,5 +1,5 @@
-//! The CPU: MOS 6502 (NMOS), instruction by instruction with exact cycle
-//! counts (specification, section 5).
+//! The CPU: MOS 6502 (NMOS) or WDC 65C02, instruction by instruction with
+//! exact cycle counts (specification, section 5).
 //!
 //! The CPU reaches memory only through the [`CpuBus`] trait, implemented by
 //! the machine's [`Bus`](crate::bus::Bus) and, for tests, by [`FlatMemory`].
@@ -70,6 +70,8 @@ pub mod vectors {
 pub enum CpuKind {
     /// MOS 6502 (NMOS).
     Nmos6502,
+    /// WDC W65C02S.
+    Wdc65c02,
 }
 
 impl CpuKind {
@@ -77,8 +79,23 @@ impl CpuKind {
     pub fn opcodes(self) -> &'static [Option<OpInfo>; 256] {
         match self {
             CpuKind::Nmos6502 => &opcodes::NMOS_6502,
+            CpuKind::Wdc65c02 => &opcodes::WDC_65C02,
         }
     }
+
+    /// Whether this is the CMOS 65C02 rather than the NMOS 6502.
+    pub fn is_cmos(self) -> bool {
+        self == CpuKind::Wdc65c02
+    }
+}
+
+/// Why the CPU executes no instructions (65C02 only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Halt {
+    /// After `WAI`: waiting for an interrupt.
+    Waiting,
+    /// After `STP`: stopped until reset.
+    Stopped,
 }
 
 /// The CPU registers, as shown and edited by the debugger.
@@ -126,13 +143,20 @@ pub enum Step {
         /// Cycles taken (7).
         cycles: u32,
     },
-    /// The opcode at `address` is undocumented: nothing was executed and
-    /// the program counter still points at the opcode.
+    /// The opcode at `address` is undocumented or reserved: nothing was
+    /// executed and the program counter still points at the opcode.
     InvalidOpcode {
         /// Address of the opcode.
         address: u16,
         /// The opcode.
         opcode: u8,
+    },
+    /// The CPU is halted by `WAI` or `STP`; one cycle passed.
+    Halted {
+        /// Why the CPU is halted.
+        halt: Halt,
+        /// Cycles passed (1).
+        cycles: u32,
     },
 }
 
@@ -140,7 +164,9 @@ impl Step {
     /// Cycles taken by the step (0 for an invalid opcode).
     pub fn cycles(self) -> u32 {
         match self {
-            Step::Instruction { cycles, .. } | Step::Interrupt { cycles, .. } => cycles,
+            Step::Instruction { cycles, .. }
+            | Step::Interrupt { cycles, .. }
+            | Step::Halted { cycles, .. } => cycles,
             Step::InvalidOpcode { .. } => 0,
         }
     }
@@ -168,6 +194,8 @@ pub struct Cpu {
     /// The I flag as the interrupt logic sees it. `CLI`, `SEI` and `PLP`
     /// change it one instruction late, as on the real chip.
     irq_masked: bool,
+    /// Set by `WAI` and `STP`.
+    halt: Option<Halt>,
     /// Cycles since power-on.
     cycles: u64,
 }
@@ -188,6 +216,7 @@ impl Cpu {
             nmi_line: false,
             nmi_pending: false,
             irq_masked: true,
+            halt: None,
             cycles: 0,
         }
     }
@@ -226,6 +255,11 @@ impl Cpu {
         self.cycles
     }
 
+    /// Whether the CPU is halted by `WAI` or `STP`.
+    pub fn halt(&self) -> Option<Halt> {
+        self.halt
+    }
+
     /// Sets the level of the IRQ input (true = interrupt requested). IRQ is
     /// level-triggered: it is served while requested and not masked.
     pub fn set_irq(&mut self, active: bool) {
@@ -243,19 +277,36 @@ impl Cpu {
 
     /// Hardware reset: loads the program counter from the reset vector,
     /// disables interrupts and moves the stack pointer down by three, as the
-    /// real chip does. Takes 7 cycles.
+    /// real chip does; the 65C02 also clears decimal mode and leaves `WAI`
+    /// or `STP`. Takes 7 cycles.
     pub fn reset(&mut self, bus: &mut impl CpuBus) -> u32 {
         self.s = self.s.wrapping_sub(3);
         self.p |= flags::I;
+        if self.kind.is_cmos() {
+            self.p &= !flags::D;
+        }
         self.irq_masked = true;
         self.nmi_pending = false;
+        self.halt = None;
         self.pc = read_word(bus, vectors::RESET);
         self.cycles += u64::from(INTERRUPT_CYCLES);
         INTERRUPT_CYCLES
     }
 
     /// Executes one instruction, or serves a pending interrupt instead.
+    /// A CPU halted by `WAI` resumes when an interrupt is requested, even a
+    /// masked IRQ (then it continues with the next instruction); a CPU
+    /// halted by `STP` resumes only by reset.
     pub fn step(&mut self, bus: &mut impl CpuBus) -> Step {
+        if let Some(halt) = self.halt {
+            let wake = halt == Halt::Waiting && (self.nmi_pending || self.irq_line);
+            if wake {
+                self.halt = None;
+            } else {
+                self.cycles += 1;
+                return Step::Halted { halt, cycles: 1 };
+            }
+        }
         if self.nmi_pending {
             self.nmi_pending = false;
             return self.interrupt(bus, InterruptKind::Nmi);
@@ -286,11 +337,15 @@ impl Cpu {
     }
 
     /// The IRQ or NMI sequence: pushes PC and P (with B clear), disables
-    /// interrupts and jumps through the vector.
+    /// interrupts (the 65C02 also clears decimal mode) and jumps through the
+    /// vector.
     fn interrupt(&mut self, bus: &mut impl CpuBus, kind: InterruptKind) -> Step {
         self.push_word(bus, self.pc);
         self.push(bus, self.p | flags::U);
         self.p |= flags::I;
+        if self.kind.is_cmos() {
+            self.p &= !flags::D;
+        }
         self.irq_masked = true;
         self.pc = read_word(
             bus,

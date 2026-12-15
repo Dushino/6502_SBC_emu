@@ -20,12 +20,22 @@ fn memory_with(program: &[u8]) -> FlatMemory {
     memory
 }
 
-/// A reset CPU and its memory with `program` loaded.
+/// A reset NMOS 6502 and its memory with `program` loaded.
 fn start(program: &[u8]) -> (Cpu, FlatMemory) {
+    start_kind(CpuKind::Nmos6502, program)
+}
+
+/// A reset CPU of the given kind and its memory with `program` loaded.
+fn start_kind(kind: CpuKind, program: &[u8]) -> (Cpu, FlatMemory) {
     let mut memory = memory_with(program);
-    let mut cpu = Cpu::new(CpuKind::Nmos6502);
+    let mut cpu = Cpu::new(kind);
     cpu.reset(&mut memory);
     (cpu, memory)
+}
+
+/// A reset WDC 65C02 and its memory with `program` loaded.
+fn start_cmos(program: &[u8]) -> (Cpu, FlatMemory) {
+    start_kind(CpuKind::Wdc65c02, program)
 }
 
 /// Executes one instruction and returns its cycle count.
@@ -383,4 +393,173 @@ fn binary_overflow() {
     assert_ne!(registers.p & flags::V, 0);
     assert_ne!(registers.p & flags::N, 0);
     assert_eq!(registers.p & flags::C, 0);
+}
+
+// ---------------------------------------------------------------------------
+// WDC 65C02
+
+#[test]
+fn reserved_opcodes_are_invalid_on_the_65c02_too() {
+    let (mut cpu, mut memory) = start_cmos(&[0x02]);
+    assert_eq!(
+        cpu.step(&mut memory),
+        Step::InvalidOpcode {
+            address: ORIGIN,
+            opcode: 0x02
+        }
+    );
+}
+
+#[test]
+fn cmos_jmp_indirect_has_no_page_bug() {
+    let (mut cpu, mut memory) = start_cmos(&[0x6C, 0xFF, 0x10]);
+    memory.set(0x10FF, 0x34);
+    memory.set(0x1000, 0x99);
+    memory.set(0x1100, 0x12);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 6);
+    assert_eq!(cpu.registers().pc, 0x1234);
+}
+
+#[test]
+fn decimal_flag_is_cleared_by_reset_and_interrupts_on_the_65c02_only() {
+    for (kind, cleared) in [(CpuKind::Nmos6502, false), (CpuKind::Wdc65c02, true)] {
+        // SED; BRK
+        let (mut cpu, mut memory) = start_kind(kind, &[0xF8, 0x00, 0x00]);
+        step_cycles(&mut cpu, &mut memory);
+        step_cycles(&mut cpu, &mut memory);
+        assert_eq!(cpu.registers().p & flags::D == 0, cleared, "BRK, {kind:?}");
+
+        cpu.set_registers(Registers {
+            p: flags::D,
+            ..cpu.registers()
+        });
+        cpu.set_irq(true);
+        assert!(matches!(cpu.step(&mut memory), Step::Interrupt { .. }));
+        assert_eq!(cpu.registers().p & flags::D == 0, cleared, "IRQ, {kind:?}");
+
+        cpu.set_registers(Registers {
+            p: flags::D,
+            ..cpu.registers()
+        });
+        cpu.reset(&mut memory);
+        assert_eq!(
+            cpu.registers().p & flags::D == 0,
+            cleared,
+            "reset, {kind:?}"
+        );
+    }
+}
+
+#[test]
+fn cmos_decimal_mode_takes_one_more_cycle_and_sets_valid_flags() {
+    // SED; CLC; LDA #$99; ADC #$01
+    let (mut cpu, mut memory) = start_cmos(&[0xF8, 0x18, 0xA9, 0x99, 0x69, 0x01]);
+    for _ in 0..3 {
+        step_cycles(&mut cpu, &mut memory);
+    }
+    assert_eq!(
+        step_cycles(&mut cpu, &mut memory),
+        3,
+        "2 + 1 in decimal mode"
+    );
+    let registers = cpu.registers();
+    assert_eq!(registers.a, 0x00);
+    assert_ne!(
+        registers.p & flags::Z,
+        0,
+        "65C02: Z from the decimal result"
+    );
+    assert_ne!(registers.p & flags::C, 0);
+}
+
+#[test]
+fn bit_immediate_changes_only_z() {
+    // LDA #$01; BIT #$C0
+    let (mut cpu, mut memory) = start_cmos(&[0xA9, 0x01, 0x89, 0xC0]);
+    step_cycles(&mut cpu, &mut memory);
+    step_cycles(&mut cpu, &mut memory);
+    let p = cpu.registers().p;
+    assert_ne!(p & flags::Z, 0);
+    assert_eq!(p & (flags::N | flags::V), 0);
+}
+
+#[test]
+fn bbr_and_bbs_test_a_zero_page_bit() {
+    // BBS3 $10,+2; NOP; NOP; BBR3 $10,-7
+    let (mut cpu, mut memory) = start_cmos(&[0xBF, 0x10, 0x02, 0xEA, 0xEA, 0x3F, 0x10, 0xF9]);
+    memory.set(0x0010, 0x08);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 6, "taken");
+    assert_eq!(cpu.registers().pc, 0x0205);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 5, "not taken");
+    assert_eq!(cpu.registers().pc, 0x0208);
+}
+
+#[test]
+fn wai_waits_and_an_enabled_irq_is_served() {
+    // CLI; WAI; NOP
+    let (mut cpu, mut memory) = start_cmos(&[0x58, 0xCB, 0xEA]);
+    step_cycles(&mut cpu, &mut memory);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 3);
+    assert_eq!(cpu.halt(), Some(Halt::Waiting));
+    for _ in 0..5 {
+        assert_eq!(
+            cpu.step(&mut memory),
+            Step::Halted {
+                halt: Halt::Waiting,
+                cycles: 1
+            }
+        );
+    }
+    cpu.set_irq(true);
+    assert!(matches!(cpu.step(&mut memory), Step::Interrupt { .. }));
+    assert_eq!(cpu.halt(), None);
+    assert_eq!(memory.get(0x01FC), 0x02, "returns to the NOP at $0202");
+}
+
+#[test]
+fn wai_with_masked_irq_continues_with_the_next_instruction() {
+    // WAI; LDA #$42 (interrupts disabled after reset)
+    let (mut cpu, mut memory) = start_cmos(&[0xCB, 0xA9, 0x42]);
+    step_cycles(&mut cpu, &mut memory);
+    cpu.set_irq(true);
+    assert!(matches!(cpu.step(&mut memory), Step::Instruction { .. }));
+    assert_eq!(cpu.registers().a, 0x42);
+}
+
+#[test]
+fn wai_is_ended_by_nmi() {
+    let (mut cpu, mut memory) = start_cmos(&[0xCB]);
+    step_cycles(&mut cpu, &mut memory);
+    cpu.set_nmi(true);
+    assert!(matches!(
+        cpu.step(&mut memory),
+        Step::Interrupt {
+            kind: InterruptKind::Nmi,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn stp_stops_until_reset() {
+    let (mut cpu, mut memory) = start_cmos(&[0xDB]);
+    step_cycles(&mut cpu, &mut memory);
+    assert_eq!(cpu.halt(), Some(Halt::Stopped));
+    cpu.set_irq(true);
+    cpu.set_nmi(true);
+    let cycles = cpu.cycles();
+    for _ in 0..3 {
+        assert_eq!(
+            cpu.step(&mut memory),
+            Step::Halted {
+                halt: Halt::Stopped,
+                cycles: 1
+            },
+            "interrupts do not end STP"
+        );
+    }
+    assert_eq!(cpu.cycles(), cycles + 3, "time still passes");
+    cpu.reset(&mut memory);
+    assert_eq!(cpu.halt(), None);
+    assert_eq!(cpu.registers().pc, ORIGIN);
 }

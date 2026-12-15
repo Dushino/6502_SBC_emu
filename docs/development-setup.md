@@ -307,9 +307,9 @@ The script runs, in this order:
 Any warning printed by cargo also fails the check. When everything is fine,
 the script ends with `All checks passed.`
 
-**The first run downloads test data:** about 600 MB of CPU test cases
+**The first run downloads test data:** about 1.4 GB of CPU test cases
 (SingleStepTests) into the directory `test-data/`, which is not part of git.
-It needs an internet connection and takes a minute or two; later runs find
+It needs an internet connection and takes a few minutes; later runs find
 the files and skip the download.
 
 If only the formatting check fails, format the code and run the check again:

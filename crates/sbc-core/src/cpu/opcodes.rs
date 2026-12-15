@@ -1,5 +1,6 @@
 //! Instruction set tables: mnemonic, addressing mode and cycle count of
-//! every documented opcode. Undocumented opcodes have no entry.
+//! every documented opcode of the NMOS 6502 and the WDC 65C02.
+//! Undocumented and reserved opcodes have no entry.
 
 /// Instruction mnemonics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,6 +62,25 @@ pub enum Mnemonic {
     Txa,
     Txs,
     Tya,
+    // 65C02 additions
+    Bra,
+    Phx,
+    Phy,
+    Plx,
+    Ply,
+    Stz,
+    Trb,
+    Tsb,
+    Wai,
+    Stp,
+    /// Reset memory bit n (65C02).
+    Rmb(u8),
+    /// Set memory bit n (65C02).
+    Smb(u8),
+    /// Branch if memory bit n is reset (65C02).
+    Bbr(u8),
+    /// Branch if memory bit n is set (65C02).
+    Bbs(u8),
 }
 
 impl Mnemonic {
@@ -124,6 +144,28 @@ impl Mnemonic {
             Txa => "TXA",
             Txs => "TXS",
             Tya => "TYA",
+            Bra => "BRA",
+            Phx => "PHX",
+            Phy => "PHY",
+            Plx => "PLX",
+            Ply => "PLY",
+            Stz => "STZ",
+            Trb => "TRB",
+            Tsb => "TSB",
+            Wai => "WAI",
+            Stp => "STP",
+            Rmb(bit) => [
+                "RMB0", "RMB1", "RMB2", "RMB3", "RMB4", "RMB5", "RMB6", "RMB7",
+            ][usize::from(bit & 7)],
+            Smb(bit) => [
+                "SMB0", "SMB1", "SMB2", "SMB3", "SMB4", "SMB5", "SMB6", "SMB7",
+            ][usize::from(bit & 7)],
+            Bbr(bit) => [
+                "BBR0", "BBR1", "BBR2", "BBR3", "BBR4", "BBR5", "BBR6", "BBR7",
+            ][usize::from(bit & 7)],
+            Bbs(bit) => [
+                "BBS0", "BBS1", "BBS2", "BBS3", "BBS4", "BBS5", "BBS6", "BBS7",
+            ][usize::from(bit & 7)],
         }
     }
 }
@@ -157,6 +199,12 @@ pub enum AddressingMode {
     IndirectIndexedY,
     /// Branch offset, `$nnnn` as the target
     Relative,
+    /// `($nn)` (65C02)
+    ZeroPageIndirect,
+    /// `($nnnn,X)`, only `JMP` (65C02)
+    AbsoluteIndexedIndirect,
+    /// `$nn,$nnnn`: zero-page operand and branch offset, `BBR`/`BBS` (65C02)
+    ZeroPageRelative,
 }
 
 impl AddressingMode {
@@ -166,8 +214,13 @@ impl AddressingMode {
         match self {
             Implied | Accumulator => 0,
             Immediate | ZeroPage | ZeroPageX | ZeroPageY | IndexedIndirectX | IndirectIndexedY
-            | Relative => 1,
-            Absolute | AbsoluteX | AbsoluteY | Indirect => 2,
+            | Relative | ZeroPageIndirect => 1,
+            Absolute
+            | AbsoluteX
+            | AbsoluteY
+            | Indirect
+            | AbsoluteIndexedIndirect
+            | ZeroPageRelative => 2,
         }
     }
 }
@@ -185,33 +238,43 @@ pub struct OpInfo {
     pub page_penalty: bool,
 }
 
-/// Builds a 256-entry opcode table from a list of opcodes.
-const fn build(list: &[(u8, Mnemonic, AddressingMode, u8, bool)]) -> [Option<OpInfo>; 256] {
+/// One entry of an opcode list:
+/// (opcode, mnemonic, mode, cycles, page-crossing penalty).
+type Entry = (u8, Mnemonic, AddressingMode, u8, bool);
+
+/// Builds a 256-entry opcode table from a base list and a list of
+/// additions and changes; a later entry replaces an earlier one.
+const fn build(base: &[Entry], changes: &[Entry]) -> [Option<OpInfo>; 256] {
     let mut table = [None; 256];
-    let mut index = 0;
-    while index < list.len() {
-        let (opcode, mnemonic, mode, cycles, page_penalty) = list[index];
-        table[opcode as usize] = Some(OpInfo {
-            mnemonic,
-            mode,
-            cycles,
-            page_penalty,
-        });
-        index += 1;
+    let lists = [base, changes];
+    let mut list = 0;
+    while list < lists.len() {
+        let mut index = 0;
+        while index < lists[list].len() {
+            let (opcode, mnemonic, mode, cycles, page_penalty) = lists[list][index];
+            table[opcode as usize] = Some(OpInfo {
+                mnemonic,
+                mode,
+                cycles,
+                page_penalty,
+            });
+            index += 1;
+        }
+        list += 1;
     }
     table
 }
 
 use AddressingMode::{
-    Absolute as Abs, AbsoluteX as AbsX, AbsoluteY as AbsY, Accumulator as Acc, Immediate as Imm,
-    Implied as Imp, IndexedIndirectX as IzX, Indirect as Ind, IndirectIndexedY as IzY,
-    Relative as Rel, ZeroPage as Zp, ZeroPageX as ZpX, ZeroPageY as ZpY,
+    Absolute as Abs, AbsoluteIndexedIndirect as IaX, AbsoluteX as AbsX, AbsoluteY as AbsY,
+    Accumulator as Acc, Immediate as Imm, Implied as Imp, IndexedIndirectX as IzX, Indirect as Ind,
+    IndirectIndexedY as IzY, Relative as Rel, ZeroPage as Zp, ZeroPageIndirect as Zpi,
+    ZeroPageRelative as ZpR, ZeroPageX as ZpX, ZeroPageY as ZpY,
 };
 use Mnemonic::*;
 
-/// The 151 documented opcodes of the NMOS 6502:
-/// (opcode, mnemonic, mode, cycles, page-crossing penalty).
-const NMOS_6502_LIST: [(u8, Mnemonic, AddressingMode, u8, bool); 151] = [
+/// The 151 documented opcodes of the NMOS 6502.
+const NMOS_6502_LIST: [Entry; 151] = [
     (0x69, Adc, Imm, 2, false),
     (0x65, Adc, Zp, 3, false),
     (0x75, Adc, ZpX, 4, false),
@@ -365,8 +428,86 @@ const NMOS_6502_LIST: [(u8, Mnemonic, AddressingMode, u8, bool); 151] = [
     (0x98, Tya, Imp, 2, false),
 ];
 
+/// What the WDC 65C02 adds to and changes in the NMOS 6502 list: 61 new
+/// opcodes (212 in total) and new cycle counts for `JMP ($nnnn)` (the
+/// page bug is fixed) and the shifts and rotations with `$nnnn,X`.
+const WDC_65C02_CHANGES: [Entry; 66] = [
+    // Changed
+    (0x6C, Jmp, Ind, 6, false),
+    (0x1E, Asl, AbsX, 6, true),
+    (0x5E, Lsr, AbsX, 6, true),
+    (0x3E, Rol, AbsX, 6, true),
+    (0x7E, Ror, AbsX, 6, true),
+    // New addressing modes of existing instructions
+    (0x89, Bit, Imm, 2, false),
+    (0x34, Bit, ZpX, 4, false),
+    (0x3C, Bit, AbsX, 4, true),
+    (0x1A, Inc, Acc, 2, false),
+    (0x3A, Dec, Acc, 2, false),
+    (0x12, Ora, Zpi, 5, false),
+    (0x32, And, Zpi, 5, false),
+    (0x52, Eor, Zpi, 5, false),
+    (0x72, Adc, Zpi, 5, false),
+    (0x92, Sta, Zpi, 5, false),
+    (0xB2, Lda, Zpi, 5, false),
+    (0xD2, Cmp, Zpi, 5, false),
+    (0xF2, Sbc, Zpi, 5, false),
+    (0x7C, Jmp, IaX, 6, false),
+    // New instructions
+    (0x80, Bra, Rel, 2, false),
+    (0xDA, Phx, Imp, 3, false),
+    (0x5A, Phy, Imp, 3, false),
+    (0xFA, Plx, Imp, 4, false),
+    (0x7A, Ply, Imp, 4, false),
+    (0x64, Stz, Zp, 3, false),
+    (0x74, Stz, ZpX, 4, false),
+    (0x9C, Stz, Abs, 4, false),
+    (0x9E, Stz, AbsX, 5, false),
+    (0x14, Trb, Zp, 5, false),
+    (0x1C, Trb, Abs, 6, false),
+    (0x04, Tsb, Zp, 5, false),
+    (0x0C, Tsb, Abs, 6, false),
+    (0xCB, Wai, Imp, 3, false),
+    (0xDB, Stp, Imp, 3, false),
+    (0x07, Rmb(0), Zp, 5, false),
+    (0x17, Rmb(1), Zp, 5, false),
+    (0x27, Rmb(2), Zp, 5, false),
+    (0x37, Rmb(3), Zp, 5, false),
+    (0x47, Rmb(4), Zp, 5, false),
+    (0x57, Rmb(5), Zp, 5, false),
+    (0x67, Rmb(6), Zp, 5, false),
+    (0x77, Rmb(7), Zp, 5, false),
+    (0x87, Smb(0), Zp, 5, false),
+    (0x97, Smb(1), Zp, 5, false),
+    (0xA7, Smb(2), Zp, 5, false),
+    (0xB7, Smb(3), Zp, 5, false),
+    (0xC7, Smb(4), Zp, 5, false),
+    (0xD7, Smb(5), Zp, 5, false),
+    (0xE7, Smb(6), Zp, 5, false),
+    (0xF7, Smb(7), Zp, 5, false),
+    (0x0F, Bbr(0), ZpR, 5, false),
+    (0x1F, Bbr(1), ZpR, 5, false),
+    (0x2F, Bbr(2), ZpR, 5, false),
+    (0x3F, Bbr(3), ZpR, 5, false),
+    (0x4F, Bbr(4), ZpR, 5, false),
+    (0x5F, Bbr(5), ZpR, 5, false),
+    (0x6F, Bbr(6), ZpR, 5, false),
+    (0x7F, Bbr(7), ZpR, 5, false),
+    (0x8F, Bbs(0), ZpR, 5, false),
+    (0x9F, Bbs(1), ZpR, 5, false),
+    (0xAF, Bbs(2), ZpR, 5, false),
+    (0xBF, Bbs(3), ZpR, 5, false),
+    (0xCF, Bbs(4), ZpR, 5, false),
+    (0xDF, Bbs(5), ZpR, 5, false),
+    (0xEF, Bbs(6), ZpR, 5, false),
+    (0xFF, Bbs(7), ZpR, 5, false),
+];
+
 /// Opcode table of the NMOS 6502.
-pub static NMOS_6502: [Option<OpInfo>; 256] = build(&NMOS_6502_LIST);
+pub static NMOS_6502: [Option<OpInfo>; 256] = build(&NMOS_6502_LIST, &[]);
+
+/// Opcode table of the WDC 65C02.
+pub static WDC_65C02: [Option<OpInfo>; 256] = build(&NMOS_6502_LIST, &WDC_65C02_CHANGES);
 
 #[cfg(test)]
 mod tests {
@@ -380,6 +521,20 @@ mod tests {
             seen[usize::from(opcode)] = true;
         }
         assert_eq!(NMOS_6502.iter().filter(|op| op.is_some()).count(), 151);
+    }
+
+    #[test]
+    fn wdc_table_has_212_opcodes() {
+        assert_eq!(WDC_65C02.iter().filter(|op| op.is_some()).count(), 212);
+        let changed = WDC_65C02_CHANGES
+            .iter()
+            .filter(|(opcode, ..)| NMOS_6502[usize::from(*opcode)].is_some())
+            .count();
+        assert_eq!(changed, 5, "five NMOS opcodes have new cycle counts");
+        assert_eq!(WDC_65C02[0x6C].unwrap().cycles, 6);
+        assert_eq!(NMOS_6502[0x6C].unwrap().cycles, 5);
+        assert!(WDC_65C02[0x02].is_none(), "$02 is reserved");
+        assert_eq!(WDC_65C02[0xFF].unwrap().mnemonic, Mnemonic::Bbs(7));
     }
 
     #[test]
@@ -402,11 +557,16 @@ mod tests {
         assert_eq!(AddressingMode::IndirectIndexedY.operand_len(), 1);
         assert_eq!(AddressingMode::Absolute.operand_len(), 2);
         assert_eq!(AddressingMode::Indirect.operand_len(), 2);
+        assert_eq!(AddressingMode::ZeroPageIndirect.operand_len(), 1);
+        assert_eq!(AddressingMode::AbsoluteIndexedIndirect.operand_len(), 2);
+        assert_eq!(AddressingMode::ZeroPageRelative.operand_len(), 2);
     }
 
     #[test]
     fn mnemonic_names_are_upper_case() {
         assert_eq!(Mnemonic::Lda.as_str(), "LDA");
         assert_eq!(Mnemonic::Tya.as_str(), "TYA");
+        assert_eq!(Mnemonic::Rmb(3).as_str(), "RMB3");
+        assert_eq!(Mnemonic::Bbs(7).as_str(), "BBS7");
     }
 }

@@ -172,8 +172,10 @@ To test the machine without the bank 0 mirror, the line
 - Interrupts: `IRQ` is level-triggered, `NMI` is edge-triggered, both are
   checked between instructions. As on the real chip, a change of the I flag
   by `CLI`, `SEI` or `PLP` affects interrupts only after the next
-  instruction. `WAI` waits for an interrupt; `STP` halts the CPU until
-  reset.
+  instruction. `WAI` waits for an interrupt; when the interrupt is a
+  masked IRQ, the CPU continues with the next instruction without serving
+  it. `STP` halts the CPU until reset. Time passes while the CPU waits or
+  is stopped.
 
 ## 6. Memory
 

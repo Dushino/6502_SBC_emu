@@ -2,7 +2,7 @@
 //! instruction semantics.
 
 use super::opcodes::{AddressingMode, Mnemonic, OpInfo};
-use super::{Cpu, CpuBus, flags, read_word, vectors};
+use super::{Cpu, CpuBus, Halt, flags, read_word, vectors};
 
 /// Whether two addresses lie in different pages.
 fn page_crossed(a: u16, b: u16) -> bool {
@@ -93,20 +93,24 @@ impl Cpu {
                 cycles += extra;
             }
             Bit => {
-                let (value, _) = self.load(bus, info);
+                let (value, extra) = self.load(bus, info);
                 self.set_flag(flags::Z, self.a & value == 0);
-                self.set_flag(flags::N, value & 0x80 != 0);
-                self.set_flag(flags::V, value & 0x40 != 0);
+                // BIT #imm (65C02) changes only Z.
+                if mode != AddressingMode::Immediate {
+                    self.set_flag(flags::N, value & 0x80 != 0);
+                    self.set_flag(flags::V, value & 0x40 != 0);
+                }
+                cycles += extra;
             }
             Adc => {
                 let (value, extra) = self.load(bus, info);
                 self.adc(value);
-                cycles += extra;
+                cycles += extra + self.decimal_cycle();
             }
             Sbc => {
                 let (value, extra) = self.load(bus, info);
                 self.sbc(value);
-                cycles += extra;
+                cycles += extra + self.decimal_cycle();
             }
             Cmp => {
                 let (value, extra) = self.load(bus, info);
@@ -123,16 +127,20 @@ impl Cpu {
             }
 
             // Increments and decrements
-            Inc => self.modify(bus, mode, |cpu, value| {
-                let result = value.wrapping_add(1);
-                cpu.set_nz(result);
-                result
-            }),
-            Dec => self.modify(bus, mode, |cpu, value| {
-                let result = value.wrapping_sub(1);
-                cpu.set_nz(result);
-                result
-            }),
+            Inc => {
+                cycles += self.modify(bus, info, |cpu, value| {
+                    let result = value.wrapping_add(1);
+                    cpu.set_nz(result);
+                    result
+                })
+            }
+            Dec => {
+                cycles += self.modify(bus, info, |cpu, value| {
+                    let result = value.wrapping_sub(1);
+                    cpu.set_nz(result);
+                    result
+                })
+            }
             Inx => {
                 self.x = self.x.wrapping_add(1);
                 self.set_nz(self.x);
@@ -151,32 +159,40 @@ impl Cpu {
             }
 
             // Shifts and rotations
-            Asl => self.modify(bus, mode, |cpu, value| {
-                cpu.set_flag(flags::C, value & 0x80 != 0);
-                let result = value << 1;
-                cpu.set_nz(result);
-                result
-            }),
-            Lsr => self.modify(bus, mode, |cpu, value| {
-                cpu.set_flag(flags::C, value & 0x01 != 0);
-                let result = value >> 1;
-                cpu.set_nz(result);
-                result
-            }),
-            Rol => self.modify(bus, mode, |cpu, value| {
-                let carry_in = cpu.p & flags::C;
-                cpu.set_flag(flags::C, value & 0x80 != 0);
-                let result = (value << 1) | carry_in;
-                cpu.set_nz(result);
-                result
-            }),
-            Ror => self.modify(bus, mode, |cpu, value| {
-                let carry_in = (cpu.p & flags::C) << 7;
-                cpu.set_flag(flags::C, value & 0x01 != 0);
-                let result = (value >> 1) | carry_in;
-                cpu.set_nz(result);
-                result
-            }),
+            Asl => {
+                cycles += self.modify(bus, info, |cpu, value| {
+                    cpu.set_flag(flags::C, value & 0x80 != 0);
+                    let result = value << 1;
+                    cpu.set_nz(result);
+                    result
+                })
+            }
+            Lsr => {
+                cycles += self.modify(bus, info, |cpu, value| {
+                    cpu.set_flag(flags::C, value & 0x01 != 0);
+                    let result = value >> 1;
+                    cpu.set_nz(result);
+                    result
+                })
+            }
+            Rol => {
+                cycles += self.modify(bus, info, |cpu, value| {
+                    let carry_in = cpu.p & flags::C;
+                    cpu.set_flag(flags::C, value & 0x80 != 0);
+                    let result = (value << 1) | carry_in;
+                    cpu.set_nz(result);
+                    result
+                })
+            }
+            Ror => {
+                cycles += self.modify(bus, info, |cpu, value| {
+                    let carry_in = (cpu.p & flags::C) << 7;
+                    cpu.set_flag(flags::C, value & 0x01 != 0);
+                    let result = (value >> 1) | carry_in;
+                    cpu.set_nz(result);
+                    result
+                })
+            }
 
             // Jumps and subroutines
             Jmp => self.pc = self.effective_address(bus, mode).0,
@@ -205,6 +221,9 @@ impl Cpu {
                 self.push_word(bus, self.pc);
                 self.push(bus, self.p | flags::B | flags::U);
                 self.p |= flags::I;
+                if self.kind.is_cmos() {
+                    self.p &= !flags::D;
+                }
                 self.pc = read_word(bus, vectors::IRQ);
             }
 
@@ -228,8 +247,57 @@ impl Cpu {
             Clv => self.p &= !flags::V,
 
             Nop => {}
+
+            // 65C02 additions
+            Bra => cycles += self.branch(bus, true),
+            Phx => self.push(bus, self.x),
+            Phy => self.push(bus, self.y),
+            Plx => {
+                self.x = self.pull(bus);
+                self.set_nz(self.x);
+            }
+            Ply => {
+                self.y = self.pull(bus);
+                self.set_nz(self.y);
+            }
+            Stz => self.store(bus, mode, 0),
+            Tsb => {
+                cycles += self.modify(bus, info, |cpu, value| {
+                    cpu.set_flag(flags::Z, cpu.a & value == 0);
+                    value | cpu.a
+                });
+            }
+            Trb => {
+                cycles += self.modify(bus, info, |cpu, value| {
+                    cpu.set_flag(flags::Z, cpu.a & value == 0);
+                    value & !cpu.a
+                });
+            }
+            Rmb(bit) => {
+                self.modify(bus, info, |_, value| value & !(1 << bit));
+            }
+            Smb(bit) => {
+                self.modify(bus, info, |_, value| value | (1 << bit));
+            }
+            Bbr(bit) => cycles += self.branch_on_bit(bus, bit, false),
+            Bbs(bit) => cycles += self.branch_on_bit(bus, bit, true),
+            Wai => self.halt = Some(Halt::Waiting),
+            Stp => self.halt = Some(Halt::Stopped),
         }
         cycles
+    }
+
+    /// The extra cycle of `ADC` and `SBC` in decimal mode on the 65C02.
+    fn decimal_cycle(&self) -> u32 {
+        u32::from(self.kind.is_cmos() && self.p & flags::D != 0)
+    }
+
+    /// `BBR`/`BBS`: tests bit `bit` of a zero-page byte and branches when
+    /// it equals `set`. Returns the extra cycles of the branch.
+    fn branch_on_bit(&mut self, bus: &mut impl CpuBus, bit: u8, set: bool) -> u32 {
+        let address = u16::from(self.fetch(bus));
+        let value = bus.read(address);
+        self.branch(bus, (value >> bit) & 1 == u8::from(set))
     }
 
     /// Reads the byte at PC and advances PC.
@@ -280,10 +348,22 @@ impl Cpu {
             Indirect => {
                 let pointer = self.fetch_word(bus);
                 let low = bus.read(pointer);
-                // NMOS bug: the high byte comes from the same page.
-                let high_address = (pointer & 0xFF00) | (pointer.wrapping_add(1) & 0x00FF);
+                let high_address = if self.kind.is_cmos() {
+                    pointer.wrapping_add(1)
+                } else {
+                    // NMOS bug: the high byte comes from the same page.
+                    (pointer & 0xFF00) | (pointer.wrapping_add(1) & 0x00FF)
+                };
                 let high = bus.read(high_address);
                 (u16::from_le_bytes([low, high]), false)
+            }
+            ZeroPageIndirect => {
+                let pointer = self.fetch(bus);
+                (Self::zero_page_pointer(bus, pointer), false)
+            }
+            AbsoluteIndexedIndirect => {
+                let pointer = self.fetch_word(bus).wrapping_add(u16::from(self.x));
+                (read_word(bus, pointer), false)
             }
             IndexedIndirectX => {
                 let pointer = self.fetch(bus).wrapping_add(self.x);
@@ -295,7 +375,7 @@ impl Cpu {
                 let address = base.wrapping_add(u16::from(self.y));
                 (address, page_crossed(base, address))
             }
-            Implied | Accumulator | Relative => {
+            Implied | Accumulator | Relative | ZeroPageRelative => {
                 unreachable!("{mode:?} has no effective address")
             }
         }
@@ -314,21 +394,24 @@ impl Cpu {
         bus.write(address, value);
     }
 
-    /// Read-modify-write on the accumulator or a memory operand.
+    /// Read-modify-write on the accumulator or a memory operand; returns
+    /// the extra cycle for a page crossing, if the instruction has it.
     fn modify(
         &mut self,
         bus: &mut impl CpuBus,
-        mode: AddressingMode,
+        info: OpInfo,
         operation: impl FnOnce(&mut Self, u8) -> u8,
-    ) {
-        if mode == AddressingMode::Accumulator {
+    ) -> u32 {
+        if info.mode == AddressingMode::Accumulator {
             let value = self.a;
             self.a = operation(self, value);
+            0
         } else {
-            let (address, _) = self.effective_address(bus, mode);
+            let (address, crossed) = self.effective_address(bus, info.mode);
             let value = bus.read(address);
             let result = operation(self, value);
             bus.write(address, result);
+            u32::from(info.page_penalty && crossed)
         }
     }
 
@@ -363,18 +446,22 @@ impl Cpu {
     }
 
     fn adc(&mut self, value: u8) {
-        if self.p & flags::D != 0 {
-            self.adc_decimal_nmos(value);
-        } else {
+        if self.p & flags::D == 0 {
             self.adc_binary(value);
+        } else if self.kind.is_cmos() {
+            self.adc_decimal_cmos(value);
+        } else {
+            self.adc_decimal_nmos(value);
         }
     }
 
     fn sbc(&mut self, value: u8) {
-        if self.p & flags::D != 0 {
-            self.sbc_decimal_nmos(value);
-        } else {
+        if self.p & flags::D == 0 {
             self.adc_binary(!value);
+        } else if self.kind.is_cmos() {
+            self.sbc_decimal_cmos(value);
+        } else {
+            self.sbc_decimal_nmos(value);
         }
     }
 
@@ -436,5 +523,49 @@ impl Cpu {
 
         self.adc_binary(!value);
         self.a = result as u8;
+    }
+
+    /// Decimal addition of the 65C02: accumulator and C as on the 6502, V
+    /// from the intermediate result, N and Z from the final accumulator.
+    /// Algorithm from Bruce Clark, "Decimal Mode", appendix A, 6502.org.
+    fn adc_decimal_cmos(&mut self, value: u8) {
+        let a = self.a;
+        let carry = u16::from(self.p & flags::C);
+
+        let mut low = u16::from(a & 0x0F) + u16::from(value & 0x0F) + carry;
+        if low >= 0x0A {
+            low = ((low + 0x06) & 0x0F) + 0x10;
+        }
+        let mut sum = u16::from(a & 0xF0) + u16::from(value & 0xF0) + low;
+        let signed = i16::from((a & 0xF0) as i8) + i16::from((value & 0xF0) as i8) + low as i16;
+        self.set_flag(flags::V, !(-128..=127).contains(&signed));
+        if sum >= 0xA0 {
+            sum += 0x60;
+        }
+        self.set_flag(flags::C, sum >= 0x100);
+        self.a = sum as u8;
+        self.set_nz(self.a);
+    }
+
+    /// Decimal subtraction of the 65C02: V and C as in binary subtraction,
+    /// N and Z from the corrected accumulator.
+    /// Algorithm from Bruce Clark, "Decimal Mode", appendix A, 6502.org.
+    fn sbc_decimal_cmos(&mut self, value: u8) {
+        let a = i16::from(self.a);
+        let b = i16::from(value);
+        let carry = i16::from(self.p & flags::C);
+
+        let low = (a & 0x0F) - (b & 0x0F) + carry - 1;
+        let mut result = a - b + carry - 1;
+        if result < 0 {
+            result -= 0x60;
+        }
+        if low < 0 {
+            result -= 0x06;
+        }
+
+        self.adc_binary(!value);
+        self.a = result as u8;
+        self.set_nz(self.a);
     }
 }

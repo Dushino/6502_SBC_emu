@@ -150,8 +150,12 @@ Specification, section 5.
 | `cycles()` | Cycles since power-on |
 
 `Step` is one of: `Instruction` (address, opcode, cycles), `Interrupt`
-(kind, 7 cycles) or `InvalidOpcode` (nothing executed, PC still on the
-opcode).
+(kind, 7 cycles), `InvalidOpcode` (nothing executed, PC still on the
+opcode) or `Halted` (65C02 after `WAI` or `STP`: one cycle passes, so the
+machine can keep the peripherals running). `halt()` tells whether the CPU
+is halted.
+
+`CpuKind` selects the CPU: `Nmos6502` or `Wdc65c02`.
 
 The CPU reaches memory only through the `CpuBus` trait (`read`, `write`).
 The machine's `Bus` implements it; `FlatMemory` (64 KiB of plain RAM)
@@ -161,9 +165,13 @@ implements it for tests.
 
 `cpu/opcodes.rs` holds one table of 256 entries per CPU. An entry gives the
 mnemonic, the addressing mode, the base cycle count and whether a page
-crossing of an indexed read adds a cycle. Undocumented opcodes have no
-entry, which is how they are detected. The disassembler (step 12) will use
-the same tables.
+crossing of an indexed access adds a cycle. Undocumented and reserved
+opcodes have no entry, which is how they are detected. The disassembler
+(step 12) will use the same tables.
+
+The NMOS 6502 table has 151 opcodes. The 65C02 table is built from it plus
+a list of 66 changes: 61 new opcodes (212 in total) and new cycle counts for
+`JMP ($nnnn)` and the shifts and rotations with `$nnnn,X`.
 
 ### Execution
 
@@ -174,13 +182,20 @@ is on another page.
 
 Details that follow the real chip:
 
-- `JMP ($xxFF)` takes the high byte from `$xx00` (NMOS bug).
+- `JMP ($xxFF)` takes the high byte from `$xx00` (NMOS bug; fixed on the
+  65C02).
 - `JSR` reads the high byte of the target after pushing the return address.
 - Decimal mode of the NMOS 6502 for all inputs, including invalid BCD:
   `ADC` takes Z from the binary sum and N, V from the intermediate result;
   `SBC` keeps all flags of the binary subtraction (Bruce Clark, "Decimal
   Mode", 6502.org).
+- Decimal mode of the 65C02: one more cycle for `ADC` and `SBC`; N and Z
+  from the decimal result.
+- The 65C02 clears decimal mode on reset, interrupts and `BRK`; `BIT #imm`
+  changes only Z.
 - `CLI`, `SEI` and `PLP` change the interrupt mask one instruction late.
+- `WAI` halts until an interrupt is requested; with a masked IRQ the CPU
+  continues with the next instruction. `STP` halts until reset.
 - P has no B bit: `PHP` and `BRK` push it as 1, interrupts as 0; the unused
   bit 5 always reads as 1.
 
@@ -193,8 +208,8 @@ branch that does not cross a page.
 | Test | Where | What |
 | --- | --- | --- |
 | Unit tests | `cpu/tests.rs` | Reset, interrupts, cycle counts, decimal examples, special cases |
-| Klaus Dormann's functional test | `tests/klaus_functional.rs` | A 6502 program testing every documented instruction; it ends at `$3469` when everything passed. The binary and its listing are in `tests/data/klaus2m5/` (GPL-3.0) |
-| SingleStepTests | `tests/single_step.rs` | 10,000 random cases per documented opcode: registers, memory and cycle count after one instruction. Data downloaded to `test-data/` by `scripts/fetch-test-data.sh` (MIT), pinned to one commit |
+| Klaus Dormann's functional tests | `tests/klaus_functional.rs` | Programs testing every documented instruction: the 6502 test on both CPUs, the 65C02 extended opcodes test on the 65C02. Binaries, listings and notes in `tests/data/klaus2m5/` (GPL-3.0) |
+| SingleStepTests | `tests/single_step.rs` | 10,000 random cases per documented opcode (151 for the 6502, 210 for the 65C02 without `WAI` and `STP`): registers, memory and cycle count after one instruction. Data downloaded to `test-data/` by `scripts/fetch-test-data.sh` (MIT), pinned to one commit |
 
 ## User interface libraries
 

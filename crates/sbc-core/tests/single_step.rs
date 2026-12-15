@@ -123,12 +123,13 @@ fn run_file(kind: CpuKind, path: &Path) -> (Vec<String>, usize) {
     (failures, cases.len())
 }
 
-/// Runs the SingleStepTests of all documented opcodes of `kind`, in
-/// parallel.
-fn run_all(kind: CpuKind, cpu_dir: &str) {
+/// Runs the SingleStepTests of all documented opcodes of `kind` except
+/// `excluded`, in parallel.
+fn run_all(kind: CpuKind, cpu_dir: &str, excluded: &[u8]) {
     let dir = data_dir(cpu_dir);
     let opcodes: Vec<u8> = (0..=255u8)
         .filter(|&opcode| kind.opcodes()[usize::from(opcode)].is_some())
+        .filter(|opcode| !excluded.contains(opcode))
         .collect();
     let missing: Vec<String> = opcodes
         .iter()
@@ -185,5 +186,12 @@ fn run_all(kind: CpuKind, cpu_dir: &str) {
 
 #[test]
 fn nmos_6502_single_step_tests() {
-    run_all(CpuKind::Nmos6502, "6502");
+    run_all(CpuKind::Nmos6502, "6502", &[]);
+}
+
+#[test]
+fn wdc_65c02_single_step_tests() {
+    // WAI and STP halt the CPU; the SingleStepTests do not cover them
+    // (their files are empty). The unit tests in `cpu/tests.rs` do.
+    run_all(CpuKind::Wdc65c02, "wdc65c02", &[0xCB, 0xDB]);
 }
