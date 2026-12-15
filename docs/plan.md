@@ -1,0 +1,358 @@
+# Implementation plan
+
+The order in which the emulator is built. It implements the
+[specification](specification.md) along the [project areas](areas.md)
+(A1–A11) and the decisions D1–D6 made there.
+
+**Status:** proposal for review, December 2026.
+
+## How every step is done
+
+1. Implement the step and write tests for every change.
+2. Run the whole check: `scripts/check.sh` (formatting, Clippy, all tests).
+   If anything fails, fix it and run the check again until it passes.
+3. Update the documentation and [todo.md](../todo.md); mark the step in the
+   table below.
+4. Propose a commit message and wait until the author commits and says to
+   continue.
+
+Bugs and new requirements found during a step go into `todo.md` first.
+
+### Documents that grow with the steps
+
+| Document | Contents |
+| --- | --- |
+| `docs/manual.md` | User manual: starting the emulator, configuration reference, debugger, windows |
+| `docs/architecture.md` | Developer documentation: crates, modules, main types, how the parts work together |
+| [development-setup.md](development-setup.md) | Preparing the development environment |
+
+### Test data
+
+| Data | Licence | Where |
+| --- | --- | --- |
+| Klaus Dormann's functional tests (6502, 65C02 extended opcodes, decimal mode) | GPL-3.0 | Stored in the repository with attribution, `tests/data/` |
+| Tom Harte's SingleStepTests (`65x02`) | MIT | Too large to store; downloaded by `scripts/fetch-test-data.sh` into a directory ignored by git |
+| Our own test ROMs | GPL-3.0 | Sources for ca65 and the assembled binaries stored in the repository, so the tests do not need cc65 |
+
+## Overview
+
+| Step | Title | Areas | Status |
+| --- | --- | --- | --- |
+| 1 | Workspace and check script | A10 | planned |
+| 2 | Technology check: SDL3 + Dear ImGui | A9 | planned |
+| 3 | Bus, memory and bank switching | A2 | planned |
+| 4 | CPU: NMOS 6502 | A1 | planned |
+| 5 | CPU: WDC 65C02 | A1 | planned |
+| 6 | Machine and timing | A7 | planned |
+| 7 | File formats | A4 | planned |
+| 8 | Configuration file and command line | A3 | planned |
+| 9 | 6522 VIA, part 1: ports, timers, interrupts | A5 | planned |
+| 10 | 6551 ACIA (W65C51N) | A5 | planned |
+| 11 | VGA4 | A5 | planned |
+| 12 | Debugger core, part 1: disassembler, execution control, breakpoints | A8 | planned |
+| 13 | Debugger core, part 2: watchpoints, warnings, trace, stopwatch | A8 | planned |
+| 14 | End-to-end test of the G3 machine | A10 | planned |
+| 15 | Serial port | A6 | planned |
+| 16 | Main window and run loop | A9 | planned |
+| 17 | Debugger panels | A9 | planned |
+| 18 | G3 peripheral windows | A9 | planned |
+| 19 | *Load program* dialog and power cycle | A9 | planned |
+| 20 | First run with the real BIOS and ESP32 | all | planned |
+| 21 | 6522 VIA, part 2: handshake, shift register | A5, A9 | planned |
+| 22 | `PORT_IN` and `PORT_OUT` | A5, A9 | planned |
+| 23 | 6520 PIA | A5, A9 | planned |
+| 24 | 6526 CIA | A5, A9 | planned |
+
+After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
+peripherals the reference machine does not need.
+
+## Phase 1 — Foundation
+
+### Step 1: Workspace and check script
+
+**Goal:** an empty but complete project that builds and tests.
+
+- Cargo workspace with the crates `sbc-core`, `sbc-host` and `sbc-emu` (D2).
+  `sbc-emu` only prints its version and usage.
+- `scripts/check.sh`: `cargo fmt --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace`.
+- Formatting and Clippy settings.
+- **Tests:** one trivial test per crate, to prove the check runs them.
+- **Documentation:** setup guide section 8 (build, test, check);
+  `docs/architecture.md` (crate layout); README build section.
+
+### Step 2: Technology check: SDL3 + Dear ImGui
+
+**Goal:** prove decision D1 before any user interface work depends on it.
+
+- `sbc-emu` opens an SDL3 window with Dear ImGui: docking enabled and a demo
+  window that can be dragged out as a separate desktop window and back.
+- Exact versions pinned in `Cargo.toml`.
+- Find out which system packages the build needs. **The author installs
+  them** following the new section 6 of the setup guide.
+- If the check fails, the step stops and D1 is decided again together.
+- **Tests:** the workspace check still passes; a manual check list
+  (window opens, docking works, a window can leave the main window and
+  return) carried out by the author.
+- **Documentation:** setup guide section 6; `docs/architecture.md`
+  (user interface libraries).
+
+## Phase 2 — Emulation core
+
+All of this phase lives in `sbc-core` and runs without a window.
+
+### Step 3: Bus, memory and bank switching
+
+**Goal:** the address space of the machine.
+
+- The common device interface: read, write, side-effect-free peek, advance
+  by n cycles, IRQ output, reset.
+- RAM, ROM (content given directly; files come in step 7), unmapped
+  addresses (`$FF`).
+- Mirroring with the alignment rule, overlap rules.
+- `MBANK` with the banked window and `RAM BANK <n>` mirrors.
+- Bus events for later use by the debugger: unmapped access, write to ROM.
+- **Tests:** decoding, mirroring, alignment and overlap errors, bank
+  switching including the G3 example from the specification (6.3), events.
+
+### Step 4: CPU: NMOS 6502
+
+**Goal:** a complete, cycle-counted NMOS 6502.
+
+- All documented instructions and addressing modes, exact cycle counts
+  including page-crossing and branch penalties, NMOS decimal mode, the
+  `JMP ($xxFF)` behaviour.
+- IRQ, NMI, reset, `BRK`.
+- Undocumented opcodes stop with an error.
+- **Tests:** unit tests per instruction group; Klaus Dormann's 6502
+  functional test and decimal test; SingleStepTests for all documented
+  opcodes (final registers, memory and cycle count; the cycle-by-cycle bus
+  activity is not compared because dummy accesses are not emulated).
+- `scripts/fetch-test-data.sh` downloads the SingleStepTests.
+
+### Step 5: CPU: WDC 65C02
+
+**Goal:** the CPU of the reference machine.
+
+- The 65C02 instructions and addressing modes, `RMB/SMB/BBR/BBS`, `WAI`,
+  `STP`, 65C02 decimal mode with its extra cycle.
+- Reserved opcodes stop with an error.
+- **Tests:** unit tests for the new instructions; Klaus Dormann's 65C02
+  extended opcodes test; SingleStepTests for the WDC 65C02.
+
+### Step 6: Machine and timing
+
+**Goal:** the machine as a whole, without peripherals yet.
+
+- The machine: CPU, bus, devices, IRQ as a wired AND of all device outputs,
+  NMI edge.
+- Power-on, reset.
+- Run for a given number of cycles; the pacing calculation (cycles owed
+  for the elapsed time and `CLOCK`); measuring the effective speed.
+- **Tests:** IRQ wiring with fake devices, reset behaviour (RAM kept),
+  pacing arithmetic with a simulated clock.
+
+### Step 7: File formats
+
+**Goal:** everything the emulator reads from files.
+
+- ROM image with `OFFSET` and the size check.
+- Atari `.com` / `.xex` loader: segments, repeated `$FFFF` headers, bank
+  selection, all-or-nothing loading, errors for ROM, devices and unmapped
+  addresses.
+- ld65 label files; symbols starting with `__` ignored.
+- Font file (exactly 2048 bytes).
+- **Tests:** valid files, truncated files, wrong sizes, a segment hitting
+  ROM; a `.com` file and a label file produced by ca65/ld65 (stored in the
+  repository).
+
+### Step 8: Configuration file and command line
+
+**Goal:** the machine is built from a configuration file.
+
+- Parser with error messages (file, line): numbers, comments, quoted paths,
+  paths relative to the configuration file.
+- System items `CPU`, `CLOCK`, `VGA_SCALE`, `LABELS`, `LOAD`.
+- Address items for the types implemented so far (`RAM`, `ROM`, `MBANK`);
+  the other types are recognised and reported as "not implemented yet"
+  until their step.
+- Command line `<config-file> --load <file>:<bank> --labels <file>`.
+- Building the machine and power cycle (rebuild from configuration and
+  command line).
+- **Tests:** a valid configuration of every kind, every error message,
+  the order of loads (configuration first, then command line).
+- **Documentation:** `docs/manual.md` begins: starting the emulator and the
+  configuration reference.
+
+## Phase 3 — Peripherals of the reference machine
+
+### Step 9: 6522 VIA, part 1: ports, timers, interrupts
+
+**Goal:** everything the BIOS uses from the VIA.
+
+- Ports A and B with data direction registers; pin state as seen from
+  outside (for the window later).
+- Timer 1 one-shot and free-run with PB7 output, timer 2 one-shot and PB6
+  pulse counting.
+- Interrupt flag and enable registers, IRQ output.
+- Control lines and the shift register are only stored as registers; their
+  function comes in step 21.
+- **Tests:** register-level tests, timer timing in cycles, the BIOS set-up of
+  the 100 Hz timer at 6.125 MHz.
+
+### Step 10: 6551 ACIA (W65C51N)
+
+**Goal:** the ACIA with the serial link interface.
+
+- Registers, programmed reset, frame format and baud rate from the
+  control and command registers.
+- Transmitter: frame duration in cycles, the WDC "transmit register empty"
+  behaviour, transmit overrun warning.
+- Receiver: bytes paced by the baud rate, overrun flag, receive interrupt.
+- Modem lines as specified.
+- The serial link interface with a fake for tests; the terminal back end
+  (buffer for the terminal window).
+- Usual baud rates only on the serial device; a warning for the others.
+- **Tests:** transmit and receive timing, overrun cases, interrupts, baud
+  rate changes passed to the link, warnings.
+
+### Step 11: VGA4
+
+**Goal:** the video adapter.
+
+- The four areas as write overlays over RAM or ROM; reads from what lies
+  under them.
+- Video RAM with power-on content and the optional font file.
+- Picture: 320 × 240 pixels in memory, colours `BBGGGRRR`.
+- **Tests:** writes reach both RAM and video RAM, reads come from RAM or ROM,
+  the font copy through ROM as the BIOS does it, pixel tests of the picture.
+
+### Step 12: Debugger core, part 1: disassembler, execution control, breakpoints
+
+**Goal:** the base of the debugger.
+
+- Disassembler for both CPUs, with labels.
+- Run, pause, step into, step over, step out, run to cursor.
+- Breakpoints at an address or label.
+- **Tests:** disassembly of every opcode of both CPUs; every kind of step
+  on small programs; breakpoints.
+
+### Step 13: Debugger core, part 2: watchpoints, warnings, trace, stopwatch
+
+**Goal:** the rest of the debugger core.
+
+- Watchpoints for read, write and access on an address or range.
+- Automatic stops and warnings from the table in the specification
+  (section 9.3), each switchable; the messages list.
+- Trace of the last executed instructions; stopwatch.
+- **Tests:** every stop condition and warning; trace contents; stopwatch.
+
+### Step 14: End-to-end test of the G3 machine
+
+**Goal:** prove that the parts work together before the user interface exists.
+
+- A test ROM written for ca65 for a G3 configuration: VIA 100 Hz interrupt,
+  ACIA echo through the fake link, writes to video RAM, bank switching.
+- The test runs the machine from a configuration file and checks memory,
+  the received bytes and the picture.
+- **Tests:** the end-to-end test itself.
+- **Documentation:** `docs/architecture.md` updated with the whole core.
+
+## Phase 4 — Host
+
+### Step 15: Serial port
+
+**Goal:** the ACIA talks to a real serial device.
+
+- `sbc-host`: the serial link interface on the `serialport` crate (D4): open,
+  set baud rate and frame format, non-blocking send and receive.
+- Clear messages when the port cannot be opened.
+- **Tests:** automated tests over a pseudo-terminal pair; a manual test with
+  the ESP32 described in the manual.
+
+## Phase 5 — User interface
+
+### Step 16: Main window and run loop
+
+**Goal:** the emulator runs a configuration in a window.
+
+- Main window with menu, toolbar (run, pause, steps, Reset, NMI, IRQ,
+  maximum speed) and status bar (state, PC, cycles, effective speed).
+- The run loop in a single thread (D3): every frame runs the cycles owed,
+  then draws.
+- Messages panel; layout saved per configuration file.
+- **Tests:** the logic behind the toolbar and status bar; manual check list.
+
+### Step 17: Debugger panels
+
+**Goal:** the debugger in the window.
+
+- Registers and flags (editable while paused), disassembly with breakpoint
+  markers and run to cursor, memory view (CPU view or a chosen bank,
+  editable), stack, breakpoints and watchpoints, trace, stopwatch.
+- **Tests:** the logic behind the panels (formatting, editing, address
+  input with labels); manual check list.
+
+### Step 18: G3 peripheral windows
+
+**Goal:** windows for the peripherals of the reference machine.
+
+- VGA display with the scale factor.
+- ACIA terminal window (when no serial device is configured).
+- VIA window as in the mockup: pins with direction and level, clickable
+  inputs, registers, IRQ state.
+- `MBANK` window: the selected bank.
+- **Tests:** the logic behind the windows (pin states, clicks); manual check
+  list.
+
+### Step 19: *Load program* dialog and power cycle
+
+**Goal:** the last GUI functions from the specification.
+
+- File browser drawn with Dear ImGui (D5) with bank selection; loading allowed
+  while paused.
+- *File → Power cycle*.
+- **Tests:** the file browser logic (listing, filtering, navigation) on a
+  temporary directory; manual check list.
+
+### Step 20: First run with the real BIOS and ESP32
+
+**Goal:** the emulator does the job it was made for.
+
+- A G3 configuration file in the repository (`configs/`).
+- The author runs the real BIOS with the ESP32 connected; problems found go
+  into `todo.md` and are fixed.
+- **Documentation:** `docs/manual.md` complete for everything implemented;
+  the manual check lists collected in one document.
+
+## Phase 6 — Further peripherals
+
+Each step adds the chip logic, its window and its configuration type, with
+register-level tests and the manual check list for the window.
+
+### Step 21: 6522 VIA, part 2: handshake, shift register
+
+Control lines CA1, CA2, CB1, CB2 with handshake modes; the shift register
+modes; clickable control lines in the window.
+
+### Step 22: `PORT_IN` and `PORT_OUT`
+
+Input port with switch and push-button bits, output port with LEDs.
+
+### Step 23: 6520 PIA
+
+Ports, control registers, CA1/CA2/CB1/CB2, IRQA and IRQB.
+
+### Step 24: 6526 CIA
+
+Ports, timers A and B, time-of-day clock, internal serial shift register,
+interrupt control.
+
+## Later
+
+Not planned in detail yet:
+
+- RIOT (deferred, see `todo.md`).
+- Windows port.
+- Source-level debugging using the ld65 debug file (`.dbg`).
