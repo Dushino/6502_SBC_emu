@@ -6,8 +6,8 @@ Follow the sections in order.
 
 - **Target system:** Xubuntu 26.04 LTS. The same steps work on Ubuntu 26.04
   and other Ubuntu-based distributions.
-- **Verified:** sections 1–5 on Xubuntu 26.04.1 LTS, December 2026
-  (rustup 1.29.3, Rust 1.100.1).
+- **Verified:** sections 1–6, 8 and 9 on Xubuntu 26.04.1 LTS, December 2026
+  (rustup 1.29.3, Rust 1.100.1, SDL 3.4.22, Dear ImGui 1.93.1).
 - **Time needed:** about 15 minutes, mostly waiting for downloads.
 - **You need:** an internet connection and your user password (for `sudo`).
 
@@ -18,7 +18,7 @@ Follow the sections in order.
 | C/C++ compiler and build tools | Rust uses them to link programs; Dear ImGui is a C++ library that gets compiled during the build | 3 |
 | `pkg-config`, `cmake` | Help the build find and compile C libraries such as SDL | 3 |
 | Rust toolchain (`rustup`, `rustc`, `cargo`) | Compiler and build tool for the project | 4 |
-| SDL and Dear ImGui dependencies | Graphics and user interface | 6 (pending) |
+| Development files of X11 and OpenGL | SDL3 is compiled during the build and needs them to open windows | 6 |
 | Visual Studio Code with extensions | Editor with Rust support and a debugger | 7 |
 | Membership in the `dialout` group | Access to the USB serial adapter for the ACIA | 9 |
 
@@ -162,11 +162,68 @@ cd ~
 rm -rf /tmp/hello-rust
 ```
 
-## 6. Graphics libraries (SDL, Dear ImGui)
+## 6. Graphics libraries (SDL3, Dear ImGui)
 
-**Pending.** This section will list the exact packages once the SDL version
-and the Dear ImGui binding are chosen in the implementation plan. Do not
-install any SDL development packages yet.
+The emulator's windows use **SDL3** and **Dear ImGui**. You do not install
+them: both are downloaded and compiled automatically during the first build
+of the project. SDL3, however, needs the development files of the X11 window
+system and of OpenGL to be able to open windows. Install them:
+
+```bash
+sudo apt install libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+  libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+  libgl-dev libegl-dev libgles-dev libdbus-1-dev libudev-dev
+```
+
+The `\` at the end of a line means the command continues on the next line;
+copy all three lines at once.
+
+| Packages | What they are for |
+| --- | --- |
+| `libx11-dev` … `libxtst-dev` | X11 window system: windows, mouse, keyboard, monitors |
+| `libxkbcommon-dev` | Keyboard layouts |
+| `libgl-dev`, `libegl-dev`, `libgles-dev` | OpenGL, used to draw the windows |
+| `libdbus-1-dev` | Communication with the desktop (input methods, screen saver) |
+| `libudev-dev` | Detection of input devices |
+
+Sound is not used by the emulator, so the sound development packages are not
+needed.
+
+> **Wayland:** Xubuntu uses the X11 window system. On a desktop running
+> Wayland (for example the default Ubuntu desktop) also install
+> `libwayland-dev libdecor-0-dev`. Under Wayland the emulator's windows
+> cannot be dragged out of the main window as separate desktop windows.
+
+**Check** that the graphics work. In the repository directory (section 8)
+run the user interface test:
+
+```bash
+cargo run -p sbc-emu -- --ui-test
+```
+
+The first build compiles SDL3 and Dear ImGui and may take a few minutes. Then
+a window opens with a check list, a colour test pattern and the Dear ImGui
+demo window. The terminal shows the graphics in use and whether separate
+desktop windows are available, for example:
+
+```text
+SDL video driver: x11
+OpenGL: 4.6 (Core Profile) Mesa ...
+Separate desktop windows (multi-viewport): available
+```
+
+> **Packages installed after a failed build:** if you built the project
+> before installing the packages above, SDL may remember that OpenGL was
+> missing and the test fails with `SDL not configured with OpenGL/GLX
+> support`. Delete SDL's build and build again:
+>
+> ```bash
+> cargo clean -p sdl3-sys
+> cargo run -p sbc-emu -- --ui-test
+> ```
+
+Close the window to end the test. The full list of what to check is in
+[manual-checks.md](manual-checks.md), check UI-1.
 
 ## 7. Visual Studio Code
 
@@ -302,4 +359,5 @@ it does not change when more adapters are plugged in.
 | `error: linker 'cc' not found` | The build tools are missing; repeat section 3. |
 | `sudo` does not accept the password | The password is not shown while typing; type it carefully and press Enter. |
 | `E: Could not get lock /var/lib/dpkg/lock-frontend` | Another program (often the automatic updater) is installing packages. Wait a few minutes and try again. |
+| `SDL not configured with OpenGL/GLX support` | SDL was built before the packages of section 6 were installed. Run `cargo clean -p sdl3-sys` and build again (section 6). |
 | `Permission denied` when opening `/dev/ttyUSB0` | You are not in the `dialout` group yet, or you have not logged in again since joining it (section 9). |

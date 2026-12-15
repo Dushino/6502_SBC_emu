@@ -5,17 +5,16 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 2 of the plan: technology check SDL3 + Dear ImGui
+- [ ] Author: manual check UI-1 in `docs/manual-checks.md` (`cargo run -p sbc-emu -- --ui-test`)
+- [ ] Step 3 of the plan: bus, memory and bank switching
 
 ## Environment
 
-- [ ] Complete section 6 of `docs/development-setup.md` (SDL and Dear ImGui dependencies)
-      with the packages found by the technology check (plan, step 2)
+_Nothing pending._
 
 ## Open questions
 
-- [ ] Licence identifier in `Cargo.toml`: `GPL-3.0-or-later` chosen; the author to confirm
-      (alternative: `GPL-3.0-only`)
+_None._
 
 ## Deferred
 
@@ -24,7 +23,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Bugs
 
-_None yet._
+_None open._
 
 ## Done
 
@@ -36,6 +35,13 @@ _None yet._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Bug: `sbc-emu --ui-test` failed with "SDL not configured with OpenGL/GLX support".
+      Cause: the first build ran before the packages of section 6 were installed; SDL's CMake cache
+      kept "OpenGL not found", so SDL was built with EGL only. Fixed by `cargo clean -p sdl3-sys`
+      and a rebuild; the setup guide explains it; `--ui-test` now prints the OpenGL version.
+- [x] Plan step 2: technology check SDL3 + Dear ImGui (`sbc-emu --ui-test`, offscreen smoke test,
+      setup guide section 6 verified, `docs/manual-checks.md`)
+- [x] Licence identifier in `Cargo.toml`: `GPL-3.0-only` (author's choice)
 - [x] Plan step 1: workspace (`sbc-core`, `sbc-host`, `sbc-emu`), `scripts/check.sh`,
       setup guide section 8, `docs/architecture.md`
 - [x] ACIA: only the usual baud rates on the serial device (specification, section 7.6)

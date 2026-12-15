@@ -40,7 +40,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | Step | Title | Areas | Status |
 | --- | --- | --- | --- |
 | 1 | Workspace and check script | A10 | done |
-| 2 | Technology check: SDL3 + Dear ImGui | A9 | planned |
+| 2 | Technology check: SDL3 + Dear ImGui | A9 | done (manual check UI-1 by the author) |
 | 3 | Bus, memory and bank switching | A2 | planned |
 | 4 | CPU: NMOS 6502 | A1 | planned |
 | 5 | CPU: WDC 65C02 | A1 | planned |

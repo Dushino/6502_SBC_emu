@@ -7,10 +7,11 @@ project progresses.
 
 | Document | Contents | Status |
 | --- | --- | --- |
-| [development-setup.md](development-setup.md) | How to prepare the development environment, step by step | graphics libraries pending (plan, step 2) |
+| [development-setup.md](development-setup.md) | How to prepare the development environment, step by step | complete for the current state |
 | [specification.md](specification.md) | How the emulator should work (functional specification) | agreed |
 | [areas.md](areas.md) | The project split into areas, technology decisions | agreed |
 | [plan.md](plan.md) | Step-by-step implementation plan, progress | agreed; in progress |
 | [architecture.md](architecture.md) | Developer documentation: code layout, crates, rules, tests | grows with the plan |
+| [manual-checks.md](manual-checks.md) | Checks a person does on the screen or with hardware | grows with the plan |
 
 A planned document becomes a link in this table once it exists.

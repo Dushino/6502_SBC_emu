@@ -1,18 +1,34 @@
 //! `sbc-emu`: emulator of a 6502 single-board computer.
 
 mod cli;
+mod ui_test;
 
 use std::io::Write;
 use std::process::ExitCode;
 
+use cli::Action;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let outcome = cli::run(&args);
+    match cli::parse(&args) {
+        Action::Exit(outcome) => {
+            // Printing can only fail when the output is closed; there is
+            // nothing useful to do about it, so such errors are ignored.
+            let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
+            let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
+            exit_code(outcome.exit_code)
+        }
+        Action::UiTest(options) => match ui_test::run(options) {
+            Ok(()) => exit_code(cli::EXIT_OK),
+            Err(error) => {
+                eprintln!("error: user interface test failed: {error}");
+                exit_code(cli::EXIT_FAILURE)
+            }
+        },
+    }
+}
 
-    // Printing can only fail when the output is closed; there is nothing
-    // useful to do about it, so such errors are ignored.
-    let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
-    let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
-
-    ExitCode::from(u8::try_from(outcome.exit_code).unwrap_or(1))
+/// Converts an exit code to the process exit code.
+fn exit_code(code: i32) -> ExitCode {
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
 }

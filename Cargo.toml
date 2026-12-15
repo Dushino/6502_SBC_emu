@@ -5,11 +5,19 @@ members = ["crates/sbc-core", "crates/sbc-host", "crates/sbc-emu"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "GPL-3.0-or-later"
+license = "GPL-3.0-only"
 repository = "https://github.com/Dushino/6502_SBC_emu"
 
 [workspace.dependencies]
 sbc-core = { path = "crates/sbc-core" }
+
+# User interface (decision D1 in docs/areas.md). The dear-imgui family changes
+# quickly, so versions are pinned exactly and upgraded deliberately.
+# dear-imgui-sdl3 builds SDL3 from source on Linux and Windows.
+dear-imgui-rs = { version = "=0.24.0", features = ["multi-viewport"] }
+dear-imgui-sdl3 = { version = "=0.24.0", features = ["opengl3-renderer", "multi-viewport"] }
+sdl3 = "=0.22.1"
+glow = "0.18"
 
 [workspace.lints.rust]
 # Every public item must be documented (rustdoc comments in English).
