@@ -6,6 +6,8 @@ Follow the sections in order.
 
 - **Target system:** Xubuntu 26.04 LTS. The same steps work on Ubuntu 26.04
   and other Ubuntu-based distributions.
+- **Verified:** sections 1–5 on Xubuntu 26.04.1 LTS, December 2026
+  (rustup 1.29.3, Rust 1.100.1).
 - **Time needed:** about 15 minutes, mostly waiting for downloads.
 - **You need:** an internet connection and your user password (for `sudo`).
 

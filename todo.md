@@ -14,7 +14,6 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Environment
 
-- [ ] User installs the base toolchain following `docs/development-setup.md`, sections 1–5
 - [ ] Complete section 6 of `docs/development-setup.md` (SDL and Dear ImGui dependencies)
       once the libraries are chosen
 - [ ] Complete section 8 of `docs/development-setup.md` (build and test) once the Cargo project exists
@@ -33,3 +32,4 @@ _None yet._
 - [x] Language: communication in Czech; documentation, `todo.md` and code comments in English
 - [x] `work/` directory is versioned
 - [x] Development environment setup guide, base toolchain part (`docs/development-setup.md`)
+- [x] Base toolchain installed and verified (sections 1–5): rustup 1.29.3, Rust 1.100.1, pkg-config, cmake
