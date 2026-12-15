@@ -1,0 +1,39 @@
+# 6502 SBC emulator
+
+A simulator of a single-board computer (SBC) with a **MOS 6502** or
+**WDC 65C02** CPU. The following can be attached to the CPU:
+
+- peripheral chips from the 6502 family (e.g. 6520 PIA, 6522 VIA, 6526 CIA, 6530 RIOT, 6551 ACIA),
+- simple input and output ports,
+- a VGA adapter.
+
+The simulator is written in **Rust** and its user interface uses
+**Dear ImGui** and **SDL**. The primary platform is Linux; a Windows port may
+be considered later.
+
+## Project status
+
+The project is in the design phase. The specification and the implementation
+plan are being prepared; there is no runnable code yet. Current tasks are in
+[todo.md](todo.md).
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [README.md](README.md) | This overview |
+| [todo.md](todo.md) | Open tasks, bugs, requirements and questions |
+| [docs/](docs/) | Project documentation |
+| [work/](work/) | Author's working materials (draft specification, UI mockup) |
+| [CLAUDE.md](CLAUDE.md) | Collaboration rules for the AI assistant Claude |
+| [LICENSE](LICENSE) | GPL-3.0 license |
+
+## Building
+
+First prepare the development environment as described in
+[docs/development-setup.md](docs/development-setup.md).
+Build instructions will be added once the Cargo project exists.
+
+## License
+
+GNU General Public License v3.0 — see [LICENSE](LICENSE).

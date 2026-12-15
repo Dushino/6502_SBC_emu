@@ -1,0 +1,221 @@
+# Development environment setup
+
+This guide prepares a computer for developing the 6502 SBC emulator. It is
+written for someone who has never set up a Rust development environment.
+Follow the sections in order.
+
+- **Target system:** Xubuntu 26.04 LTS. The same steps work on Ubuntu 26.04
+  and other Ubuntu-based distributions.
+- **Time needed:** about 15 minutes, mostly waiting for downloads.
+- **You need:** an internet connection and your user password (for `sudo`).
+
+## Overview
+
+| What | Why | Section |
+| --- | --- | --- |
+| C/C++ compiler and build tools | Rust uses them to link programs; Dear ImGui is a C++ library that gets compiled during the build | 3 |
+| `pkg-config`, `cmake` | Help the build find and compile C libraries such as SDL | 3 |
+| Rust toolchain (`rustup`, `rustc`, `cargo`) | Compiler and build tool for the project | 4 |
+| SDL and Dear ImGui dependencies | Graphics and user interface | 6 (pending) |
+| Visual Studio Code with extensions | Editor with Rust support and a debugger | 7 |
+
+## 1. Open a terminal
+
+All commands in this guide are typed into a terminal.
+
+- Open it with **Ctrl+Alt+T**, or from the menu: *Applications → Terminal Emulator*.
+- To paste a copied command into the terminal, press **Ctrl+Shift+V**
+  (plain Ctrl+V does not work in the terminal).
+- Copy each command block as a whole and press **Enter** to run it.
+- When a command starts with `sudo`, the terminal asks for your password. The
+  password is **not shown while you type**, not even as asterisks. Type it
+  and press Enter.
+
+## 2. Update the system
+
+Get the latest list of packages and install pending updates:
+
+```bash
+sudo apt update
+sudo apt upgrade
+```
+
+If `apt upgrade` asks `Do you want to continue? [Y/n]`, press **Enter**
+(Enter picks the capitalised answer, here *Y*).
+
+## 3. Install the build tools
+
+```bash
+sudo apt install build-essential pkg-config cmake git curl
+```
+
+| Package | What it is |
+| --- | --- |
+| `build-essential` | C and C++ compilers (`gcc`, `g++`), the linker and `make` |
+| `pkg-config` | Tells the build where installed C libraries are |
+| `cmake` | Build system used by some C/C++ libraries |
+| `git` | Version control |
+| `curl` | Downloads files; used in the next section to get the Rust installer |
+
+Packages that are already installed are skipped, so it is safe to run the
+command even if some of them are present.
+
+**Check:** each of these commands prints a version number:
+
+```bash
+gcc --version
+g++ --version
+pkg-config --version
+cmake --version
+git --version
+```
+
+## 4. Install Rust
+
+Rust is installed with **rustup**, the official Rust installer and version
+manager. It installs into your home directory (`~/.rustup` and `~/.cargo`)
+and does not need `sudo`.
+
+> **Do not** install Rust with `sudo apt install rustc cargo`. Those packages
+> are often older than the current Rust release and conflict with rustup.
+> **Do not** run rustup or cargo with `sudo`.
+
+### 4.1 Run the installer
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+The command downloads the installer from the official Rust website over a
+secure connection and starts it. The installer prints information about where
+it will install and then shows a menu:
+
+```text
+1) Proceed with standard installation (default - just press enter)
+2) Customize installation
+3) Cancel installation
+```
+
+Press **Enter** to choose the standard installation. When it finishes, it
+prints `Rust is installed now. Great!`.
+
+### 4.2 Make the new commands available
+
+The installer adds `~/.cargo/bin` to your command search path, but only for
+terminals opened from now on. Either close the terminal and open a new one, or
+run this in the current one:
+
+```bash
+. "$HOME/.cargo/env"
+```
+
+**Then log out of the desktop and log back in** (or restart the computer).
+Without this, programs started from the menu, such as Visual Studio Code, will
+not find `cargo`.
+
+### 4.3 Check the installation
+
+Each command prints a version number:
+
+```bash
+rustc --version
+cargo --version
+rustup --version
+cargo clippy --version
+cargo fmt --version
+```
+
+`clippy` (finds common mistakes) and `fmt` (formats code) are installed
+automatically with the standard installation.
+
+### 4.4 Later maintenance
+
+| Task | Command |
+| --- | --- |
+| Update Rust to the newest version | `rustup update` |
+| Remove Rust completely | `rustup self uninstall` |
+
+## 5. Test the toolchain
+
+Create, build and run a small test program in a temporary directory:
+
+```bash
+cd /tmp
+cargo new hello-rust
+cd hello-rust
+cargo run
+```
+
+The last command compiles the program and runs it. The output ends with:
+
+```text
+Hello, world!
+```
+
+If you see `Hello, world!`, Rust works. Remove the test program:
+
+```bash
+cd ~
+rm -rf /tmp/hello-rust
+```
+
+## 6. Graphics libraries (SDL, Dear ImGui)
+
+**Pending.** This section will list the exact packages once the SDL version
+and the Dear ImGui binding are chosen in the implementation plan. Do not
+install any SDL development packages yet.
+
+## 7. Visual Studio Code
+
+Visual Studio Code is the recommended editor. If it is not installed yet,
+download the `.deb` package from <https://code.visualstudio.com/> and open it,
+or install it from the terminal:
+
+```bash
+sudo snap install code --classic
+```
+
+### 7.1 Extensions
+
+Install these extensions. In VS Code press **Ctrl+Shift+X**, search for the
+name and click *Install*:
+
+| Extension | Identifier | Purpose |
+| --- | --- | --- |
+| rust-analyzer | `rust-lang.rust-analyzer` | Rust language support: completion, errors as you type, navigation |
+| CodeLLDB | `vadimcn.vscode-lldb` | Debugger for Rust programs |
+| Even Better TOML | `tamasfe.even-better-toml` | Syntax highlighting for `Cargo.toml` (optional) |
+
+You can also install them from the terminal:
+
+```bash
+code --install-extension rust-lang.rust-analyzer
+code --install-extension vadimcn.vscode-lldb
+code --install-extension tamasfe.even-better-toml
+```
+
+> Do not install the old extension named just **Rust** (`rust-lang.rust`).
+> It is deprecated and conflicts with rust-analyzer.
+
+## 8. Get the source code and build the project
+
+Clone the repository (skip this if you already have it):
+
+```bash
+cd ~/src
+git clone https://github.com/Dushino/6502_SBC_emu.git
+cd 6502_SBC_emu
+```
+
+**Pending:** build and test commands will be added once the Cargo project
+exists.
+
+## Troubleshooting
+
+| Problem | Solution |
+| --- | --- |
+| `cargo: command not found` or `rustc: command not found` | Open a new terminal, or run `. "$HOME/.cargo/env"` (section 4.2). |
+| VS Code or rust-analyzer says it cannot find `cargo` | Log out of the desktop and log back in (section 4.2), then start VS Code again. |
+| `error: linker 'cc' not found` | The build tools are missing; repeat section 3. |
+| `sudo` does not accept the password | The password is not shown while typing; type it carefully and press Enter. |
+| `E: Could not get lock /var/lib/dpkg/lock-frontend` | Another program (often the automatic updater) is installing packages. Wait a few minutes and try again. |
