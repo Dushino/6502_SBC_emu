@@ -13,8 +13,10 @@ be considered later.
 
 ## Project status
 
-The project is in the design phase. The specification and the implementation
-plan are being prepared; there is no runnable code yet. Current tasks are in
+The project is in the design phase. The
+[specification](docs/specification.md) and the
+[project areas](docs/areas.md) are agreed; the implementation plan is being
+prepared. There is no runnable code yet. Current tasks are in
 [todo.md](todo.md).
 
 ## Repository layout

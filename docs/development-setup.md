@@ -20,6 +20,7 @@ Follow the sections in order.
 | Rust toolchain (`rustup`, `rustc`, `cargo`) | Compiler and build tool for the project | 4 |
 | SDL and Dear ImGui dependencies | Graphics and user interface | 6 (pending) |
 | Visual Studio Code with extensions | Editor with Rust support and a debugger | 7 |
+| Membership in the `dialout` group | Access to the USB serial adapter for the ACIA | 9 |
 
 ## 1. Open a terminal
 
@@ -212,6 +213,40 @@ cd 6502_SBC_emu
 **Pending:** build and test commands will be added once the Cargo project
 exists.
 
+## 9. Access to serial ports
+
+The emulator connects its ACIA to a real device through a USB serial adapter
+(for example `/dev/ttyUSB0`). On Ubuntu only members of the group `dialout`
+may use serial ports.
+
+**Check** whether you are a member:
+
+```bash
+groups
+```
+
+If the output contains `dialout`, you are done. Otherwise add yourself to the
+group:
+
+```bash
+sudo usermod -aG dialout $USER
+```
+
+Then **log out of the desktop and log back in** (or restart the computer); the
+new group membership takes effect only after a new login. Run `groups` again
+to check.
+
+**Finding the adapter:** plug it in and run:
+
+```bash
+ls -l /dev/serial/by-id/
+```
+
+Each line is one adapter, e.g.
+`usb-1a86_USB_Serial-if00-port0 -> ../../ttyUSB0`. Use the full path
+`/dev/serial/by-id/...` in the emulator configuration: unlike `/dev/ttyUSB0`
+it does not change when more adapters are plugged in.
+
 ## Troubleshooting
 
 | Problem | Solution |
@@ -221,3 +256,4 @@ exists.
 | `error: linker 'cc' not found` | The build tools are missing; repeat section 3. |
 | `sudo` does not accept the password | The password is not shown while typing; type it carefully and press Enter. |
 | `E: Could not get lock /var/lib/dpkg/lock-frontend` | Another program (often the automatic updater) is installing packages. Wait a few minutes and try again. |
+| `Permission denied` when opening `/dev/ttyUSB0` | You are not in the `dialout` group yet, or you have not logged in again since joining it (section 9). |
