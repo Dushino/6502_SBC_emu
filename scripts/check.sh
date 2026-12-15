@@ -26,6 +26,7 @@ step() {
     "$@" 2>&1 | tee -a "$log"
 }
 
+step "Test data (scripts/fetch-test-data.sh)" scripts/fetch-test-data.sh
 step "Formatting (cargo fmt --check)" cargo fmt --all -- --check
 step "Lints (cargo clippy)" cargo clippy --workspace --all-targets -- -D warnings
 step "Tests (cargo test)" cargo test --workspace

@@ -31,7 +31,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 
 | Data | Licence | Where |
 | --- | --- | --- |
-| Klaus Dormann's functional tests (6502, 65C02 extended opcodes, decimal mode) | GPL-3.0 | Stored in the repository with attribution, `tests/data/` |
+| Klaus Dormann's functional tests (6502, 65C02 extended opcodes) | GPL-3.0 | Stored in the repository with attribution, `crates/sbc-core/tests/data/klaus2m5/` |
 | Tom Harte's SingleStepTests (`65x02`) | MIT | Too large to store; downloaded by `scripts/fetch-test-data.sh` into a directory ignored by git |
 | Our own test ROMs | GPL-3.0 | Sources for ca65 and the assembled binaries stored in the repository, so the tests do not need cc65 |
 
@@ -42,7 +42,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 1 | Workspace and check script | A10 | done |
 | 2 | Technology check: SDL3 + Dear ImGui | A9 | done (manual check UI-1 by the author) |
 | 3 | Bus, memory and bank switching | A2 | done |
-| 4 | CPU: NMOS 6502 | A1 | planned |
+| 4 | CPU: NMOS 6502 | A1 | done |
 | 5 | CPU: WDC 65C02 | A1 | planned |
 | 6 | Machine and timing | A7 | planned |
 | 7 | File formats | A4 | planned |
@@ -126,10 +126,14 @@ All of this phase lives in `sbc-core` and runs without a window.
   `JMP ($xxFF)` behaviour.
 - IRQ, NMI, reset, `BRK`.
 - Undocumented opcodes stop with an error.
-- **Tests:** unit tests per instruction group; Klaus Dormann's 6502
-  functional test and decimal test; SingleStepTests for all documented
-  opcodes (final registers, memory and cycle count; the cycle-by-cycle bus
+- **Tests:** unit tests of reset, interrupts, cycle counts and special cases;
+  Klaus Dormann's 6502 functional test (includes decimal mode with valid
+  BCD); SingleStepTests for all documented opcodes (final registers, memory
+  and cycle count, decimal mode with all inputs; the cycle-by-cycle bus
   activity is not compared because dummy accesses are not emulated).
+  Klaus Dormann's separate decimal test is not used: it is not published as
+  a binary and needs a different assembler; the SingleStepTests cover the
+  same ground.
 - `scripts/fetch-test-data.sh` downloads the SingleStepTests.
 
 ### Step 5: CPU: WDC 65C02

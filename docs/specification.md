@@ -170,8 +170,10 @@ To test the machine without the bank 0 mirror, the line
 - Dummy bus accesses inside an instruction (e.g. the double write of NMOS
   read-modify-write instructions) are not emulated.
 - Interrupts: `IRQ` is level-triggered, `NMI` is edge-triggered, both are
-  checked between instructions. `WAI` waits for an interrupt; `STP` halts the
-  CPU until reset.
+  checked between instructions. As on the real chip, a change of the I flag
+  by `CLI`, `SEI` or `PLP` affects interrupts only after the next
+  instruction. `WAI` waits for an interrupt; `STP` halts the CPU until
+  reset.
 
 ## 6. Memory
 

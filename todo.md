@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 4 of the plan: CPU NMOS 6502
+- [ ] Step 5 of the plan: CPU WDC 65C02
 
 ## Environment
 
@@ -34,6 +34,8 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 4: CPU NMOS 6502 (`sbc-core::cpu`); Klaus Dormann's functional test and
+      SingleStepTests (1,510,000 cases) pass; `scripts/fetch-test-data.sh`
 - [x] Plan step 3: bus, memory and bank switching (`sbc-core::address`, `sbc-core::bus`);
       specification 6.3: the bank mask must be of the form 2^n - 1
 - [x] Manual check UI-1 passed (2026-12-15)

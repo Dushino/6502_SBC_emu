@@ -299,12 +299,18 @@ The script runs, in this order:
 
 | Check | Command | What it does |
 | --- | --- | --- |
+| Test data | `scripts/fetch-test-data.sh` | Downloads the CPU test data the first time (see below) |
 | Formatting | `cargo fmt --all -- --check` | Checks that the code is formatted by the standard Rust formatter |
 | Lints | `cargo clippy --workspace --all-targets -- -D warnings` | Looks for common mistakes; any finding is an error |
 | Tests | `cargo test --workspace` | Runs all tests of all crates |
 
 Any warning printed by cargo also fails the check. When everything is fine,
 the script ends with `All checks passed.`
+
+**The first run downloads test data:** about 600 MB of CPU test cases
+(SingleStepTests) into the directory `test-data/`, which is not part of git.
+It needs an internet connection and takes a minute or two; later runs find
+the files and skip the download.
 
 If only the formatting check fails, format the code and run the check again:
 

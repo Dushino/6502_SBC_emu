@@ -15,7 +15,8 @@ together. The document grows with every step of the
 | `crates/sbc-core/` | Emulation core (library) |
 | `crates/sbc-host/` | Host connections (library) |
 | `crates/sbc-emu/` | The program `sbc-emu` |
-| `scripts/check.sh` | All checks: formatting, Clippy, tests |
+| `scripts/check.sh` | All checks: test data, formatting, Clippy, tests |
+| `scripts/fetch-test-data.sh` | Downloads the SingleStepTests into `test-data/` (not versioned) |
 | `docs/` | Documentation |
 | `work/` | Author's working materials |
 
@@ -48,6 +49,7 @@ error.
 | `lib.rs` | `VERSION` of the emulator |
 | `address.rs` | `AddressRange`: an inclusive, never empty range such as `$8000-$80FF` |
 | `bus/` | The address space: `Bus`, `BusBuilder`, the `Device` trait, bus events and layout errors |
+| `cpu/` | The CPU: `Cpu`, the `CpuBus` trait, opcode tables, `FlatMemory` for tests |
 
 ### sbc-host
 
@@ -131,6 +133,68 @@ reduced by the low address bits.
 
 Planned: the VGA areas (step 11) are added as write overlays: a write goes to
 the region under the area and to the VGA video RAM.
+
+## The CPU (`sbc-core::cpu`)
+
+Specification, section 5.
+
+### Interface
+
+| Item | Purpose |
+| --- | --- |
+| `Cpu::new(kind)` | Power-on state: registers zero, interrupts disabled |
+| `reset(bus)` | Reset sequence: PC from `$FFFC`, I set, S − 3; 7 cycles |
+| `step(bus)` | Serves a pending NMI or IRQ, or executes one instruction; returns a `Step` |
+| `set_irq(level)`, `set_nmi(level)` | Interrupt inputs; IRQ is level-triggered, NMI edge-triggered |
+| `registers()`, `set_registers()` | A, X, Y, S, P, PC for the debugger |
+| `cycles()` | Cycles since power-on |
+
+`Step` is one of: `Instruction` (address, opcode, cycles), `Interrupt`
+(kind, 7 cycles) or `InvalidOpcode` (nothing executed, PC still on the
+opcode).
+
+The CPU reaches memory only through the `CpuBus` trait (`read`, `write`).
+The machine's `Bus` implements it; `FlatMemory` (64 KiB of plain RAM)
+implements it for tests.
+
+### Instruction tables
+
+`cpu/opcodes.rs` holds one table of 256 entries per CPU. An entry gives the
+mnemonic, the addressing mode, the base cycle count and whether a page
+crossing of an indexed read adds a cycle. Undocumented opcodes have no
+entry, which is how they are detected. The disassembler (step 12) will use
+the same tables.
+
+### Execution
+
+`cpu/execute.rs` computes the effective address for the addressing mode,
+then performs the operation. Cycles are the base count plus the page
+crossing penalty and, for branches, 1 when taken and 1 more when the target
+is on another page.
+
+Details that follow the real chip:
+
+- `JMP ($xxFF)` takes the high byte from `$xx00` (NMOS bug).
+- `JSR` reads the high byte of the target after pushing the return address.
+- Decimal mode of the NMOS 6502 for all inputs, including invalid BCD:
+  `ADC` takes Z from the binary sum and N, V from the intermediate result;
+  `SBC` keeps all flags of the binary subtraction (Bruce Clark, "Decimal
+  Mode", 6502.org).
+- `CLI`, `SEI` and `PLP` change the interrupt mask one instruction late.
+- P has no B bit: `PHP` and `BRK` push it as 1, interrupts as 0; the unused
+  bit 5 always reads as 1.
+
+Not emulated: dummy bus accesses inside instructions (e.g. the double write
+of read-modify-write instructions), and the interrupt delay after a taken
+branch that does not cross a page.
+
+### Tests of the CPU
+
+| Test | Where | What |
+| --- | --- | --- |
+| Unit tests | `cpu/tests.rs` | Reset, interrupts, cycle counts, decimal examples, special cases |
+| Klaus Dormann's functional test | `tests/klaus_functional.rs` | A 6502 program testing every documented instruction; it ends at `$3469` when everything passed. The binary and its listing are in `tests/data/klaus2m5/` (GPL-3.0) |
+| SingleStepTests | `tests/single_step.rs` | 10,000 random cases per documented opcode: registers, memory and cycle count after one instruction. Data downloaded to `test-data/` by `scripts/fetch-test-data.sh` (MIT), pinned to one commit |
 
 ## User interface libraries
 

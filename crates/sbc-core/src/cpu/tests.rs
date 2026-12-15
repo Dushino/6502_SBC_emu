@@ -1,0 +1,386 @@
+//! Unit tests of the CPU: reset, interrupts, cycle counts, special cases.
+//! The full instruction set is checked by the public test suites in
+//! `tests/` (Klaus Dormann's functional test and the SingleStepTests).
+
+use super::*;
+use crate::address::AddressRange;
+use crate::bus::BusBuilder;
+
+/// Address where the test programs are loaded.
+const ORIGIN: u16 = 0x0200;
+
+/// Memory with `program` at [`ORIGIN`], the reset vector pointing to it,
+/// the IRQ/BRK vector to `$9000` and the NMI vector to `$A000`.
+fn memory_with(program: &[u8]) -> FlatMemory {
+    let mut memory = FlatMemory::new();
+    memory.load(ORIGIN, program);
+    memory.load(vectors::RESET, &ORIGIN.to_le_bytes());
+    memory.load(vectors::IRQ, &[0x00, 0x90]);
+    memory.load(vectors::NMI, &[0x00, 0xA0]);
+    memory
+}
+
+/// A reset CPU and its memory with `program` loaded.
+fn start(program: &[u8]) -> (Cpu, FlatMemory) {
+    let mut memory = memory_with(program);
+    let mut cpu = Cpu::new(CpuKind::Nmos6502);
+    cpu.reset(&mut memory);
+    (cpu, memory)
+}
+
+/// Executes one instruction and returns its cycle count.
+fn step_cycles(cpu: &mut Cpu, memory: &mut FlatMemory) -> u32 {
+    match cpu.step(memory) {
+        Step::Instruction { cycles, .. } => cycles,
+        other => panic!("expected an instruction, got {other:?}"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reset and registers
+
+#[test]
+fn reset_loads_the_vector_and_disables_interrupts() {
+    let mut memory = memory_with(&[]);
+    let mut cpu = Cpu::new(CpuKind::Nmos6502);
+    assert_eq!(cpu.reset(&mut memory), 7);
+    let registers = cpu.registers();
+    assert_eq!(registers.pc, ORIGIN);
+    assert_eq!(registers.s, 0xFD, "S moves down by three from 0");
+    assert_ne!(registers.p & flags::I, 0);
+    assert_eq!(cpu.cycles(), 7);
+}
+
+#[test]
+fn status_shows_unused_bit_set_and_break_bit_clear() {
+    let (mut cpu, _) = start(&[]);
+    cpu.set_registers(Registers {
+        p: 0xFF,
+        ..cpu.registers()
+    });
+    assert_eq!(cpu.registers().p, !flags::B, "all flags set, B clear");
+    cpu.set_registers(Registers {
+        p: 0x00,
+        ..cpu.registers()
+    });
+    assert_eq!(cpu.registers().p, flags::U);
+}
+
+#[test]
+fn invalid_opcode_executes_nothing() {
+    let (mut cpu, mut memory) = start(&[0x02]);
+    let before = cpu.registers();
+    let cycles = cpu.cycles();
+    assert_eq!(
+        cpu.step(&mut memory),
+        Step::InvalidOpcode {
+            address: ORIGIN,
+            opcode: 0x02
+        }
+    );
+    assert_eq!(cpu.registers(), before, "PC still points at the opcode");
+    assert_eq!(cpu.cycles(), cycles);
+}
+
+#[test]
+fn cpu_runs_on_the_machine_bus() {
+    let mut builder = BusBuilder::new();
+    builder.add_ram(AddressRange::new(0x0000, 0x7FFF).unwrap());
+    let mut rom = vec![0xEA; 0x8000];
+    rom[0x0000..0x0004].copy_from_slice(&[0xA9, 0x42, 0x85, 0x10]); // LDA #$42; STA $10
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    builder.add_rom(AddressRange::new(0x8000, 0xFFFF).unwrap(), rom);
+    let mut bus = builder.build().unwrap();
+
+    let mut cpu = Cpu::new(CpuKind::Nmos6502);
+    cpu.reset(&mut bus);
+    cpu.step(&mut bus);
+    cpu.step(&mut bus);
+    assert_eq!(bus.peek(0x0010), 0x42);
+}
+
+// ---------------------------------------------------------------------------
+// Cycle counts
+
+#[test]
+fn indexed_read_costs_one_cycle_more_across_a_page() {
+    // LDX #$01; LDA $20FE,X (no crossing); LDA $20FF,X (crossing)
+    let (mut cpu, mut memory) = start(&[0xA2, 0x01, 0xBD, 0xFE, 0x20, 0xBD, 0xFF, 0x20]);
+    step_cycles(&mut cpu, &mut memory);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 4);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 5);
+}
+
+#[test]
+fn indexed_store_always_takes_the_extra_cycle() {
+    // LDX #$01; STA $20FE,X
+    let (mut cpu, mut memory) = start(&[0xA2, 0x01, 0x9D, 0xFE, 0x20]);
+    step_cycles(&mut cpu, &mut memory);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 5);
+}
+
+#[test]
+fn branch_cycles_depend_on_taken_and_page() {
+    // At $0200: CLC; BCS +0 (not taken); BCC +$7F (taken, to $0284)
+    let (mut cpu, mut memory) = start(&[0x18, 0xB0, 0x00, 0x90, 0x7F]);
+    step_cycles(&mut cpu, &mut memory);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 2, "not taken");
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 3, "taken, same page");
+    assert_eq!(cpu.registers().pc, 0x0284);
+
+    // At $02F0: BCC +$20 (taken, to $0312: other page)
+    let mut memory = memory_with(&[]);
+    memory.load(0x02F0, &[0x90, 0x20]);
+    let mut cpu = Cpu::new(CpuKind::Nmos6502);
+    cpu.reset(&mut memory);
+    cpu.set_registers(Registers {
+        pc: 0x02F0,
+        p: 0,
+        ..cpu.registers()
+    });
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 4, "taken, other page");
+    assert_eq!(cpu.registers().pc, 0x0312);
+}
+
+#[test]
+fn backward_branch() {
+    // At $0200: NOP; BNE -3 (Z clear after reset? set Z clear explicitly)
+    let (mut cpu, mut memory) = start(&[0xEA, 0xD0, 0xFD]);
+    cpu.set_registers(Registers {
+        p: 0,
+        ..cpu.registers()
+    });
+    step_cycles(&mut cpu, &mut memory);
+    step_cycles(&mut cpu, &mut memory);
+    assert_eq!(cpu.registers().pc, ORIGIN);
+}
+
+// ---------------------------------------------------------------------------
+// Jumps, subroutines, stack
+
+#[test]
+fn jmp_indirect_wraps_within_the_page() {
+    // JMP ($10FF): low byte from $10FF, high byte from $1000 (NMOS bug)
+    let (mut cpu, mut memory) = start(&[0x6C, 0xFF, 0x10]);
+    memory.set(0x10FF, 0x34);
+    memory.set(0x1000, 0x12);
+    memory.set(0x1100, 0x99);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 5);
+    assert_eq!(cpu.registers().pc, 0x1234);
+}
+
+#[test]
+fn jsr_and_rts() {
+    // $0200: JSR $0300; ... $0300: RTS
+    let (mut cpu, mut memory) = start(&[0x20, 0x00, 0x03]);
+    memory.set(0x0300, 0x60);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 6);
+    assert_eq!(cpu.registers().pc, 0x0300);
+    assert_eq!(cpu.registers().s, 0xFB);
+    assert_eq!(memory.get(0x01FD), 0x02, "high byte of $0202");
+    assert_eq!(memory.get(0x01FC), 0x02, "low byte of $0202");
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 6);
+    assert_eq!(cpu.registers().pc, 0x0203);
+    assert_eq!(cpu.registers().s, 0xFD);
+}
+
+#[test]
+fn php_pushes_break_and_unused_bits_and_plp_ignores_them() {
+    // SEC; PHP; CLC; PLP
+    let (mut cpu, mut memory) = start(&[0x38, 0x08, 0x18, 0x28]);
+    for _ in 0..2 {
+        step_cycles(&mut cpu, &mut memory);
+    }
+    let pushed = memory.get(0x01FD);
+    assert_eq!(
+        pushed & (flags::B | flags::U | flags::C),
+        flags::B | flags::U | flags::C
+    );
+    step_cycles(&mut cpu, &mut memory);
+    assert_eq!(cpu.registers().p & flags::C, 0);
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 4);
+    assert_eq!(cpu.registers().p & flags::C, flags::C);
+    assert_eq!(cpu.registers().p & flags::B, 0);
+}
+
+#[test]
+fn brk_and_rti() {
+    // $0200: BRK, signature byte; $9000: RTI
+    let (mut cpu, mut memory) = start(&[0x00, 0xFF, 0xEA]);
+    memory.set(0x9000, 0x40);
+    cpu.set_registers(Registers {
+        p: flags::C,
+        ..cpu.registers()
+    });
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 7);
+    assert_eq!(cpu.registers().pc, 0x9000);
+    assert_ne!(cpu.registers().p & flags::I, 0);
+    assert_eq!(memory.get(0x01FD), 0x02, "return address $0202, high");
+    assert_eq!(memory.get(0x01FC), 0x02, "return address $0202, low");
+    assert_eq!(memory.get(0x01FB), flags::B | flags::U | flags::C);
+
+    assert_eq!(step_cycles(&mut cpu, &mut memory), 6);
+    assert_eq!(cpu.registers().pc, 0x0202, "RTI skips the signature byte");
+    assert_eq!(cpu.registers().p & flags::I, 0, "I restored from the stack");
+}
+
+// ---------------------------------------------------------------------------
+// Interrupts
+
+#[test]
+fn irq_is_served_only_when_enabled() {
+    // CLI; NOP; NOP
+    let (mut cpu, mut memory) = start(&[0x58, 0xEA, 0xEA]);
+    cpu.set_irq(true);
+    assert!(
+        matches!(cpu.step(&mut memory), Step::Instruction { .. }),
+        "I set"
+    );
+    // CLI takes effect one instruction late.
+    assert!(matches!(cpu.step(&mut memory), Step::Instruction { .. }));
+    assert_eq!(
+        cpu.step(&mut memory),
+        Step::Interrupt {
+            kind: InterruptKind::Irq,
+            cycles: 7
+        }
+    );
+    assert_eq!(cpu.registers().pc, 0x9000);
+    assert_eq!(memory.get(0x01FD), 0x02);
+    assert_eq!(memory.get(0x01FC), 0x02, "return to the second NOP");
+    assert_eq!(memory.get(0x01FB) & flags::B, 0, "B clear for IRQ");
+    assert_ne!(cpu.registers().p & flags::I, 0);
+}
+
+#[test]
+fn irq_is_level_triggered() {
+    // CLI; NOP; ... with an RTI handler at $9000
+    let (mut cpu, mut memory) = start(&[0x58, 0xEA, 0xEA, 0xEA]);
+    memory.set(0x9000, 0x40);
+    cpu.step(&mut memory); // CLI
+    cpu.step(&mut memory); // NOP
+    cpu.set_irq(true);
+    assert!(matches!(cpu.step(&mut memory), Step::Interrupt { .. }));
+    cpu.step(&mut memory); // RTI
+    assert!(
+        matches!(cpu.step(&mut memory), Step::Interrupt { .. }),
+        "still requested, served again"
+    );
+    cpu.step(&mut memory); // RTI
+    cpu.set_irq(false);
+    assert!(matches!(cpu.step(&mut memory), Step::Instruction { .. }));
+}
+
+#[test]
+fn sei_masks_one_instruction_late() {
+    // CLI; NOP; SEI; NOP
+    let (mut cpu, mut memory) = start(&[0x58, 0xEA, 0x78, 0xEA]);
+    cpu.step(&mut memory); // CLI
+    cpu.step(&mut memory); // NOP: now enabled
+    cpu.step(&mut memory); // SEI
+    cpu.set_irq(true);
+    assert!(
+        matches!(cpu.step(&mut memory), Step::Interrupt { .. }),
+        "an IRQ during SEI is still served"
+    );
+}
+
+#[test]
+fn nmi_is_edge_triggered_and_not_maskable() {
+    let (mut cpu, mut memory) = start(&[0xEA; 8]);
+    memory.set(0xA000, 0x40); // RTI
+    cpu.set_nmi(true);
+    assert_eq!(
+        cpu.step(&mut memory),
+        Step::Interrupt {
+            kind: InterruptKind::Nmi,
+            cycles: 7
+        },
+        "served although I is set"
+    );
+    assert_eq!(cpu.registers().pc, 0xA000);
+    cpu.step(&mut memory); // RTI
+    assert!(
+        matches!(cpu.step(&mut memory), Step::Instruction { .. }),
+        "no new edge"
+    );
+    cpu.set_nmi(false);
+    cpu.set_nmi(true);
+    assert!(matches!(cpu.step(&mut memory), Step::Interrupt { .. }));
+}
+
+#[test]
+fn nmi_has_priority_over_irq() {
+    let (mut cpu, mut memory) = start(&[0x58, 0xEA, 0xEA]);
+    cpu.step(&mut memory);
+    cpu.step(&mut memory);
+    cpu.set_irq(true);
+    cpu.set_nmi(true);
+    assert_eq!(
+        cpu.step(&mut memory),
+        Step::Interrupt {
+            kind: InterruptKind::Nmi,
+            cycles: 7
+        }
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Arithmetic
+
+/// Runs `SED; CLC/SEC; LDA #a; ADC/SBC #b` and returns A and P.
+fn decimal(subtract: bool, carry: bool, a: u8, b: u8) -> (u8, u8) {
+    let program = [
+        0xF8,
+        if carry { 0x38 } else { 0x18 },
+        0xA9,
+        a,
+        if subtract { 0xE9 } else { 0x69 },
+        b,
+    ];
+    let (mut cpu, mut memory) = start(&program);
+    for _ in 0..4 {
+        step_cycles(&mut cpu, &mut memory);
+    }
+    (cpu.registers().a, cpu.registers().p)
+}
+
+#[test]
+fn decimal_addition() {
+    let (a, p) = decimal(false, false, 0x15, 0x27);
+    assert_eq!(a, 0x42);
+    assert_eq!(p & flags::C, 0);
+    let (a, p) = decimal(false, false, 0x99, 0x01);
+    assert_eq!(a, 0x00);
+    assert_eq!(p & flags::C, flags::C);
+    assert_eq!(p & flags::Z, 0, "NMOS: Z from the binary sum $9A");
+    let (a, _) = decimal(false, true, 0x58, 0x46);
+    assert_eq!(a, 0x05);
+}
+
+#[test]
+fn decimal_subtraction() {
+    let (a, p) = decimal(true, true, 0x42, 0x15);
+    assert_eq!(a, 0x27);
+    assert_eq!(p & flags::C, flags::C, "no borrow");
+    let (a, p) = decimal(true, true, 0x00, 0x01);
+    assert_eq!(a, 0x99);
+    assert_eq!(p & flags::C, 0, "borrow");
+    let (a, _) = decimal(true, false, 0x46, 0x12);
+    assert_eq!(a, 0x33);
+}
+
+#[test]
+fn binary_overflow() {
+    // CLC; LDA #$7F; ADC #$01
+    let (mut cpu, mut memory) = start(&[0x18, 0xA9, 0x7F, 0x69, 0x01]);
+    for _ in 0..3 {
+        step_cycles(&mut cpu, &mut memory);
+    }
+    let registers = cpu.registers();
+    assert_eq!(registers.a, 0x80);
+    assert_ne!(registers.p & flags::V, 0);
+    assert_ne!(registers.p & flags::N, 0);
+    assert_eq!(registers.p & flags::C, 0);
+}

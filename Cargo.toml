@@ -19,6 +19,18 @@ dear-imgui-sdl3 = { version = "=0.24.0", features = ["opengl3-renderer", "multi-
 sdl3 = "=0.22.1"
 glow = "0.18"
 
+# Tests only: reading the JSON files of the SingleStepTests.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The CPU test suites parse about 600 MB of JSON; an optimised parser keeps
+# the test run short even in debug builds.
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.serde]
+opt-level = 3
+
 [workspace.lints.rust]
 # Every public item must be documented (rustdoc comments in English).
 missing_docs = "warn"
