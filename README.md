@@ -13,10 +13,11 @@ be considered later.
 
 ## Project status
 
-The project is in the design phase. The
-[specification](docs/specification.md) and the
-[project areas](docs/areas.md) are agreed; the implementation plan is being
-prepared. There is no runnable code yet. Current tasks are in
+The [specification](docs/specification.md), the
+[project areas](docs/areas.md) and the
+[implementation plan](docs/plan.md) are agreed. Implementation has started:
+the project builds and its checks run, but the emulator does not emulate
+anything yet. Progress is tracked in the plan. Current tasks are in
 [todo.md](todo.md).
 
 ## Repository layout
@@ -25,6 +26,9 @@ prepared. There is no runnable code yet. Current tasks are in
 | --- | --- |
 | [README.md](README.md) | This overview |
 | [todo.md](todo.md) | Open tasks, bugs, requirements and questions |
+| [Cargo.toml](Cargo.toml) | Cargo workspace |
+| [crates/](crates/) | Source code: `sbc-core`, `sbc-host`, `sbc-emu` |
+| [scripts/](scripts/) | Helper scripts, e.g. `check.sh` |
 | [docs/](docs/) | Project documentation |
 | [work/](work/) | Author's working materials (draft specification, UI mockup) |
 | [CLAUDE.md](CLAUDE.md) | Collaboration rules for the AI assistant Claude |
@@ -33,8 +37,17 @@ prepared. There is no runnable code yet. Current tasks are in
 ## Building
 
 First prepare the development environment as described in
-[docs/development-setup.md](docs/development-setup.md).
-Build instructions will be added once the Cargo project exists.
+[docs/development-setup.md](docs/development-setup.md). Then, in the
+repository directory:
+
+```bash
+cargo build                      # build
+cargo run -p sbc-emu -- --help   # run
+scripts/check.sh                 # formatting, lints and all tests
+```
+
+How the code is organised is described in
+[docs/architecture.md](docs/architecture.md).
 
 ## License
 

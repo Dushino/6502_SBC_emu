@@ -1,0 +1,5 @@
+# Toolchain used by the project. rustup reads this file and installs the
+# listed components automatically when they are missing.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]

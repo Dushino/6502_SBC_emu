@@ -1,0 +1,13 @@
+[package]
+name = "sbc-host"
+description = "Host connections of the 6502 SBC emulator: serial ports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sbc-core.workspace = true
+
+[lints]
+workspace = true

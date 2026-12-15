@@ -4,7 +4,8 @@ The order in which the emulator is built. It implements the
 [specification](specification.md) along the [project areas](areas.md)
 (A1–A11) and the decisions D1–D6 made there.
 
-**Status:** proposal for review, December 2026.
+**Status:** agreed with the author, December 2026. Progress is shown in the
+[overview](#overview).
 
 ## How every step is done
 
@@ -38,7 +39,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 
 | Step | Title | Areas | Status |
 | --- | --- | --- | --- |
-| 1 | Workspace and check script | A10 | planned |
+| 1 | Workspace and check script | A10 | done |
 | 2 | Technology check: SDL3 + Dear ImGui | A9 | planned |
 | 3 | Bus, memory and bank switching | A2 | planned |
 | 4 | CPU: NMOS 6502 | A1 | planned |

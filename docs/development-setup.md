@@ -210,8 +210,54 @@ git clone https://github.com/Dushino/6502_SBC_emu.git
 cd 6502_SBC_emu
 ```
 
-**Pending:** build and test commands will be added once the Cargo project
-exists.
+All following commands are run in the repository directory
+(`~/src/6502_SBC_emu`).
+
+### 8.1 Build
+
+```bash
+cargo build
+```
+
+The first build downloads the dependencies and takes longer; later builds
+only compile what changed. The result is the program
+`target/debug/sbc-emu`.
+
+### 8.2 Run
+
+```bash
+cargo run -p sbc-emu -- --help
+```
+
+`cargo run` builds the program if needed and starts it. Everything after
+`--` is passed to the program, here `--help`, which prints the usage.
+
+### 8.3 Check: formatting, lints and tests
+
+```bash
+scripts/check.sh
+```
+
+The script runs, in this order:
+
+| Check | Command | What it does |
+| --- | --- | --- |
+| Formatting | `cargo fmt --all -- --check` | Checks that the code is formatted by the standard Rust formatter |
+| Lints | `cargo clippy --workspace --all-targets -- -D warnings` | Looks for common mistakes; any finding is an error |
+| Tests | `cargo test --workspace` | Runs all tests of all crates |
+
+Any warning printed by cargo also fails the check. When everything is fine,
+the script ends with `All checks passed.`
+
+If only the formatting check fails, format the code and run the check again:
+
+```bash
+cargo fmt --all
+scripts/check.sh
+```
+
+The project's toolchain is set in `rust-toolchain.toml` (stable Rust with
+`rustfmt` and `clippy`); rustup installs missing parts automatically.
 
 ## 9. Access to serial ports
 

@@ -1,0 +1,13 @@
+[package]
+name = "sbc-emu"
+description = "6502 SBC emulator: user interface and command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sbc-core.workspace = true
+
+[lints]
+workspace = true

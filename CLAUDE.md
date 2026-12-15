@@ -45,7 +45,10 @@ See [README.md](README.md), documentation in [docs/](docs/), open items in
 
 - The `work/` directory holds the author's working materials (draft
   specification in Czech, UI mockup). It is versioned.
-- Tests are run with `cargo test` (once the Cargo project exists).
+- The whole check (formatting, Clippy, all tests) is `scripts/check.sh`;
+  any cargo warning fails it. Code layout and rules: `docs/architecture.md`.
+- Progress of the implementation is tracked in the overview table of
+  `docs/plan.md`.
 
 ## Related projects (read-only)
 

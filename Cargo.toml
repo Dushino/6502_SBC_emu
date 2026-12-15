@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["crates/sbc-core", "crates/sbc-host", "crates/sbc-emu"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Dushino/6502_SBC_emu"
+
+[workspace.dependencies]
+sbc-core = { path = "crates/sbc-core" }
+
+[workspace.lints.rust]
+# Every public item must be documented (rustdoc comments in English).
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+# Clippy's default lint set; `scripts/check.sh` turns all warnings into errors.
+all = { level = "warn", priority = -1 }
