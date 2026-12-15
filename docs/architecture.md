@@ -52,6 +52,7 @@ error.
 | `cpu/` | The CPU: `Cpu`, the `CpuBus` trait, opcode tables, `FlatMemory` for tests |
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
+| `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
 | `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
 
 ### sbc-host
@@ -65,7 +66,7 @@ error.
 | Module | Purpose |
 | --- | --- |
 | `main.rs` | Entry point: gets an `Action` from `cli::parse` and carries it out, sets the exit code |
-| `cli.rs` | Command-line handling as a pure function `parse(args) -> Action`, so it can be tested without a process |
+| `cli.rs` | Command-line handling as a pure function `parse(args) -> Action`, so it can be tested without a process; `check` (`--check`) and `run` |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame) |
 
 Exit codes: `0` success, `1` error while running, `2` wrong command-line
@@ -281,6 +282,46 @@ naming it in messages is the caller's job (the configuration, step 8).
 Every error names the problem precisely (offsets in the file, line numbers
 in label files). Test data built by ca65/ld65 are in
 `crates/sbc-core/tests/data/formats/`, with `build.sh` to rebuild them.
+
+## Configuration (`sbc-core::config`)
+
+Specification, sections 3, 4 and 12; user manual, section 2.
+
+### Parsing
+
+`parse_config(text, file)` reads the configuration line by line. A comment
+(`;` outside double quotes) is cut off first. A line starting with a number
+is an address item, otherwise a keyword. A small cursor reads each line
+character by character: numbers (`$`, `%`, decimal) end at a space or a
+`-`, so ranges may be written with or without spaces around the `-`, while
+paths (any run of non-space characters, or quoted) may contain `-`.
+Relative paths are resolved against the directory of the configuration
+file; `ConfigPath` keeps the written form for messages.
+
+The result is a `Config`: CPU, clock, VGA scale, and the lists of labels,
+loads and address items (`MapItem`), each `Located` with its line number.
+Types of later plan steps are recognised and reported as not implemented
+yet, with the step that brings them.
+
+### Building the machine
+
+`power_on(options, files)` is the power-on and also the power cycle:
+
+1. reads and parses the configuration file,
+2. adds the address items to a `BusBuilder` (reading ROM files) and builds
+   the bus; a `MapError` is mapped back to the line of its item,
+3. loads the programs: `LOAD` items, then `--load` arguments,
+4. reads and merges the label files: `LABELS` items, then `--labels`,
+5. creates the `Machine`, which performs the reset.
+
+It returns a `MachineSetup` (machine, configuration, labels, loaded
+programs). Every error is a `ConfigError` with its `Origin`: a line of the
+configuration file (or the file as a whole) or a command-line argument.
+
+Files are read through the `FileSource` trait: `DiskFiles` for the
+emulator, files in memory for the tests.
+
+`summary(setup)` describes the machine for `sbc-emu --check`.
 
 ## User interface libraries
 

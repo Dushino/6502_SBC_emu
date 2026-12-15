@@ -1,0 +1,443 @@
+//! Parsing the text of a configuration file (specification, section 4).
+
+use std::path::Path;
+
+use crate::address::AddressRange;
+use crate::cpu::CpuKind;
+
+use super::{
+    Config, ConfigError, ConfigPath, DEFAULT_VGA_SCALE, LoadItem, Located, MAX_VGA_SCALE, MapItem,
+    Origin,
+};
+
+/// Address item types that are recognised but not implemented yet, with the
+/// step of the implementation plan that brings them.
+const LATER_TYPES: [(&str, &str); 11] = [
+    ("PIA", "plan step 23"),
+    ("VIA", "plan step 9"),
+    ("CIA", "plan step 24"),
+    ("RIOT", "deferred, see todo.md"),
+    ("ACIA", "plan step 10"),
+    ("PORT_IN", "plan step 22"),
+    ("PORT_OUT", "plan step 22"),
+    ("VGA_TEXT", "plan step 11"),
+    ("VGA_FG", "plan step 11"),
+    ("VGA_BG", "plan step 11"),
+    ("VGA_FONT", "plan step 11"),
+];
+
+/// All address item types, for messages.
+const ALL_TYPES: &str = "RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, \
+                         VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT";
+
+/// Reads one line, character by character.
+struct Cursor<'a> {
+    text: &'a str,
+    position: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text, position: 0 }
+    }
+
+    fn rest(&self) -> &'a str {
+        &self.text[self.position..]
+    }
+
+    fn skip_spaces(&mut self) {
+        let rest = self.rest();
+        self.position += rest.len() - rest.trim_start().len();
+    }
+
+    fn at_end(&mut self) -> bool {
+        self.skip_spaces();
+        self.rest().is_empty()
+    }
+
+    /// The next run of non-space characters.
+    fn token(&mut self) -> Option<&'a str> {
+        self.skip_spaces();
+        let rest = self.rest();
+        let length = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        if length == 0 {
+            return None;
+        }
+        self.position += length;
+        Some(&rest[..length])
+    }
+
+    /// A number: `$` hexadecimal, `%` binary or decimal. It ends at a space,
+    /// a `-` or the end of the line.
+    fn number(&mut self) -> Result<u64, String> {
+        self.skip_spaces();
+        let rest = self.rest();
+        let length = rest
+            .find(|c: char| c.is_whitespace() || c == '-')
+            .unwrap_or(rest.len());
+        let text = &rest[..length];
+        if text.is_empty() {
+            return Err(match rest.chars().next() {
+                Some(c) => format!("expected a number, found `{c}`"),
+                None => "expected a number at the end of the line".to_string(),
+            });
+        }
+        let (digits, radix) = if let Some(hex) = text.strip_prefix('$') {
+            (hex, 16)
+        } else if let Some(binary) = text.strip_prefix('%') {
+            (binary, 2)
+        } else {
+            (text, 10)
+        };
+        let value = u64::from_str_radix(digits, radix)
+            .ok()
+            .filter(|_| !digits.starts_with('+'))
+            .ok_or_else(|| format!("invalid number `{text}`"))?;
+        self.position += length;
+        Ok(value)
+    }
+
+    /// A number that must not exceed `max`.
+    fn number_up_to(&mut self, max: u64, what: &str) -> Result<u64, String> {
+        let value = self.number()?;
+        if value > max {
+            return Err(format!("{what} ${value:X} is too large (at most ${max:X})"));
+        }
+        Ok(value)
+    }
+
+    fn address(&mut self) -> Result<u16, String> {
+        Ok(self.number_up_to(0xFFFF, "address")? as u16)
+    }
+
+    fn byte(&mut self, what: &str) -> Result<u8, String> {
+        Ok(self.number_up_to(0xFF, what)? as u8)
+    }
+
+    /// `<from> - <to>`, with or without spaces around the `-`.
+    fn range(&mut self) -> Result<AddressRange, String> {
+        let start = self.address()?;
+        self.skip_spaces();
+        if !self.rest().starts_with('-') {
+            return Err("expected `-` between the start and the end address".to_string());
+        }
+        self.position += 1;
+        let end = self.address()?;
+        AddressRange::new(start, end)
+            .ok_or_else(|| format!("the range ${start:04X} - ${end:04X} ends before it starts"))
+    }
+
+    /// A path: in double quotes (may contain spaces) or a run of non-space
+    /// characters.
+    fn path(&mut self) -> Result<&'a str, String> {
+        self.skip_spaces();
+        let rest = self.rest();
+        if let Some(quoted) = rest.strip_prefix('"') {
+            let length = quoted
+                .find('"')
+                .ok_or_else(|| "missing closing `\"` of the path".to_string())?;
+            self.position += length + 2;
+            if length == 0 {
+                return Err("empty path".to_string());
+            }
+            return Ok(&quoted[..length]);
+        }
+        self.token()
+            .ok_or_else(|| "expected a file name at the end of the line".to_string())
+    }
+
+    /// An optional `KEYWORD <number>` pair, e.g. `BANK 2`.
+    fn optional_keyword(&mut self, keyword: &str) -> Result<bool, String> {
+        if self.at_end() {
+            return Ok(false);
+        }
+        let start = self.position;
+        match self.token() {
+            Some(word) if word.eq_ignore_ascii_case(keyword) => Ok(true),
+            Some(word) => {
+                self.position = start;
+                Err(format!(
+                    "expected `{keyword}` or the end of the line, found `{word}`"
+                ))
+            }
+            None => Ok(false),
+        }
+    }
+
+    fn expect_end(&mut self) -> Result<(), String> {
+        if self.at_end() {
+            Ok(())
+        } else {
+            Err(format!(
+                "unexpected `{}` at the end of the line",
+                self.rest().trim_end()
+            ))
+        }
+    }
+}
+
+/// Removes a `;` comment, unless the `;` is inside a quoted path.
+fn strip_comment(line: &str) -> &str {
+    let mut quoted = false;
+    for (index, c) in line.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            ';' if !quoted => return &line[..index],
+            _ => {}
+        }
+    }
+    line
+}
+
+/// Parses a clock frequency such as `6.125MHz`, `1 MHz`, `500kHz` or
+/// `6125000` (hertz). The result must be a whole number of hertz above 0.
+pub fn parse_frequency(text: &str) -> Result<u64, String> {
+    let text = text.trim();
+    let number_length = text
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(number_length);
+    let factor: u128 = match unit.trim().to_ascii_lowercase().as_str() {
+        "" | "hz" => 1,
+        "khz" => 1_000,
+        "mhz" => 1_000_000,
+        other => {
+            return Err(format!("unknown unit `{other}`; expected Hz, kHz or MHz"));
+        }
+    };
+    let invalid = || format!("invalid frequency `{text}`");
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    if whole.is_empty() || (number.contains('.') && fraction.is_empty()) {
+        return Err(invalid());
+    }
+    let whole: u128 = whole.parse().map_err(|_| invalid())?;
+    let scale = 10u128
+        .checked_pow(fraction.len() as u32)
+        .ok_or_else(invalid)?;
+    let fraction: u128 = if fraction.is_empty() {
+        0
+    } else {
+        fraction.parse().map_err(|_| invalid())?
+    };
+    if !(fraction * factor).is_multiple_of(scale) {
+        return Err(format!("`{text}` is not a whole number of hertz"));
+    }
+    let hz = whole
+        .checked_mul(factor)
+        .and_then(|hz| hz.checked_add(fraction * factor / scale))
+        .and_then(|hz| u64::try_from(hz).ok())
+        .ok_or_else(|| format!("frequency `{text}` is too high"))?;
+    if hz == 0 {
+        return Err("the frequency must be above 0".to_string());
+    }
+    Ok(hz)
+}
+
+/// Collects the parts of a configuration while it is read.
+struct Collector<'p> {
+    file: &'p Path,
+    directory: &'p Path,
+    cpu: Option<Located<CpuKind>>,
+    clock_hz: Option<Located<u64>>,
+    vga_scale: Option<Located<u32>>,
+    labels: Vec<Located<ConfigPath>>,
+    loads: Vec<Located<LoadItem>>,
+    items: Vec<Located<MapItem>>,
+}
+
+impl Collector<'_> {
+    fn config_path(&self, written: &str) -> ConfigPath {
+        ConfigPath {
+            written: written.to_string(),
+            resolved: self.directory.join(written),
+        }
+    }
+
+    /// Parses one line (without comment); `line` is its number.
+    fn line(&mut self, text: &str, line: usize) -> Result<(), String> {
+        let mut cursor = Cursor::new(text);
+        let starts_with_number = cursor
+            .rest()
+            .trim_start()
+            .starts_with(|c: char| c == '$' || c == '%' || c.is_ascii_digit());
+        if starts_with_number {
+            return self.address_item(&mut cursor, line);
+        }
+
+        let keyword = cursor.token().expect("the line is not empty");
+        match keyword.to_ascii_uppercase().as_str() {
+            "CPU" => {
+                let cpu = match cursor.token() {
+                    Some(name) if name.eq_ignore_ascii_case("6502") => CpuKind::Nmos6502,
+                    Some(name) if name.eq_ignore_ascii_case("65C02") => CpuKind::Wdc65c02,
+                    Some(name) => {
+                        return Err(format!("unknown CPU `{name}`; expected 6502 or 65C02"));
+                    }
+                    None => return Err("expected 6502 or 65C02 after CPU".to_string()),
+                };
+                cursor.expect_end()?;
+                set_once(&mut self.cpu, "CPU", cpu, line)
+            }
+            "CLOCK" => {
+                let rest = cursor.rest().trim();
+                if rest.is_empty() {
+                    return Err("expected a frequency after CLOCK, e.g. 6.125MHz".to_string());
+                }
+                let hz = parse_frequency(rest)?;
+                set_once(&mut self.clock_hz, "CLOCK", hz, line)
+            }
+            "VGA_SCALE" => {
+                let scale = cursor.number()?;
+                if !(1..=u64::from(MAX_VGA_SCALE)).contains(&scale) {
+                    return Err(format!("VGA_SCALE must be 1 to {MAX_VGA_SCALE}"));
+                }
+                cursor.expect_end()?;
+                set_once(&mut self.vga_scale, "VGA_SCALE", scale as u32, line)
+            }
+            "LABELS" => {
+                let file = self.config_path(cursor.path()?);
+                cursor.expect_end()?;
+                self.labels.push(Located { line, value: file });
+                Ok(())
+            }
+            "LOAD" => {
+                let file = self.config_path(cursor.path()?);
+                let bank = if cursor.optional_keyword("BANK")? {
+                    Some(cursor.byte("bank")?)
+                } else {
+                    None
+                };
+                cursor.expect_end()?;
+                self.loads.push(Located {
+                    line,
+                    value: LoadItem { file, bank },
+                });
+                Ok(())
+            }
+            _ => Err(format!(
+                "unknown item `{keyword}`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD \
+                 or an address range"
+            )),
+        }
+    }
+
+    /// Parses `<from> - <to> <TYPE> [<parameters>]`.
+    fn address_item(&mut self, cursor: &mut Cursor, line: usize) -> Result<(), String> {
+        let range = cursor.range()?;
+        let Some(kind) = cursor.token() else {
+            return Err(format!(
+                "expected a type after the range; types: {ALL_TYPES}"
+            ));
+        };
+        let upper = kind.to_ascii_uppercase();
+        let item = match upper.as_str() {
+            "RAM" => {
+                if cursor.optional_keyword("BANK")? {
+                    MapItem::RamBank {
+                        range,
+                        bank: cursor.byte("bank")?,
+                    }
+                } else {
+                    MapItem::Ram { range }
+                }
+            }
+            "ROM" => {
+                let file = self.config_path(cursor.path()?);
+                let offset = if cursor.optional_keyword("OFFSET")? {
+                    cursor.number_up_to(u64::from(u32::MAX), "offset")? as usize
+                } else {
+                    0
+                };
+                MapItem::Rom {
+                    range,
+                    file,
+                    offset,
+                }
+            }
+            "MBANK" => {
+                let mask = cursor.byte("bank mask")?;
+                let window = cursor.range()?;
+                MapItem::BankSwitch {
+                    register: range,
+                    mask,
+                    window,
+                }
+            }
+            _ => {
+                return Err(match LATER_TYPES.iter().find(|(name, _)| *name == upper) {
+                    Some((name, when)) => format!("{name} is not implemented yet ({when})"),
+                    None => format!("unknown type `{kind}`; types: {ALL_TYPES}"),
+                });
+            }
+        };
+        cursor.expect_end()?;
+        self.items.push(Located { line, value: item });
+        Ok(())
+    }
+}
+
+/// Stores a system item that may appear only once.
+fn set_once<T>(
+    slot: &mut Option<Located<T>>,
+    name: &str,
+    value: T,
+    line: usize,
+) -> Result<(), String> {
+    if let Some(first) = slot {
+        return Err(format!("{name} given twice (first on line {})", first.line));
+    }
+    *slot = Some(Located { line, value });
+    Ok(())
+}
+
+/// Parses the text of the configuration file `file`. Relative paths in it
+/// are taken from the directory of `file`.
+pub fn parse_config(text: &str, file: &Path) -> Result<Config, ConfigError> {
+    let directory = file.parent().unwrap_or(Path::new(""));
+    let mut collector = Collector {
+        file,
+        directory,
+        cpu: None,
+        clock_hz: None,
+        vga_scale: None,
+        labels: Vec::new(),
+        loads: Vec::new(),
+        items: Vec::new(),
+    };
+    for (index, raw) in text.lines().enumerate() {
+        let content = strip_comment(raw).trim();
+        if content.is_empty() {
+            continue;
+        }
+        collector
+            .line(content, index + 1)
+            .map_err(|message| ConfigError {
+                origin: Origin::Config {
+                    file: file.to_path_buf(),
+                    line: Some(index + 1),
+                },
+                message,
+            })?;
+    }
+
+    let Some(cpu) = collector.cpu else {
+        return Err(ConfigError {
+            origin: Origin::Config {
+                file: collector.file.to_path_buf(),
+                line: None,
+            },
+            message: "CPU is missing; add `CPU 6502` or `CPU 65C02`".to_string(),
+        });
+    };
+    Ok(Config {
+        file: file.to_path_buf(),
+        cpu: cpu.value,
+        clock_hz: collector.clock_hz.map(|clock| clock.value),
+        vga_scale: collector
+            .vga_scale
+            .map_or(DEFAULT_VGA_SCALE, |scale| scale.value),
+        labels: collector.labels,
+        loads: collector.loads,
+        items: collector.items,
+    })
+}

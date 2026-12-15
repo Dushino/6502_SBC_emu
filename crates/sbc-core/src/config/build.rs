@@ -1,0 +1,299 @@
+//! Building the machine from the configuration and the command line.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use crate::bus::BusBuilder;
+use crate::cpu::{CpuKind, vectors};
+use crate::formats::{Labels, parse_com, parse_labels, rom_content};
+use crate::machine::Machine;
+
+use super::{Config, ConfigError, FileSource, MapItem, Origin, parse_config};
+
+/// A `--load` argument of the command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandLineLoad {
+    /// The Atari `.com` file.
+    pub file: PathBuf,
+    /// The RAM bank.
+    pub bank: Option<u8>,
+    /// The argument as typed, for messages, e.g. `--load prog.com:2`.
+    pub argument: String,
+}
+
+/// Everything the emulator is started with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupOptions {
+    /// The configuration file.
+    pub config: PathBuf,
+    /// `--load` arguments, in order.
+    pub loads: Vec<CommandLineLoad>,
+    /// `--labels` files, in order.
+    pub labels: Vec<PathBuf>,
+}
+
+/// A program loaded at power-on, for the summary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadedProgram {
+    /// The file as written in the configuration or on the command line.
+    pub file: String,
+    /// The bank it went to.
+    pub bank: Option<u8>,
+    /// Number of segments.
+    pub segments: usize,
+    /// Number of bytes loaded.
+    pub bytes: usize,
+}
+
+/// A machine ready to run, with what it was built from.
+pub struct MachineSetup {
+    /// The machine after the power-on reset.
+    pub machine: Machine,
+    /// The configuration.
+    pub config: Config,
+    /// Labels of all label files.
+    pub labels: Labels,
+    /// Programs loaded, configuration first, then command line.
+    pub programs: Vec<LoadedProgram>,
+}
+
+/// Reads a text file.
+fn read_text(files: &dyn FileSource, path: &Path) -> Result<String, String> {
+    let bytes = files.read(path).map_err(|error| error.to_string())?;
+    String::from_utf8(bytes).map_err(|_| "the file is not UTF-8 text".to_string())
+}
+
+/// Builds the machine: reads the configuration file and every file it and
+/// the command line name, builds the bus, loads the programs (those of the
+/// configuration first), reads the labels and resets the machine.
+///
+/// Calling it again is the power cycle: everything is read anew.
+pub fn power_on(
+    options: &StartupOptions,
+    files: &dyn FileSource,
+) -> Result<MachineSetup, ConfigError> {
+    let config_error = |line: Option<usize>, message: String| ConfigError {
+        origin: Origin::Config {
+            file: options.config.clone(),
+            line,
+        },
+        message,
+    };
+    let text = read_text(files, &options.config).map_err(|message| config_error(None, message))?;
+    let config = parse_config(&text, &options.config)?;
+
+    // The address space.
+    let mut builder = BusBuilder::new();
+    for item in &config.items {
+        match &item.value {
+            MapItem::Ram { range } => {
+                builder.add_ram(*range);
+            }
+            MapItem::RamBank { range, bank } => {
+                builder.add_bank_mirror(*range, *bank);
+            }
+            MapItem::Rom {
+                range,
+                file,
+                offset,
+            } => {
+                let content = files
+                    .read(&file.resolved)
+                    .map_err(|error| error.to_string())
+                    .and_then(|bytes| {
+                        rom_content(&bytes, *offset, range.size()).map_err(|e| e.to_string())
+                    })
+                    .map_err(|message| {
+                        config_error(
+                            Some(item.line),
+                            format!("ROM file `{}`: {message}", file.written),
+                        )
+                    })?;
+                builder.add_rom(*range, content);
+            }
+            MapItem::BankSwitch {
+                register,
+                mask,
+                window,
+            } => {
+                builder.add_bank_switch(*register, *mask, *window);
+            }
+        }
+    }
+    let mut bus = builder.build().map_err(|error| {
+        config_error(
+            Some(config.items[error.item.index()].line),
+            error.to_string(),
+        )
+    })?;
+
+    // Programs: the configuration first, then the command line.
+    let mut programs = Vec::new();
+    let mut load = |path: &Path, written: &str, bank: Option<u8>| -> Result<(), String> {
+        let bytes = files.read(path).map_err(|error| error.to_string())?;
+        let segments = parse_com(&bytes).map_err(|error| error.to_string())?;
+        bus.load(&segments, bank)
+            .map_err(|error| error.to_string())?;
+        programs.push(LoadedProgram {
+            file: written.to_string(),
+            bank,
+            segments: segments.len(),
+            bytes: segments.iter().map(|segment| segment.data.len()).sum(),
+        });
+        Ok(())
+    };
+    for item in &config.loads {
+        load(
+            &item.value.file.resolved,
+            &item.value.file.written,
+            item.value.bank,
+        )
+        .map_err(|message| {
+            config_error(
+                Some(item.line),
+                format!("program `{}`: {message}", item.value.file.written),
+            )
+        })?;
+    }
+    for request in &options.loads {
+        load(
+            &request.file,
+            &request.file.display().to_string(),
+            request.bank,
+        )
+        .map_err(|message| ConfigError {
+            origin: Origin::CommandLine {
+                argument: request.argument.clone(),
+            },
+            message,
+        })?;
+    }
+
+    // Labels: the configuration first, then the command line.
+    let mut labels = Labels::new();
+    for item in &config.labels {
+        let parsed = read_text(files, &item.value.resolved)
+            .and_then(|text| parse_labels(&text).map_err(|error| error.to_string()))
+            .map_err(|message| {
+                config_error(
+                    Some(item.line),
+                    format!("label file `{}`: {message}", item.value.written),
+                )
+            })?;
+        labels.merge(&parsed);
+    }
+    for path in &options.labels {
+        let parsed = read_text(files, path)
+            .and_then(|text| parse_labels(&text).map_err(|error| error.to_string()))
+            .map_err(|message| ConfigError {
+                origin: Origin::CommandLine {
+                    argument: format!("--labels {}", path.display()),
+                },
+                message,
+            })?;
+        labels.merge(&parsed);
+    }
+
+    let machine = Machine::new(config.cpu, bus);
+    Ok(MachineSetup {
+        machine,
+        config,
+        labels,
+        programs,
+    })
+}
+
+/// Name of the CPU for people.
+fn cpu_name(kind: CpuKind) -> &'static str {
+    match kind {
+        CpuKind::Nmos6502 => "MOS 6502 (NMOS)",
+        CpuKind::Wdc65c02 => "WDC 65C02",
+    }
+}
+
+/// Formats a frequency in hertz for people, e.g. `6.125 MHz`.
+pub(super) fn format_frequency(hz: u64) -> String {
+    let (value, unit) = if hz >= 1_000_000 {
+        (hz as f64 / 1e6, "MHz")
+    } else if hz >= 1_000 {
+        (hz as f64 / 1e3, "kHz")
+    } else {
+        (hz as f64, "Hz")
+    };
+    let text = format!("{value:.6}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    format!("{text} {unit}")
+}
+
+/// A summary of the machine for people (`sbc-emu --check`).
+pub fn summary(setup: &MachineSetup) -> String {
+    let config = &setup.config;
+    let mut text = String::new();
+    let _ = writeln!(text, "Configuration: {}", config.file.display());
+    let _ = writeln!(
+        text,
+        "CPU:           {}, {}",
+        cpu_name(config.cpu),
+        config
+            .clock_hz
+            .map_or("maximum speed".to_string(), format_frequency)
+    );
+
+    let mut lines: Vec<(u16, String)> = Vec::new();
+    for item in &config.items {
+        match &item.value {
+            MapItem::Ram { range } => lines.push((range.start(), format!("{range}  RAM"))),
+            MapItem::RamBank { range, bank } => {
+                lines.push((range.start(), format!("{range}  RAM BANK {bank}")));
+            }
+            MapItem::Rom {
+                range,
+                file,
+                offset,
+            } => {
+                let offset = if *offset == 0 {
+                    String::new()
+                } else {
+                    format!(" from offset ${offset:04X}")
+                };
+                lines.push((
+                    range.start(),
+                    format!("{range}  ROM {}{offset}", file.written),
+                ));
+            }
+            MapItem::BankSwitch {
+                register,
+                mask,
+                window,
+            } => {
+                let banks = usize::from(*mask) + 1;
+                lines.push((register.start(), format!("{register}  MBANK register")));
+                lines.push((
+                    window.start(),
+                    format!("{window}  MBANK window, {banks} banks"),
+                ));
+            }
+        }
+    }
+    lines.sort_by_key(|(start, _)| *start);
+    let _ = writeln!(text, "Memory map:");
+    for (_, line) in &lines {
+        let _ = writeln!(text, "  {line}");
+    }
+
+    for program in &setup.programs {
+        let bank = program
+            .bank
+            .map_or(String::new(), |bank| format!(" into bank {bank}"));
+        let _ = writeln!(
+            text,
+            "Program:       {}{bank}: {} segments, {} bytes",
+            program.file, program.segments, program.bytes
+        );
+    }
+    let _ = writeln!(text, "Labels:        {}", setup.labels.len());
+    let bus = setup.machine.bus();
+    let reset = u16::from_le_bytes([bus.peek(vectors::RESET), bus.peek(vectors::RESET + 1)]);
+    let _ = writeln!(text, "Reset vector:  ${reset:04X}");
+    text
+}

@@ -1,0 +1,544 @@
+//! Tests of the configuration: parsing, errors, building the machine.
+
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use super::*;
+use crate::test_support::range;
+
+/// Files in memory instead of on disk.
+#[derive(Default)]
+struct MemoryFiles(HashMap<PathBuf, Vec<u8>>);
+
+impl MemoryFiles {
+    fn add(&mut self, path: &str, content: impl Into<Vec<u8>>) {
+        self.0.insert(PathBuf::from(path), content.into());
+    }
+}
+
+impl FileSource for MemoryFiles {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.0
+            .get(path)
+            .cloned()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "file not found"))
+    }
+}
+
+const CONFIG_FILE: &str = "/machines/g3.cfg";
+
+fn parse(text: &str) -> Result<Config, ConfigError> {
+    parse_config(text, Path::new(CONFIG_FILE))
+}
+
+/// The error message of a configuration that must be rejected.
+fn error_of(text: &str) -> String {
+    parse(text)
+        .expect_err("the configuration must be rejected")
+        .to_string()
+}
+
+// ---------------------------------------------------------------------------
+// Parsing
+
+const G3: &str = "\
+; Ex65C02SBC_G3 (without the peripherals of later steps)
+CPU   65C02
+CLOCK 6.125MHz
+VGA_SCALE 3
+
+$8200 - $82FF MBANK $07 $0000 - $3FFF       ; 8 banks of 16 KiB
+$4000 - $7FFF RAM BANK 0                    ; system process data
+$8400 - $FFFF ROM ../bios/bios.0 OFFSET $0400
+
+LABELS ../bios/bios.lbl
+LOAD   programs/hello.com BANK 2
+";
+
+#[test]
+fn reference_configuration() {
+    let config = parse(G3).unwrap();
+    assert_eq!(config.cpu, crate::cpu::CpuKind::Wdc65c02);
+    assert_eq!(config.clock_hz, Some(6_125_000));
+    assert_eq!(config.vga_scale, 3);
+    assert_eq!(
+        config
+            .items
+            .iter()
+            .map(|item| item.line)
+            .collect::<Vec<_>>(),
+        [6, 7, 8]
+    );
+    assert_eq!(
+        config.items[0].value,
+        MapItem::BankSwitch {
+            register: range(0x8200, 0x82FF),
+            mask: 0x07,
+            window: range(0x0000, 0x3FFF)
+        }
+    );
+    assert_eq!(
+        config.items[1].value,
+        MapItem::RamBank {
+            range: range(0x4000, 0x7FFF),
+            bank: 0
+        }
+    );
+    let MapItem::Rom { file, offset, .. } = &config.items[2].value else {
+        panic!("expected ROM");
+    };
+    assert_eq!(file.written, "../bios/bios.0");
+    assert_eq!(file.resolved, PathBuf::from("/machines/../bios/bios.0"));
+    assert_eq!(*offset, 0x400);
+    assert_eq!(config.labels[0].line, 10);
+    assert_eq!(config.loads[0].value.bank, Some(2));
+    assert_eq!(
+        config.loads[0].value.file.resolved,
+        PathBuf::from("/machines/programs/hello.com")
+    );
+}
+
+#[test]
+fn defaults() {
+    let config = parse("CPU 6502").unwrap();
+    assert_eq!(config.cpu, crate::cpu::CpuKind::Nmos6502);
+    assert_eq!(config.clock_hz, None, "maximum speed");
+    assert_eq!(config.vga_scale, DEFAULT_VGA_SCALE);
+    assert!(config.items.is_empty());
+}
+
+#[test]
+fn numbers_and_ranges_in_every_notation() {
+    let config = parse(
+        "CPU 6502\n\
+         $0000-$7FFF RAM\n\
+         32768 - 33023 RAM\n\
+         %1000000100000000 -%1000000111111111 RAM\n",
+    )
+    .unwrap();
+    let ranges: Vec<AddressRange> = config.items.iter().map(|item| item.value.range()).collect();
+    assert_eq!(
+        ranges,
+        [
+            range(0x0000, 0x7FFF),
+            range(0x8000, 0x80FF),
+            range(0x8100, 0x81FF)
+        ]
+    );
+}
+
+#[test]
+fn keywords_are_case_insensitive_and_comments_ignored() {
+    let config = parse(
+        "  ; a comment line\n\
+         \n\
+         cpu 65c02 ; the CPU\n\
+         $0000 - $00FF ram bank 1\n\
+         $8000 - $80FF mbank 1 $0000 - $00FF\n\
+         load prog.com bank 1\n",
+    )
+    .unwrap();
+    assert_eq!(config.items.len(), 2);
+    assert_eq!(config.loads[0].line, 6);
+}
+
+#[test]
+fn quoted_paths_may_contain_spaces_and_semicolons() {
+    let config = parse("CPU 6502\nLABELS \"my labels; v2.lbl\" ; comment\n").unwrap();
+    assert_eq!(config.labels[0].value.written, "my labels; v2.lbl");
+    assert_eq!(
+        config.labels[0].value.resolved,
+        PathBuf::from("/machines/my labels; v2.lbl")
+    );
+}
+
+#[test]
+fn paths_may_contain_dashes() {
+    let config =
+        parse("CPU 6502\n$8000-$FFFF ROM /dev/rom-images/bios-v2.bin OFFSET $10\n").unwrap();
+    let MapItem::Rom { file, offset, .. } = &config.items[0].value else {
+        panic!("expected ROM");
+    };
+    assert_eq!(file.written, "/dev/rom-images/bios-v2.bin");
+    assert_eq!(file.resolved, PathBuf::from("/dev/rom-images/bios-v2.bin"));
+    assert_eq!(*offset, 0x10);
+}
+
+#[test]
+fn frequencies() {
+    for (text, hz) in [
+        ("6.125MHz", 6_125_000),
+        ("6.125 MHz", 6_125_000),
+        ("1MHz", 1_000_000),
+        ("1 mhz", 1_000_000),
+        ("500kHz", 500_000),
+        ("1.8432 MHz", 1_843_200),
+        ("6125000", 6_125_000),
+        ("6125000 Hz", 6_125_000),
+    ] {
+        assert_eq!(parse_frequency(text), Ok(hz), "{text}");
+    }
+    for (text, message) in [
+        ("0", "the frequency must be above 0"),
+        ("1.5Hz", "`1.5Hz` is not a whole number of hertz"),
+        ("MHz", "invalid frequency `MHz`"),
+        ("6.MHz", "invalid frequency `6.MHz`"),
+        ("1.2.3MHz", "invalid frequency `1.2.3MHz`"),
+        ("1GHz", "unknown unit `ghz`; expected Hz, kHz or MHz"),
+        (
+            "99999999999999999999MHz",
+            "frequency `99999999999999999999MHz` is too high",
+        ),
+    ] {
+        assert_eq!(parse_frequency(text), Err(message.to_string()), "{text}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Errors
+
+#[test]
+fn error_messages_name_the_file_and_line() {
+    let cases = [
+        (
+            "CPU 6502\nFOO 1",
+            "/machines/g3.cfg:2: unknown item `FOO`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD or an address range",
+        ),
+        (
+            "CPU 6502\n$0000-$00FF RAMM",
+            "/machines/g3.cfg:2: unknown type `RAMM`; types: RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
+        ),
+        (
+            "CPU 6502\n$8000-$80FF VIA",
+            "/machines/g3.cfg:2: VIA is not implemented yet (plan step 9)",
+        ),
+        (
+            "CPU 6502\n$8000-$80FF riot",
+            "/machines/g3.cfg:2: RIOT is not implemented yet (deferred, see todo.md)",
+        ),
+        (
+            "CPU 6502\n$8000-$80FF",
+            "/machines/g3.cfg:2: expected a type after the range; types: RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
+        ),
+        (
+            "$0000-$00FF RAM",
+            "/machines/g3.cfg: CPU is missing; add `CPU 6502` or `CPU 65C02`",
+        ),
+        (
+            "CPU 6502\nCPU 65C02",
+            "/machines/g3.cfg:2: CPU given twice (first on line 1)",
+        ),
+        (
+            "CPU 6800",
+            "/machines/g3.cfg:1: unknown CPU `6800`; expected 6502 or 65C02",
+        ),
+        (
+            "CPU",
+            "/machines/g3.cfg:1: expected 6502 or 65C02 after CPU",
+        ),
+        (
+            "CPU 6502 extra",
+            "/machines/g3.cfg:1: unexpected `extra` at the end of the line",
+        ),
+        (
+            "CPU 6502\nCLOCK",
+            "/machines/g3.cfg:2: expected a frequency after CLOCK, e.g. 6.125MHz",
+        ),
+        (
+            "CPU 6502\nCLOCK 1MHz\nCLOCK 2MHz",
+            "/machines/g3.cfg:3: CLOCK given twice (first on line 2)",
+        ),
+        (
+            "CPU 6502\nVGA_SCALE 9",
+            "/machines/g3.cfg:2: VGA_SCALE must be 1 to 8",
+        ),
+        (
+            "CPU 6502\nVGA_SCALE 0",
+            "/machines/g3.cfg:2: VGA_SCALE must be 1 to 8",
+        ),
+        (
+            "CPU 6502\n$8000 - $7FFF RAM",
+            "/machines/g3.cfg:2: the range $8000 - $7FFF ends before it starts",
+        ),
+        (
+            "CPU 6502\n$8000 $80FF RAM",
+            "/machines/g3.cfg:2: expected `-` between the start and the end address",
+        ),
+        (
+            "CPU 6502\n$8000 - $10000 RAM",
+            "/machines/g3.cfg:2: address $10000 is too large (at most $FFFF)",
+        ),
+        (
+            "CPU 6502\n$80G0 - $80FF RAM",
+            "/machines/g3.cfg:2: invalid number `$80G0`",
+        ),
+        (
+            "CPU 6502\n$8000 - RAM",
+            "/machines/g3.cfg:2: invalid number `RAM`",
+        ),
+        (
+            "CPU 6502\n$0000 - $00FF RAM BANK 256",
+            "/machines/g3.cfg:2: bank $100 is too large (at most $FF)",
+        ),
+        (
+            "CPU 6502\n$0000 - $00FF RAM SIZE 1",
+            "/machines/g3.cfg:2: expected `BANK` or the end of the line, found `SIZE`",
+        ),
+        (
+            "CPU 6502\n$8000 - $80FF MBANK $1FF $0000-$0FFF",
+            "/machines/g3.cfg:2: bank mask $1FF is too large (at most $FF)",
+        ),
+        (
+            "CPU 6502\n$8000 - $80FF MBANK $07",
+            "/machines/g3.cfg:2: expected a number at the end of the line",
+        ),
+        (
+            "CPU 6502\n$8000 - $FFFF ROM",
+            "/machines/g3.cfg:2: expected a file name at the end of the line",
+        ),
+        (
+            "CPU 6502\n$8000 - $FFFF ROM \"bios.0",
+            "/machines/g3.cfg:2: missing closing `\"` of the path",
+        ),
+        (
+            "CPU 6502\n$8000 - $FFFF ROM \"\"",
+            "/machines/g3.cfg:2: empty path",
+        ),
+        (
+            "CPU 6502\nLOAD prog.com BANK",
+            "/machines/g3.cfg:2: expected a number at the end of the line",
+        ),
+        (
+            "CPU 6502\nLOAD prog.com 2",
+            "/machines/g3.cfg:2: expected `BANK` or the end of the line, found `2`",
+        ),
+        (
+            "CPU 6502\nLABELS a.lbl b.lbl",
+            "/machines/g3.cfg:2: unexpected `b.lbl` at the end of the line",
+        ),
+    ];
+    for (text, message) in cases {
+        assert_eq!(error_of(text), message, "configuration:\n{text}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Building the machine
+
+/// Files of a reference-like machine: a 32 KiB BIOS image for `$8000` whose
+/// reset vector points to `$8400`, a program and two label files.
+fn g3_files() -> MemoryFiles {
+    let mut bios = vec![0xEA; 0x8000];
+    bios[0x7FFC] = 0x00;
+    bios[0x7FFD] = 0x84;
+    let mut files = MemoryFiles::default();
+    files.add(CONFIG_FILE, G3);
+    files.add("/machines/../bios/bios.0", bios);
+    files.add("/machines/../bios/bios.lbl", "al 008400 .START\n");
+    // Two segments: $0300-$0302 and $4000-$4000.
+    files.add(
+        "/machines/programs/hello.com",
+        vec![
+            0xFF, 0xFF, 0x00, 0x03, 0x02, 0x03, 0xA9, 0x01, 0x60, 0x00, 0x40, 0x00, 0x40, 0x77,
+        ],
+    );
+    files
+}
+
+fn options() -> StartupOptions {
+    StartupOptions {
+        config: PathBuf::from(CONFIG_FILE),
+        loads: Vec::new(),
+        labels: Vec::new(),
+    }
+}
+
+fn power_on_error(options: &StartupOptions, files: &MemoryFiles) -> String {
+    match power_on(options, files) {
+        Ok(_) => panic!("power-on must fail"),
+        Err(error) => error.to_string(),
+    }
+}
+
+#[test]
+fn machine_is_built_from_the_configuration() {
+    let setup = power_on(&options(), &g3_files()).unwrap();
+    let machine = &setup.machine;
+    assert_eq!(machine.cpu().kind(), crate::cpu::CpuKind::Wdc65c02);
+    assert_eq!(
+        machine.cpu().registers().pc,
+        0x8400,
+        "reset vector from ROM"
+    );
+    assert_eq!(machine.bus().bank_count(), 8);
+    assert_eq!(machine.bus().peek_in_bank(0x0300, 2), Some(0xA9));
+    assert_eq!(machine.bus().peek(0x4000), 0x77, "the mirror shows bank 0");
+    assert_eq!(setup.labels.address_of("START"), Some(0x8400));
+    assert_eq!(
+        setup.programs,
+        [LoadedProgram {
+            file: "programs/hello.com".to_string(),
+            bank: Some(2),
+            segments: 2,
+            bytes: 4
+        }]
+    );
+}
+
+#[test]
+fn command_line_loads_come_after_the_configuration() {
+    let mut files = g3_files();
+    // Overwrites $0300 in bank 2 with $EE.
+    files.add(
+        "/tmp/patch.com",
+        vec![0xFF, 0xFF, 0x00, 0x03, 0x00, 0x03, 0xEE],
+    );
+    files.add("/tmp/extra.lbl", "al 000300 .PATCH\n");
+    let mut options = options();
+    options.loads.push(CommandLineLoad {
+        file: PathBuf::from("/tmp/patch.com"),
+        bank: Some(2),
+        argument: "--load /tmp/patch.com:2".to_string(),
+    });
+    options.labels.push(PathBuf::from("/tmp/extra.lbl"));
+    let setup = power_on(&options, &files).unwrap();
+    assert_eq!(setup.machine.bus().peek_in_bank(0x0300, 2), Some(0xEE));
+    assert_eq!(setup.programs.len(), 2);
+    assert_eq!(setup.programs[1].file, "/tmp/patch.com");
+    assert_eq!(setup.labels.len(), 2);
+}
+
+#[test]
+fn power_cycle_reads_everything_again() {
+    let mut files = g3_files();
+    let first = power_on(&options(), &files).unwrap();
+    assert_eq!(first.machine.cpu().registers().pc, 0x8400);
+
+    let mut bios = vec![0xEA; 0x8000];
+    bios[0x7FFC] = 0x00;
+    bios[0x7FFD] = 0x90;
+    files.add("/machines/../bios/bios.0", bios);
+    let second = power_on(&options(), &files).unwrap();
+    assert_eq!(second.machine.cpu().registers().pc, 0x9000, "the new BIOS");
+}
+
+#[test]
+fn build_errors_name_the_line() {
+    let cases: [(&str, &str); 6] = [
+        // The configuration file itself.
+        ("", "/machines/g3.cfg: file not found"),
+        // A ROM file that does not exist.
+        (
+            "CPU 6502\n$8000-$FFFF ROM missing.bin",
+            "/machines/g3.cfg:2: ROM file `missing.bin`: file not found",
+        ),
+        // A ROM image of the wrong size.
+        (
+            "CPU 6502\n$C000-$FFFF ROM ../bios/bios.0",
+            "/machines/g3.cfg:2: ROM file `../bios/bios.0`: the file has $8000 bytes from the offset, but the range has $4000 bytes",
+        ),
+        // A layout error of the bus, at the later item.
+        (
+            "CPU 6502\n$0000-$7FFF RAM\n; comment\n$7000-$7FFF RAM",
+            "/machines/g3.cfg:4: overlaps RAM $0000-$7FFF",
+        ),
+        // A program that hits ROM.
+        (
+            "CPU 6502\n$0000-$03FF RAM\n$8000-$FFFF ROM ../bios/bios.0\nLOAD programs/hello.com",
+            "/machines/g3.cfg:4: program `programs/hello.com`: segment $4000-$4000: address $4000 is unmapped, not RAM",
+        ),
+        // A label file with an error.
+        (
+            "CPU 6502\nLABELS bad.lbl",
+            "/machines/g3.cfg:2: label file `bad.lbl`: line 2: unknown command `x`, expected `al`",
+        ),
+    ];
+    for (text, message) in cases {
+        let mut files = g3_files();
+        files.add("/machines/bad.lbl", "al 000001 .A\nx 1 .B\n");
+        if text.is_empty() {
+            files.0.remove(Path::new(CONFIG_FILE));
+        } else {
+            files.add(CONFIG_FILE, text);
+        }
+        assert_eq!(power_on_error(&options(), &files), message);
+    }
+}
+
+#[test]
+fn bank_must_match_the_machine() {
+    let mut files = g3_files();
+    files.add(
+        CONFIG_FILE,
+        G3.replace(
+            "LOAD   programs/hello.com BANK 2",
+            "LOAD programs/hello.com",
+        ),
+    );
+    assert_eq!(
+        power_on_error(&options(), &files),
+        "/machines/g3.cfg:11: program `programs/hello.com`: the machine has MBANK: the RAM bank to load into must be given"
+    );
+}
+
+#[test]
+fn command_line_errors_name_the_argument() {
+    let files = g3_files();
+    let mut options = options();
+    options.loads.push(CommandLineLoad {
+        file: PathBuf::from("/tmp/none.com"),
+        bank: Some(9),
+        argument: "--load /tmp/none.com:9".to_string(),
+    });
+    assert_eq!(
+        power_on_error(&options, &files),
+        "command line `--load /tmp/none.com:9`: file not found"
+    );
+
+    let mut options = self::options();
+    options.labels.push(PathBuf::from("/tmp/none.lbl"));
+    assert_eq!(
+        power_on_error(&options, &files),
+        "command line `--labels /tmp/none.lbl`: file not found"
+    );
+}
+
+#[test]
+fn not_utf8_configuration_is_rejected() {
+    let mut files = g3_files();
+    files.add(CONFIG_FILE, vec![0xFF, 0xFE, 0x00]);
+    assert_eq!(
+        power_on_error(&options(), &files),
+        "/machines/g3.cfg: the file is not UTF-8 text"
+    );
+}
+
+#[test]
+fn summary_describes_the_machine() {
+    let setup = power_on(&options(), &g3_files()).unwrap();
+    let text = summary(&setup);
+    assert_eq!(
+        text,
+        "Configuration: /machines/g3.cfg\n\
+         CPU:           WDC 65C02, 6.125 MHz\n\
+         Memory map:\n\
+         \x20 $0000-$3FFF  MBANK window, 8 banks\n\
+         \x20 $4000-$7FFF  RAM BANK 0\n\
+         \x20 $8200-$82FF  MBANK register\n\
+         \x20 $8400-$FFFF  ROM ../bios/bios.0 from offset $0400\n\
+         Program:       programs/hello.com into bank 2: 2 segments, 4 bytes\n\
+         Labels:        1\n\
+         Reset vector:  $8400\n"
+    );
+}
+
+#[test]
+fn frequencies_are_formatted_for_people() {
+    use super::build::format_frequency;
+    assert_eq!(format_frequency(6_125_000), "6.125 MHz");
+    assert_eq!(format_frequency(1_000_000), "1 MHz");
+    assert_eq!(format_frequency(1_843_200), "1.8432 MHz");
+    assert_eq!(format_frequency(500_000), "500 kHz");
+    assert_eq!(format_frequency(999), "999 Hz");
+}

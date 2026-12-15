@@ -11,6 +11,7 @@ project progresses.
 | [specification.md](specification.md) | How the emulator should work (functional specification) | agreed |
 | [areas.md](areas.md) | The project split into areas, technology decisions | agreed |
 | [plan.md](plan.md) | Step-by-step implementation plan, progress | agreed; in progress |
+| [manual.md](manual.md) | User manual: starting the emulator, configuration reference | grows with the plan |
 | [architecture.md](architecture.md) | Developer documentation: code layout, crates, rules, tests | grows with the plan |
 | [manual-checks.md](manual-checks.md) | Checks a person does on the screen or with hardware | grows with the plan |
 

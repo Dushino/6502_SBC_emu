@@ -15,9 +15,11 @@ be considered later.
 
 The [specification](docs/specification.md), the
 [project areas](docs/areas.md) and the
-[implementation plan](docs/plan.md) are agreed. Implementation has started:
-the project builds and its checks run, but the emulator does not emulate
-anything yet. Progress is tracked in the plan. Current tasks are in
+[implementation plan](docs/plan.md) are agreed and the implementation is in
+progress (see the plan). The emulation core (CPU, memory, bank switching,
+file formats, configuration) works; the emulator can check a machine
+configuration (`--check`). Peripherals and the user interface follow. How to
+use it: [docs/manual.md](docs/manual.md). Current tasks are in
 [todo.md](todo.md).
 
 ## Repository layout

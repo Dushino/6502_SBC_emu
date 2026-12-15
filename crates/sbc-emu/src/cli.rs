@@ -3,6 +3,10 @@
 //! The logic is a pure function from the arguments to an [`Action`], so it
 //! can be tested without starting a process.
 
+use std::path::PathBuf;
+
+use sbc_core::config::{CommandLineLoad, FileSource, StartupOptions, power_on, summary};
+
 /// Exit code for success.
 pub const EXIT_OK: i32 = 0;
 /// Exit code for an error while running.
@@ -56,6 +60,10 @@ pub enum Action {
     Exit(Outcome),
     /// Open the user interface test window.
     UiTest(UiTestOptions),
+    /// Build the machine, print a summary and exit (`--check`).
+    Check(StartupOptions),
+    /// Run the emulator.
+    Run(StartupOptions),
 }
 
 /// Text printed by `--version`.
@@ -68,14 +76,16 @@ pub fn usage_text() -> String {
     format!(
         "{PROGRAM_NAME} {version} - emulator of a 6502 single-board computer
 
-Usage: {PROGRAM_NAME} <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]...
+Usage: {PROGRAM_NAME} <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]... [--check]
 
 Arguments:
   <config-file>               Machine configuration file
 
 Options:
-  --load <file.com>:<bank>    Load an Atari .com program into a RAM bank (repeatable)
+  --load <file.com>:<bank>    Load an Atari .com program into a RAM bank (repeatable);
+                              without MBANK in the configuration, give only the file
   --labels <file.lbl>         Load debugger labels (repeatable)
+  --check                     Check the configuration, print a summary of the machine and exit
   -h, --help                  Print this help
   -V, --version               Print the version
 
@@ -94,11 +104,98 @@ pub fn parse(args: &[String]) -> Action {
         Some("-h" | "--help") => Action::Exit(Outcome::ok(usage_text())),
         Some("-V" | "--version") => Action::Exit(Outcome::ok(version_text())),
         Some("--ui-test") => parse_ui_test(&args[1..]),
-        Some(_) => Action::Exit(Outcome::error(
-            EXIT_FAILURE,
-            "error: running a configuration is not implemented yet\n".to_string(),
-        )),
+        Some(_) => parse_startup(args),
     }
+}
+
+/// Splits the value of `--load`: `file.com:2` is file and bank; a value
+/// whose part after the last `:` is not a number is just a file.
+fn split_load(value: &str) -> Result<(PathBuf, Option<u8>), String> {
+    if let Some((file, bank)) = value.rsplit_once(':')
+        && !bank.is_empty()
+        && bank.chars().all(|c| c.is_ascii_digit())
+    {
+        let bank = bank
+            .parse::<u8>()
+            .map_err(|_| format!("invalid bank in --load {value}: at most 255"))?;
+        if file.is_empty() {
+            return Err(format!("missing file in --load {value}"));
+        }
+        return Ok((PathBuf::from(file), Some(bank)));
+    }
+    Ok((PathBuf::from(value), None))
+}
+
+/// Parses `<config-file> [--load ...] [--labels ...] [--check]`; the
+/// options may come in any order.
+fn parse_startup(args: &[String]) -> Action {
+    let mut config = None;
+    let mut loads = Vec::new();
+    let mut labels = Vec::new();
+    let mut check = false;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--load" | "--labels" => {
+                let Some(value) = rest.next() else {
+                    return usage_error(&format!("{arg} needs a file"));
+                };
+                if arg == "--labels" {
+                    labels.push(PathBuf::from(value));
+                    continue;
+                }
+                match split_load(value) {
+                    Ok((file, bank)) => loads.push(CommandLineLoad {
+                        file,
+                        bank,
+                        argument: format!("--load {value}"),
+                    }),
+                    Err(message) => return usage_error(&message),
+                }
+            }
+            "--check" => check = true,
+            option if option.starts_with('-') => {
+                return usage_error(&format!("unknown option: {option}"));
+            }
+            file => {
+                if config.is_some() {
+                    return usage_error(&format!("more than one configuration file: {file}"));
+                }
+                config = Some(PathBuf::from(file));
+            }
+        }
+    }
+    let Some(config) = config else {
+        return usage_error("missing configuration file");
+    };
+    let options = StartupOptions {
+        config,
+        loads,
+        labels,
+    };
+    if check {
+        Action::Check(options)
+    } else {
+        Action::Run(options)
+    }
+}
+
+/// `--check`: builds the machine and describes it.
+pub fn check(options: &StartupOptions, files: &dyn FileSource) -> Outcome {
+    match power_on(options, files) {
+        Ok(setup) => Outcome::ok(summary(&setup)),
+        Err(error) => Outcome::error(EXIT_FAILURE, format!("error: {error}\n")),
+    }
+}
+
+/// Running the emulator: the user interface comes in plan step 16.
+pub fn run(_options: &StartupOptions) -> Outcome {
+    Outcome::error(
+        EXIT_FAILURE,
+        "error: the user interface is not implemented yet (plan step 16); \
+         use --check to check the configuration\n"
+            .to_string(),
+    )
 }
 
 /// Parses the arguments following `--ui-test`.
@@ -176,11 +273,112 @@ mod tests {
         assert!(outcome.stderr.contains("Usage:"));
     }
 
+    fn startup(list: &[&str]) -> (bool, StartupOptions) {
+        match parse(&args(list)) {
+            Action::Check(options) => (true, options),
+            Action::Run(options) => (false, options),
+            other => panic!("expected check or run, got {other:?}"),
+        }
+    }
+
     #[test]
-    fn config_file_is_not_implemented_yet() {
-        let outcome = run(&["machine.cfg"]);
+    fn config_file_with_options_in_any_order() {
+        let (check, options) = startup(&[
+            "--load",
+            "a.com:2",
+            "machine.cfg",
+            "--labels",
+            "bios.lbl",
+            "--load",
+            "b.com",
+            "--check",
+        ]);
+        assert!(check);
+        assert_eq!(options.config, PathBuf::from("machine.cfg"));
+        assert_eq!(
+            options.loads,
+            [
+                CommandLineLoad {
+                    file: PathBuf::from("a.com"),
+                    bank: Some(2),
+                    argument: "--load a.com:2".to_string()
+                },
+                CommandLineLoad {
+                    file: PathBuf::from("b.com"),
+                    bank: None,
+                    argument: "--load b.com".to_string()
+                }
+            ]
+        );
+        assert_eq!(options.labels, [PathBuf::from("bios.lbl")]);
+
+        let (check, _) = startup(&["machine.cfg"]);
+        assert!(!check, "without --check the emulator runs");
+    }
+
+    #[test]
+    fn load_value_is_split_at_the_last_colon() {
+        assert_eq!(
+            split_load("dir:x/prog.com:7"),
+            Ok((PathBuf::from("dir:x/prog.com"), Some(7)))
+        );
+        assert_eq!(
+            split_load("C:\\progs\\a.com"),
+            Ok((PathBuf::from("C:\\progs\\a.com"), None)),
+            "a Windows drive letter is part of the file"
+        );
+        assert_eq!(
+            split_load("a.com:256"),
+            Err("invalid bank in --load a.com:256: at most 255".to_string())
+        );
+        assert_eq!(
+            split_load(":3"),
+            Err("missing file in --load :3".to_string())
+        );
+    }
+
+    #[test]
+    fn startup_usage_errors() {
+        for (list, message) in [
+            (&["machine.cfg", "--load"][..], "error: --load needs a file"),
+            (
+                &["machine.cfg", "--labels"][..],
+                "error: --labels needs a file",
+            ),
+            (
+                &["machine.cfg", "--fast"][..],
+                "error: unknown option: --fast",
+            ),
+            (
+                &["a.cfg", "b.cfg"][..],
+                "error: more than one configuration file: b.cfg",
+            ),
+            (&["--check"][..], "error: missing configuration file"),
+            (
+                &["a.cfg", "--load", "x.com:999"][..],
+                "error: invalid bank in --load x.com:999: at most 255",
+            ),
+        ] {
+            let outcome = run(list);
+            assert_eq!(outcome.exit_code, EXIT_USAGE, "{list:?}");
+            assert!(
+                outcome.stderr.starts_with(message),
+                "{list:?}: {}",
+                outcome.stderr
+            );
+        }
+    }
+
+    #[test]
+    fn running_is_not_implemented_yet() {
+        let (_, options) = startup(&["machine.cfg"]);
+        let outcome = super::run(&options);
         assert_eq!(outcome.exit_code, EXIT_FAILURE);
-        assert!(outcome.stderr.contains("not implemented yet"));
+        assert!(
+            outcome
+                .stderr
+                .contains("not implemented yet (plan step 16)")
+        );
     }
 
     #[test]

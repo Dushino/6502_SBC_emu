@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 8 of the plan: configuration file and command line
+- [ ] Step 9 of the plan: 6522 VIA, part 1
 
 ## Environment
 
@@ -34,6 +34,8 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 8: configuration file and command line (`sbc-core::config`, `sbc-emu --check`);
+      user manual `docs/manual.md`
 - [x] Plan step 7: file formats (`sbc-core::formats`: ROM, Atari `.com`, ld65 labels, font) and
       program loading (`Bus::load`); ca65-built test data in `crates/sbc-core/tests/data/formats/`
 - [x] Note in CLAUDE.md: Atari files in related projects only served development; `.com` is just

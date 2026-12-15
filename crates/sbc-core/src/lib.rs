@@ -9,6 +9,7 @@
 
 pub mod address;
 pub mod bus;
+pub mod config;
 pub mod cpu;
 pub mod formats;
 pub mod machine;

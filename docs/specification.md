@@ -57,14 +57,17 @@ The memory map of the reference machine, as used by the BIOS:
 ## 3. Starting the emulator
 
 ```text
-sbc-emu <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]...
+sbc-emu <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]... [--check]
 ```
 
 | Argument | Meaning |
 | --- | --- |
 | `<config-file>` | Machine configuration (mandatory), see section 4 |
-| `--load <file.com>:<bank>` | Load an Atari `.com` program into the given RAM bank (section 10). May be repeated. |
+| `--load <file.com>:<bank>` | Load an Atari `.com` program into the given RAM bank (section 10); without `MBANK` only `--load <file.com>`. May be repeated. |
 | `--labels <file.lbl>` | Load debugger labels (section 9.4). May be repeated. |
+| `--check` | Build the machine, print a summary of it and exit; for checking configurations. |
+
+Options may be given in any order.
 
 An error in the configuration file or in the arguments prints a message with
 the file name and line number and the emulator exits with a non-zero exit code.
@@ -79,6 +82,7 @@ the file name and line number and the emulator exits with a non-zero exit code.
 - Numbers: `$` prefix for hexadecimal (`$8000`), `%` prefix for binary
   (`%00000111`), otherwise decimal.
 - File paths are relative to the directory of the configuration file.
+- `CPU`, `CLOCK` and `VGA_SCALE` may each appear only once.
   Paths containing spaces are written in double quotes.
 
 ### 4.2 System items
@@ -86,10 +90,10 @@ the file name and line number and the emulator exits with a non-zero exit code.
 | Item | Meaning |
 | --- | --- |
 | `CPU 6502` or `CPU 65C02` | CPU type. Mandatory. |
-| `CLOCK <frequency>` | CPU clock, e.g. `CLOCK 6.125MHz`, `CLOCK 1MHz`, `CLOCK 6125000`. Optional; without it the emulator runs at maximum speed. |
-| `VGA_SCALE <n>` | Initial size of the VGA window: one VGA pixel is shown as n×n screen pixels. Optional, default 2. |
+| `CLOCK <frequency>` | CPU clock, e.g. `CLOCK 6.125MHz`, `CLOCK 500kHz`, `CLOCK 6125000` (units Hz, kHz, MHz; a whole number of hertz). Optional; without it the emulator runs at maximum speed. |
+| `VGA_SCALE <n>` | Initial size of the VGA window: one VGA pixel is shown as n×n screen pixels, 1 to 8. Optional, default 2. |
 | `LABELS <file>` | Load debugger labels. May be repeated. |
-| `LOAD <file.com> BANK <n>` | Load an Atari `.com` program into RAM bank n. May be repeated. |
+| `LOAD <file.com> BANK <n>` | Load an Atari `.com` program into RAM bank n. Without `MBANK` in the configuration: `LOAD <file.com>`. May be repeated. |
 
 ### 4.3 Address-mapped items
 
