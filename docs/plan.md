@@ -44,7 +44,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 3 | Bus, memory and bank switching | A2 | done |
 | 4 | CPU: NMOS 6502 | A1 | done |
 | 5 | CPU: WDC 65C02 | A1 | done |
-| 6 | Machine and timing | A7 | planned |
+| 6 | Machine and timing | A7 | done |
 | 7 | File formats | A4 | planned |
 | 8 | Configuration file and command line | A3 | planned |
 | 9 | 6522 VIA, part 1: ports, timers, interrupts | A5 | planned |

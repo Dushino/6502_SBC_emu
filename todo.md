@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 6 of the plan: machine and timing
+- [ ] Step 7 of the plan: file formats
 
 ## Environment
 
@@ -34,6 +34,7 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 6: machine and timing (`sbc-core::machine`: `Machine`, `Pacer`, `SpeedMeter`)
 - [x] Plan step 5: CPU WDC 65C02 (212 opcodes, WAI/STP); Klaus Dormann's 65C02 extended
       opcodes test (NOP test of reserved opcodes skipped) and SingleStepTests (2,100,000 cases) pass
 - [x] Plan step 4: CPU NMOS 6502 (`sbc-core::cpu`); Klaus Dormann's functional test and

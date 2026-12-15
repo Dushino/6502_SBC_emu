@@ -50,6 +50,8 @@ error.
 | `address.rs` | `AddressRange`: an inclusive, never empty range such as `$8000-$80FF` |
 | `bus/` | The address space: `Bus`, `BusBuilder`, the `Device` trait, bus events and layout errors |
 | `cpu/` | The CPU: `Cpu`, the `CpuBus` trait, opcode tables, `FlatMemory` for tests |
+| `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
+| `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
 
 ### sbc-host
 
@@ -210,6 +212,48 @@ branch that does not cross a page.
 | Unit tests | `cpu/tests.rs` | Reset, interrupts, cycle counts, decimal examples, special cases |
 | Klaus Dormann's functional tests | `tests/klaus_functional.rs` | Programs testing every documented instruction: the 6502 test on both CPUs, the 65C02 extended opcodes test on the 65C02. Binaries, listings and notes in `tests/data/klaus2m5/` (GPL-3.0) |
 | SingleStepTests | `tests/single_step.rs` | 10,000 random cases per documented opcode (151 for the 6502, 210 for the 65C02 without `WAI` and `STP`): registers, memory and cycle count after one instruction. Data downloaded to `test-data/` by `scripts/fetch-test-data.sh` (MIT), pinned to one commit |
+
+## The machine (`sbc-core::machine`)
+
+Specification, sections 7.1 and 8.
+
+### Machine
+
+`Machine` owns the CPU and the bus and wires them together.
+
+| Item | Purpose |
+| --- | --- |
+| `Machine::new(kind, bus)` | Power-on: the bus must already hold ROM and programs, because the reset reads the reset vector |
+| `step()` | One CPU step, then all devices advance by its cycles |
+| `run(budget)` | Steps until at least `budget` cycles passed (the last instruction may run over) or an invalid opcode stops it (`StopReason`) |
+| `reset()` | RES line: devices and bank switch, then the CPU; memory kept |
+| `trigger_nmi()` | NMI button: one edge |
+| `set_irq_button(pressed)` | IRQ button |
+| `take_events()` | Bus events as `MachineEvent`s with the instruction address and the cycle count |
+
+Before every step the CPU's IRQ input is set from the wired AND of all
+device IRQ outputs and the IRQ button (`irq_active()`). Devices are
+advanced after the instruction, by its cycle count; a CPU halted by `WAI` or
+`STP` lets one cycle pass per step, so timers keep running.
+
+### Timing
+
+Both helpers take "now" as a `Duration` from any fixed origin, so their
+tests use simulated time.
+
+`Pacer` keeps the emulation in real time. It remembers a starting point
+(time, cycle count); at any moment the machine should have reached
+`start cycles + elapsed time × clock`. `cycles_owed(now, cycles)` returns the
+difference, zero when the machine is ahead; `time_ahead` tells how long to
+wait then. A run that went over by part of an instruction is simply owed
+less next time. If the machine falls behind by more than 100 ms
+(`DEFAULT_MAX_LAG`), the backlog is dropped: a slow computer makes the
+emulation slower, not jerky. `restart` starts afresh after a pause or after
+running at maximum speed.
+
+`SpeedMeter` records (time, cycles) samples and reports the effective clock
+frequency over the last second, and the percentage of the configured clock,
+for the status bar.
 
 ## User interface libraries
 

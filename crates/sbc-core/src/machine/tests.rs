@@ -1,0 +1,235 @@
+//! Tests of the machine: reset, device timing, interrupt wiring, runs,
+//! events.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::*;
+use crate::bus::{BusBuilder, BusEventKind};
+use crate::cpu::{Halt, InterruptKind, flags};
+use crate::test_support::{FakeDevice, FakeState, range};
+
+/// Start of the program in ROM.
+const PROGRAM: u16 = 0xC000;
+/// NMI handler: `RTI`.
+const NMI_HANDLER: u16 = 0xC100;
+/// IRQ handler: `RTI`.
+const IRQ_HANDLER: u16 = 0xC200;
+/// Address of the fake device's registers.
+const DEVICE: u16 = 0x8000;
+
+/// A machine with RAM at `$0000-$7FFF`, a fake device at `$8000-$800F` and
+/// ROM at `$C000-$FFFF` holding `program` at `$C000` and the vectors.
+fn machine_with(kind: CpuKind, program: &[u8]) -> (Machine, Rc<RefCell<FakeState>>) {
+    let mut rom = vec![0xEA; 0x4000]; // NOP everywhere
+    let at = |address: u16| usize::from(address - 0xC000);
+    rom[at(PROGRAM)..at(PROGRAM) + program.len()].copy_from_slice(program);
+    rom[at(NMI_HANDLER)] = 0x40;
+    rom[at(IRQ_HANDLER)] = 0x40;
+    rom[at(0xFFFA)..].copy_from_slice(&[
+        NMI_HANDLER as u8,
+        (NMI_HANDLER >> 8) as u8,
+        PROGRAM as u8,
+        (PROGRAM >> 8) as u8,
+        IRQ_HANDLER as u8,
+        (IRQ_HANDLER >> 8) as u8,
+    ]);
+
+    let (device, state) = FakeDevice::boxed();
+    let mut builder = BusBuilder::new();
+    builder.add_ram(range(0x0000, 0x7FFF));
+    builder.add_device(range(DEVICE, 0x800F), device);
+    builder.add_rom(range(0xC000, 0xFFFF), rom);
+    (Machine::new(kind, builder.build().unwrap()), state)
+}
+
+fn machine(program: &[u8]) -> (Machine, Rc<RefCell<FakeState>>) {
+    machine_with(CpuKind::Wdc65c02, program)
+}
+
+// ---------------------------------------------------------------------------
+// Power-on and reset
+
+#[test]
+fn power_on_resets_cpu_and_devices() {
+    let (machine, device) = machine(&[]);
+    assert_eq!(machine.cpu().registers().pc, PROGRAM);
+    assert_eq!(machine.cycles(), 7);
+    assert_eq!(device.borrow().resets, 1);
+    assert_eq!(
+        device.borrow().cycles,
+        7,
+        "the reset sequence takes time too"
+    );
+}
+
+#[test]
+fn reset_keeps_memory_and_resets_devices() {
+    // LDA #$5A; STA $0300
+    let (mut machine, device) = machine(&[0xA9, 0x5A, 0x8D, 0x00, 0x03, 0xEA]);
+    machine.step();
+    machine.step();
+    machine.step();
+    machine.reset();
+    assert_eq!(machine.bus().peek(0x0300), 0x5A);
+    assert_eq!(machine.cpu().registers().pc, PROGRAM);
+    assert_eq!(device.borrow().resets, 2);
+}
+
+#[test]
+fn reset_selects_bank_0() {
+    let mut builder = BusBuilder::new();
+    builder.add_bank_switch(range(0x8200, 0x82FF), 0x07, range(0x0000, 0x3FFF));
+    let mut rom = vec![0xEA; 0x4000];
+    rom[0x3FFC] = 0x00;
+    rom[0x3FFD] = 0xC0;
+    builder.add_rom(range(0xC000, 0xFFFF), rom);
+    let mut machine = Machine::new(CpuKind::Wdc65c02, builder.build().unwrap());
+    machine.bus_mut().write(0x8200, 0x05);
+    assert_eq!(machine.bus().selected_bank(), Some(5));
+    machine.reset();
+    assert_eq!(machine.bus().selected_bank(), Some(0));
+}
+
+// ---------------------------------------------------------------------------
+// Device timing
+
+#[test]
+fn devices_advance_by_the_cycles_of_each_step() {
+    // LDA #$01 (2 cycles); STA $8003 (4 cycles)
+    let (mut machine, device) = machine(&[0xA9, 0x01, 0x8D, 0x03, 0x80]);
+    assert_eq!(machine.step().cycles(), 2);
+    assert_eq!(machine.step().cycles(), 4);
+    assert_eq!(device.borrow().cycles, 7 + 2 + 4);
+    assert_eq!(device.borrow().registers[3], 0x01);
+    assert_eq!(machine.cycles(), 13);
+}
+
+#[test]
+fn halted_cpu_still_lets_time_pass() {
+    // STP
+    let (mut machine, device) = machine(&[0xDB]);
+    machine.step();
+    assert_eq!(machine.cpu().halt(), Some(Halt::Stopped));
+    let before = device.borrow().cycles;
+    for _ in 0..10 {
+        machine.step();
+    }
+    assert_eq!(device.borrow().cycles, before + 10);
+}
+
+// ---------------------------------------------------------------------------
+// Interrupts
+
+#[test]
+fn device_irq_reaches_the_cpu() {
+    // CLI; NOP; NOP
+    let (mut machine, device) = machine(&[0x58, 0xEA, 0xEA]);
+    machine.step(); // CLI
+    machine.step(); // NOP: interrupts now enabled
+    assert!(!machine.irq_active());
+    device.borrow_mut().irq = true;
+    assert!(machine.irq_active());
+    assert_eq!(
+        machine.step(),
+        Step::Interrupt {
+            kind: InterruptKind::Irq,
+            cycles: 7
+        }
+    );
+    assert_eq!(machine.cpu().registers().pc, IRQ_HANDLER);
+}
+
+#[test]
+fn irq_button_is_another_input_of_the_wired_and() {
+    let (mut machine, _) = machine(&[0x58, 0xEA, 0xEA, 0xEA]);
+    machine.step();
+    machine.step();
+    machine.set_irq_button(true);
+    assert!(machine.irq_button());
+    assert!(matches!(machine.step(), Step::Interrupt { .. }));
+    machine.step(); // RTI
+    machine.set_irq_button(false);
+    assert!(!machine.irq_active());
+    assert!(matches!(machine.step(), Step::Instruction { .. }));
+}
+
+#[test]
+fn nmi_button_gives_one_interrupt() {
+    let (mut machine, _) = machine(&[0xEA, 0xEA, 0xEA]);
+    assert_ne!(
+        machine.cpu().registers().p & flags::I,
+        0,
+        "I set after reset"
+    );
+    machine.trigger_nmi();
+    assert_eq!(
+        machine.step(),
+        Step::Interrupt {
+            kind: InterruptKind::Nmi,
+            cycles: 7
+        }
+    );
+    machine.step(); // RTI
+    assert!(
+        matches!(machine.step(), Step::Instruction { .. }),
+        "only one NMI"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Runs
+
+#[test]
+fn run_uses_the_cycle_budget() {
+    let (mut machine, _) = machine(&[0x80, 0xFE]); // BRA *, 3 cycles each
+    let outcome = machine.run(1001);
+    assert_eq!(outcome.stop, None);
+    assert_eq!(outcome.cycles, 1002, "the last instruction may run over");
+    let outcome = machine.run(0);
+    assert_eq!(outcome.cycles, 0);
+}
+
+#[test]
+fn run_stops_at_an_invalid_opcode() {
+    // NOP; NOP; reserved opcode $02
+    let (mut machine, _) = machine(&[0xEA, 0xEA, 0x02]);
+    let outcome = machine.run(1_000_000);
+    assert_eq!(outcome.cycles, 4);
+    assert_eq!(
+        outcome.stop,
+        Some(StopReason::InvalidOpcode {
+            address: 0xC002,
+            opcode: 0x02
+        })
+    );
+    assert_eq!(machine.cpu().registers().pc, 0xC002);
+}
+
+// ---------------------------------------------------------------------------
+// Events
+
+#[test]
+fn bus_events_carry_pc_and_cycle() {
+    // NOP; LDA $9000 (unmapped); STA $C000 (ROM)
+    let (mut machine, _) = machine(&[0xEA, 0xAD, 0x00, 0x90, 0x8D, 0x00, 0xC0]);
+    machine.step();
+    machine.step();
+    machine.step();
+    let events = machine.take_events();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].pc, 0xC001);
+    assert_eq!(events[0].cycle, 7 + 2);
+    assert_eq!(events[0].event.kind, BusEventKind::UnmappedRead);
+    assert_eq!(events[0].event.address, 0x9000);
+    assert_eq!(events[1].pc, 0xC004);
+    assert_eq!(events[1].cycle, 7 + 2 + 4);
+    assert_eq!(events[1].event.kind, BusEventKind::RomWrite);
+    assert!(machine.take_events().is_empty());
+}
+
+#[test]
+fn machine_runs_the_nmos_cpu_too() {
+    let (machine, _) = machine_with(CpuKind::Nmos6502, &[]);
+    assert_eq!(machine.cpu().kind(), CpuKind::Nmos6502);
+}
