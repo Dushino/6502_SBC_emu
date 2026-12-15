@@ -7,6 +7,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod address;
+pub mod bus;
+
 /// Version of the emulator, taken from the workspace `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

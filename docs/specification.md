@@ -197,8 +197,9 @@ To test the machine without the bank 0 mirror, the line
 
 - `MBANK` is a write-only register. Writing value v selects bank
   `v AND mask`. The number of banks is `mask + 1`; the emulator allocates
-  `(mask + 1) × window size` bytes of RAM. On G3 the mask is `$07`
-  (the low three bits).
+  `(mask + 1) × window size` bytes of RAM. The mask must be of the form
+  2^n − 1 (`$00`, `$01`, `$03`, `$07`, … `$FF`), i.e. it selects the low
+  n bits. On G3 the mask is `$07` (the low three bits).
 - A read of the register behaves like a read of an unmapped address (6.4).
 - After power-on and after reset bank 0 is selected.
 - The window `<window-from> - <window-to>` shows the selected bank.

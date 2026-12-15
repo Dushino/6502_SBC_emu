@@ -29,4 +29,4 @@ Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
-| — | — | — |
+| 2026-12-15 | Xubuntu 26.04.1 LTS, X11, AMD Radeon (Mesa) | passed |

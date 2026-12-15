@@ -43,9 +43,11 @@ error.
 
 ### sbc-core
 
-| Item | Purpose |
+| Module | Purpose |
 | --- | --- |
-| `VERSION` | Version of the emulator from the workspace `Cargo.toml` |
+| `lib.rs` | `VERSION` of the emulator |
+| `address.rs` | `AddressRange`: an inclusive, never empty range such as `$8000-$80FF` |
+| `bus/` | The address space: `Bus`, `BusBuilder`, the `Device` trait, bus events and layout errors |
 
 ### sbc-host
 
@@ -63,6 +65,72 @@ error.
 
 Exit codes: `0` success, `1` error while running, `2` wrong command-line
 arguments.
+
+## The bus (`sbc-core::bus`)
+
+The bus is the 16-bit address space of the machine (specification,
+sections 4.3, 6 and 7.1).
+
+### Building
+
+`BusBuilder` collects the items of the address space in the order they come
+from the configuration: RAM, ROM, the bank switch `MBANK`, `RAM BANK <n>`
+areas and devices. Adding never fails and returns an `ItemId` (the position
+in the order of adding). `build()` checks the whole layout and returns the
+first error in that order as a `MapError` with the `ItemId`, so the
+configuration can report the line. Checks:
+
+- ROM content fills its range exactly.
+- A device has a power-of-two register count, its range starts on a multiple
+  of that count and its size is a multiple of it.
+- Items do not share addresses. The only exception: the `MBANK` window may
+  lie over RAM, in either order of adding; the window wins.
+- At most one `MBANK`; its mask is of the form 2^n − 1.
+- A `RAM BANK <n>` needs an `MBANK`, an existing bank n and the size of the
+  window.
+
+### Decoding
+
+```text
+address --> map[address] --> region index --> regions[index]: start + kind
+```
+
+`map` has 65536 entries, so every access is one table look-up whatever the
+layout. Region 0 is "unmapped". The offset into a region is
+`address - start`. The kinds of region:
+
+| Kind | Read | Write |
+| --- | --- | --- |
+| RAM | its memory | its memory |
+| ROM | its content | ignored, `RomWrite` event |
+| `MBANK` register | `$FF`, `UnmappedRead` event (write-only) | selects bank `value & mask` |
+| `MBANK` window | selected bank | selected bank |
+| `RAM BANK <n>` | bank n | bank n |
+| Device | `Device::read(address & (registers − 1))` | `Device::write(...)` |
+| Unmapped | `$FF`, `UnmappedRead` event | ignored, `UnmappedWrite` event |
+
+All banks are one block of memory, bank after bank, so the window and a
+`RAM BANK` mirror of the same bank are really the same bytes.
+
+### Other operations
+
+| Operation | Purpose |
+| --- | --- |
+| `peek`, `peek_in_bank` | Read without side effects and without events, for the debugger; `peek_in_bank` shows a chosen bank in the window |
+| `tick(cycles)` | Advances all devices |
+| `irq()` | True while any device requests an interrupt (wired AND of active-low outputs) |
+| `reset()` | RES line: resets devices, selects bank 0; memory keeps its content |
+| `take_events()` | Returns and clears the recorded events; the machine adds PC and cycle count |
+
+### Devices
+
+A peripheral chip implements the `Device` trait: `name`, `register_count`,
+`read` (may have side effects), `peek` (none), `write`, and optionally
+`tick`, `irq` and `reset`. The bus passes the register number, already
+reduced by the low address bits.
+
+Planned: the VGA areas (step 11) are added as write overlays: a write goes to
+the region under the area and to the VGA video RAM.
 
 ## User interface libraries
 

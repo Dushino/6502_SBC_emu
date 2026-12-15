@@ -1,0 +1,259 @@
+//! The bus: the 16-bit address space of the machine.
+//!
+//! The bus decides what the CPU reaches at every address: RAM, ROM, the
+//! bank switch (`MBANK`) with its banked window, areas that always show one
+//! bank (`RAM BANK <n>`), peripheral chips, or nothing (unmapped). It is
+//! built by [`BusBuilder`], which checks the layout (specification,
+//! sections 4.3 and 6).
+//!
+//! Every address points through a table of 65536 entries to a region, so an
+//! access costs one table look-up regardless of the layout.
+
+mod builder;
+mod device;
+mod error;
+mod event;
+
+#[cfg(test)]
+mod tests;
+
+pub use builder::BusBuilder;
+pub use device::Device;
+pub use error::{ItemId, MapError, MapErrorKind};
+pub use event::{BusEvent, BusEventKind};
+
+use crate::address::AddressRange;
+
+/// Value read from an unmapped address.
+pub const UNMAPPED_VALUE: u8 = 0xFF;
+
+/// What a region of the address space is.
+enum RegionKind {
+    /// Nothing connected.
+    Unmapped,
+    /// RAM with its own memory.
+    Ram(Vec<u8>),
+    /// ROM content.
+    Rom(Vec<u8>),
+    /// The write-only bank select register of `MBANK`.
+    BankRegister,
+    /// The window showing the selected bank.
+    BankWindow,
+    /// An area always showing the given bank.
+    BankMirror(u8),
+    /// A peripheral chip; `register_mask` selects the register from the
+    /// low address bits.
+    Device { index: usize, register_mask: u16 },
+}
+
+/// A contiguous part of the address space with one meaning.
+struct Region {
+    /// First address of the region; offsets are counted from it.
+    start: u16,
+    kind: RegionKind,
+}
+
+/// State and memory of the bank switch (`MBANK`).
+struct Banks {
+    /// Bank number mask; there are `mask + 1` banks.
+    mask: u8,
+    /// The bank currently shown in the window.
+    selected: u8,
+    /// Where the selected bank appears.
+    window: AddressRange,
+    /// All banks one after another, each `window.size()` bytes.
+    memory: Vec<u8>,
+}
+
+impl Banks {
+    fn new(mask: u8, window: AddressRange) -> Self {
+        Self {
+            mask,
+            selected: 0,
+            window,
+            memory: vec![0; (usize::from(mask) + 1) * window.size() as usize],
+        }
+    }
+
+    /// Number of banks.
+    fn count(&self) -> usize {
+        usize::from(self.mask) + 1
+    }
+
+    /// Index into `memory` of byte `offset` of bank `bank`.
+    fn index(&self, bank: u8, offset: usize) -> usize {
+        usize::from(bank) * self.window.size() as usize + offset
+    }
+}
+
+/// The address space of the machine. Created by [`BusBuilder::build`] in
+/// the power-on state: RAM and all banks hold `$00`, bank 0 is selected.
+pub struct Bus {
+    /// Region index for every address; region 0 is "unmapped".
+    map: Box<[u16]>,
+    regions: Vec<Region>,
+    devices: Vec<Box<dyn Device>>,
+    banks: Option<Banks>,
+    events: Vec<BusEvent>,
+}
+
+impl Bus {
+    /// Region at `address` and the offset of `address` within it.
+    fn locate(&self, address: u16) -> (usize, usize) {
+        let index = usize::from(self.map[usize::from(address)]);
+        (index, usize::from(address - self.regions[index].start))
+    }
+
+    fn banks(&self) -> &Banks {
+        self.banks
+            .as_ref()
+            .expect("bank regions exist only with MBANK")
+    }
+
+    fn banks_mut(&mut self) -> &mut Banks {
+        self.banks
+            .as_mut()
+            .expect("bank regions exist only with MBANK")
+    }
+
+    fn event(&mut self, kind: BusEventKind, address: u16, value: u8) {
+        self.events.push(BusEvent {
+            kind,
+            address,
+            value,
+        });
+    }
+
+    /// Reads a byte as the CPU does: device reads may have side effects;
+    /// reading an unmapped address returns `$FF` and records an event.
+    pub fn read(&mut self, address: u16) -> u8 {
+        let (index, offset) = self.locate(address);
+        match &self.regions[index].kind {
+            RegionKind::Ram(memory) => memory[offset],
+            RegionKind::Rom(content) => content[offset],
+            RegionKind::BankWindow => {
+                let banks = self.banks();
+                banks.memory[banks.index(banks.selected, offset)]
+            }
+            RegionKind::BankMirror(bank) => {
+                let banks = self.banks();
+                banks.memory[banks.index(*bank, offset)]
+            }
+            &RegionKind::Device {
+                index,
+                register_mask,
+            } => self.devices[index].read(address & register_mask),
+            RegionKind::Unmapped | RegionKind::BankRegister => {
+                self.event(BusEventKind::UnmappedRead, address, UNMAPPED_VALUE);
+                UNMAPPED_VALUE
+            }
+        }
+    }
+
+    /// Writes a byte as the CPU does. Writes to ROM and to unmapped
+    /// addresses have no effect and record an event.
+    pub fn write(&mut self, address: u16, value: u8) {
+        let (index, offset) = self.locate(address);
+        match &mut self.regions[index].kind {
+            RegionKind::Ram(memory) => memory[offset] = value,
+            RegionKind::Rom(_) => self.event(BusEventKind::RomWrite, address, value),
+            RegionKind::BankRegister => {
+                let banks = self.banks_mut();
+                banks.selected = value & banks.mask;
+            }
+            RegionKind::BankWindow => {
+                let banks = self.banks_mut();
+                let at = banks.index(banks.selected, offset);
+                banks.memory[at] = value;
+            }
+            &mut RegionKind::BankMirror(bank) => {
+                let banks = self.banks_mut();
+                let at = banks.index(bank, offset);
+                banks.memory[at] = value;
+            }
+            &mut RegionKind::Device {
+                index,
+                register_mask,
+            } => self.devices[index].write(address & register_mask, value),
+            RegionKind::Unmapped => self.event(BusEventKind::UnmappedWrite, address, value),
+        }
+    }
+
+    /// Reads a byte without any side effect and without recording events,
+    /// for the debugger. The banked window shows the selected bank.
+    pub fn peek(&self, address: u16) -> u8 {
+        let (index, offset) = self.locate(address);
+        match &self.regions[index].kind {
+            RegionKind::Ram(memory) => memory[offset],
+            RegionKind::Rom(content) => content[offset],
+            RegionKind::BankWindow => {
+                let banks = self.banks();
+                banks.memory[banks.index(banks.selected, offset)]
+            }
+            RegionKind::BankMirror(bank) => {
+                let banks = self.banks();
+                banks.memory[banks.index(*bank, offset)]
+            }
+            &RegionKind::Device {
+                index,
+                register_mask,
+            } => self.devices[index].peek(address & register_mask),
+            RegionKind::Unmapped | RegionKind::BankRegister => UNMAPPED_VALUE,
+        }
+    }
+
+    /// Like [`Bus::peek`], but the banked window shows bank `bank` instead
+    /// of the selected one. `None` if there is no `MBANK` or no such bank.
+    pub fn peek_in_bank(&self, address: u16, bank: u8) -> Option<u8> {
+        let banks = self.banks.as_ref()?;
+        if usize::from(bank) >= banks.count() {
+            return None;
+        }
+        if banks.window.contains(address) {
+            let offset = usize::from(address - banks.window.start());
+            Some(banks.memory[banks.index(bank, offset)])
+        } else {
+            Some(self.peek(address))
+        }
+    }
+
+    /// The bank currently selected by `MBANK`; `None` without `MBANK`.
+    pub fn selected_bank(&self) -> Option<u8> {
+        self.banks.as_ref().map(|banks| banks.selected)
+    }
+
+    /// Number of banks of `MBANK`; 0 without `MBANK`.
+    pub fn bank_count(&self) -> usize {
+        self.banks.as_ref().map_or(0, Banks::count)
+    }
+
+    /// Advances all devices by the given number of CPU cycles.
+    pub fn tick(&mut self, cycles: u32) {
+        for device in &mut self.devices {
+            device.tick(cycles);
+        }
+    }
+
+    /// Whether at least one device requests an interrupt. The IRQ outputs
+    /// behave as if connected through an AND gate to the active-low IRQ
+    /// input of the CPU.
+    pub fn irq(&self) -> bool {
+        self.devices.iter().any(|device| device.irq())
+    }
+
+    /// Hardware reset: resets all devices and selects bank 0. Memory keeps
+    /// its content.
+    pub fn reset(&mut self) {
+        if let Some(banks) = &mut self.banks {
+            banks.selected = 0;
+        }
+        for device in &mut self.devices {
+            device.reset();
+        }
+    }
+
+    /// Returns and clears the events recorded since the last call.
+    pub fn take_events(&mut self) -> Vec<BusEvent> {
+        std::mem::take(&mut self.events)
+    }
+}
