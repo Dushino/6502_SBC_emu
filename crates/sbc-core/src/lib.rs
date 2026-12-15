@@ -10,6 +10,7 @@
 pub mod address;
 pub mod bus;
 pub mod cpu;
+pub mod formats;
 pub mod machine;
 
 #[cfg(test)]

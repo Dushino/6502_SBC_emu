@@ -45,7 +45,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 4 | CPU: NMOS 6502 | A1 | done |
 | 5 | CPU: WDC 65C02 | A1 | done |
 | 6 | Machine and timing | A7 | done |
-| 7 | File formats | A4 | planned |
+| 7 | File formats | A4 | done |
 | 8 | Configuration file and command line | A3 | planned |
 | 9 | 6522 VIA, part 1: ports, timers, interrupts | A5 | planned |
 | 10 | 6551 ACIA (W65C51N) | A5 | planned |
@@ -233,8 +233,10 @@ All of this phase lives in `sbc-core` and runs without a window.
   under them.
 - Video RAM with power-on content and the optional font file.
 - Picture: 320 × 240 pixels in memory, colours `BBGGGRRR`.
+- Program loading (`Bus::load`, step 7) writes through the VGA areas too.
 - **Tests:** writes reach both RAM and video RAM, reads come from RAM or ROM,
-  the font copy through ROM as the BIOS does it, pixel tests of the picture.
+  the font copy through ROM as the BIOS does it, a loaded program in a VGA
+  area reaches video RAM, pixel tests of the picture.
 
 ### Step 12: Debugger core, part 1: disassembler, execution control, breakpoints
 

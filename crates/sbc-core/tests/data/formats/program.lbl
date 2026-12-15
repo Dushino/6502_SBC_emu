@@ -1,0 +1,12 @@
+al 000006 .__MAIN_FILEOFFS__
+al 00030C .__MAIN_LAST__
+al 003D00 .__MAIN_SIZE__
+al 000300 .__MAIN_START__
+al 000018 .__TABLE_FILEOFFS__
+al 004804 .__TABLE_LAST__
+al 000100 .__TABLE_SIZE__
+al 004800 .__TABLE_START__
+al 000308 .message
+al 00030B .result
+al 000300 .start
+al 004800 .table

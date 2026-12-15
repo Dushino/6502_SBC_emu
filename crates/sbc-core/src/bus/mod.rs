@@ -13,6 +13,7 @@ mod builder;
 mod device;
 mod error;
 mod event;
+mod load;
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ pub use builder::BusBuilder;
 pub use device::Device;
 pub use error::{ItemId, MapError, MapErrorKind};
 pub use event::{BusEvent, BusEventKind};
+pub use load::LoadError;
 
 use crate::address::AddressRange;
 

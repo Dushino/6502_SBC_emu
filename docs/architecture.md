@@ -51,6 +51,7 @@ error.
 | `bus/` | The address space: `Bus`, `BusBuilder`, the `Device` trait, bus events and layout errors |
 | `cpu/` | The CPU: `Cpu`, the `CpuBus` trait, opcode tables, `FlatMemory` for tests |
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
+| `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
 
 ### sbc-host
@@ -133,8 +134,18 @@ A peripheral chip implements the `Device` trait: `name`, `register_count`,
 `tick`, `irq` and `reset`. The bus passes the register number, already
 reduced by the low address bits.
 
+### Loading programs
+
+`Bus::load(segments, bank)` writes program segments into RAM as if `bank`
+were selected, without changing the bank register and without recording
+events. It checks everything first: a segment touching ROM, a device, the
+`MBANK` register or an unmapped address rejects the whole program
+(`LoadError`). The bank must be given exactly when the machine has `MBANK`.
+`RAM BANK` areas keep showing their own bank.
+
 Planned: the VGA areas (step 11) are added as write overlays: a write goes to
-the region under the area and to the VGA video RAM.
+the region under the area and to the VGA video RAM; `Bus::load` must write
+through them too.
 
 ## The CPU (`sbc-core::cpu`)
 
@@ -254,6 +265,22 @@ running at maximum speed.
 `SpeedMeter` records (time, cycles) samples and reports the effective clock
 frequency over the last second, and the percentage of the configured clock,
 for the status bar.
+
+## File formats (`sbc-core::formats`)
+
+The functions work on the bytes or text of a file; reading the file and
+naming it in messages is the caller's job (the configuration, step 8).
+
+| Function | Format | Result |
+| --- | --- | --- |
+| `rom_content(file, offset, size)` | Binary ROM image, used from `offset` | The content, which must fill the ROM range exactly |
+| `parse_com(file)` | Atari binary file: `$FFFF`, then segments (start, end, data); `$FFFF` may repeat before a segment | `Vec<Segment>`; the run address `$02E0` is plain data |
+| `parse_labels(text)` | `ld65 -Ln`: lines `al 008400 .name` | `Labels`: names by address and addresses by name; `__` symbols skipped |
+| `parse_font(file)` | 2048 bytes: 256 characters × 8 rows | The font |
+
+Every error names the problem precisely (offsets in the file, line numbers
+in label files). Test data built by ca65/ld65 are in
+`crates/sbc-core/tests/data/formats/`, with `build.sh` to rebuild them.
 
 ## User interface libraries
 

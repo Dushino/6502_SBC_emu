@@ -55,3 +55,8 @@ See [README.md](README.md), documentation in [docs/](docs/), open items in
 - `~/src/6502_cmd_line_simulator` — the author's command-line 6502/65C02 simulator in Python.
 - `~/src/Ex65C02SBC*` — hardware of the real 65C02 SBC.
 - `~/src/VGA4` — hardware of the VGA adapter (CPLD).
+
+Atari-related files there (e.g. `atari800.cfg`, `atari-xex.cfg`) exist only
+because an Atari emulator served as a screen and keyboard during
+development. The SBC does not imitate an Atari; the emulator uses the Atari
+`.com` format only as a container of memory segments.
