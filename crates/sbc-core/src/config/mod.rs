@@ -90,6 +90,22 @@ pub struct Located<T> {
     pub value: T,
 }
 
+/// A peripheral chip of the configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceKind {
+    /// 6522 VIA.
+    Via,
+}
+
+impl DeviceKind {
+    /// Name of the chip for people.
+    pub fn name(self) -> &'static str {
+        match self {
+            DeviceKind::Via => "6522 VIA",
+        }
+    }
+}
+
 /// An address-mapped item of the configuration (specification, 4.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MapItem {
@@ -114,6 +130,13 @@ pub enum MapItem {
         /// First byte of the file used.
         offset: usize,
     },
+    /// A peripheral chip, e.g. `VIA`.
+    Device {
+        /// Addresses (the registers repeat over them).
+        range: AddressRange,
+        /// Which chip.
+        kind: DeviceKind,
+    },
     /// `MBANK <mask> <from> - <to>`
     BankSwitch {
         /// Addresses of the register.
@@ -131,7 +154,8 @@ impl MapItem {
         match self {
             MapItem::Ram { range }
             | MapItem::RamBank { range, .. }
-            | MapItem::Rom { range, .. } => *range,
+            | MapItem::Rom { range, .. }
+            | MapItem::Device { range, .. } => *range,
             MapItem::BankSwitch { register, .. } => *register,
         }
     }

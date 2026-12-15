@@ -6,15 +6,14 @@ use crate::address::AddressRange;
 use crate::cpu::CpuKind;
 
 use super::{
-    Config, ConfigError, ConfigPath, DEFAULT_VGA_SCALE, LoadItem, Located, MAX_VGA_SCALE, MapItem,
-    Origin,
+    Config, ConfigError, ConfigPath, DEFAULT_VGA_SCALE, DeviceKind, LoadItem, Located,
+    MAX_VGA_SCALE, MapItem, Origin,
 };
 
 /// Address item types that are recognised but not implemented yet, with the
 /// step of the implementation plan that brings them.
-const LATER_TYPES: [(&str, &str); 11] = [
+const LATER_TYPES: [(&str, &str); 10] = [
     ("PIA", "plan step 23"),
-    ("VIA", "plan step 9"),
     ("CIA", "plan step 24"),
     ("RIOT", "deferred, see todo.md"),
     ("ACIA", "plan step 10"),
@@ -354,6 +353,10 @@ impl Collector<'_> {
                     offset,
                 }
             }
+            "VIA" => MapItem::Device {
+                range,
+                kind: DeviceKind::Via,
+            },
             "MBANK" => {
                 let mask = cursor.byte("bank mask")?;
                 let window = cursor.range()?;

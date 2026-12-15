@@ -88,6 +88,16 @@ impl Banks {
     }
 }
 
+/// A device on the bus with the place it occupies.
+pub struct DeviceEntry<'a> {
+    /// The item that added the device.
+    pub item: ItemId,
+    /// The addresses of the device.
+    pub range: AddressRange,
+    /// The device.
+    pub device: &'a dyn Device,
+}
+
 /// The address space of the machine. Created by [`BusBuilder::build`] in
 /// the power-on state: RAM and all banks hold `$00`, bank 0 is selected.
 pub struct Bus {
@@ -95,6 +105,8 @@ pub struct Bus {
     map: Box<[u16]>,
     regions: Vec<Region>,
     devices: Vec<Box<dyn Device>>,
+    /// Item and range of every device, in the order of `devices`.
+    device_places: Vec<(ItemId, AddressRange)>,
     banks: Option<Banks>,
     events: Vec<BusEvent>,
 }
@@ -257,5 +269,27 @@ impl Bus {
     /// Returns and clears the events recorded since the last call.
     pub fn take_events(&mut self) -> Vec<BusEvent> {
         std::mem::take(&mut self.events)
+    }
+
+    /// All devices with their places, in the order they were added.
+    pub fn devices(&self) -> impl Iterator<Item = DeviceEntry<'_>> {
+        self.device_places
+            .iter()
+            .zip(&self.devices)
+            .map(|(&(item, range), device)| DeviceEntry {
+                item,
+                range,
+                device: device.as_ref(),
+            })
+    }
+
+    /// The device added as `item`, for changes from outside (e.g. a click
+    /// on an input pin in its window).
+    pub fn device_mut(&mut self, item: ItemId) -> Option<&mut dyn Device> {
+        let index = self
+            .device_places
+            .iter()
+            .position(|&(device_item, _)| device_item == item)?;
+        Some(self.devices[index].as_mut())
     }
 }

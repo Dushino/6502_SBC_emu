@@ -210,8 +210,12 @@ fn error_messages_name_the_file_and_line() {
             "/machines/g3.cfg:2: unknown type `RAMM`; types: RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
         ),
         (
-            "CPU 6502\n$8000-$80FF VIA",
-            "/machines/g3.cfg:2: VIA is not implemented yet (plan step 9)",
+            "CPU 6502\n$8100-$81FF ACIA",
+            "/machines/g3.cfg:2: ACIA is not implemented yet (plan step 10)",
+        ),
+        (
+            "CPU 6502\n$8000-$80FF VIA BANK 1",
+            "/machines/g3.cfg:2: unexpected `BANK 1` at the end of the line",
         ),
         (
             "CPU 6502\n$8000-$80FF riot",
@@ -425,7 +429,17 @@ fn power_cycle_reads_everything_again() {
 
 #[test]
 fn build_errors_name_the_line() {
-    let cases: [(&str, &str); 6] = [
+    let cases: [(&str, &str); 8] = [
+        // A device not aligned to its size.
+        (
+            "CPU 6502\n$8008-$8017 VIA",
+            "/machines/g3.cfg:2: start address $8008 is not aligned to the device size $0010",
+        ),
+        // A device range that is not a multiple of its size.
+        (
+            "CPU 6502\n$8000-$8017 VIA",
+            "/machines/g3.cfg:2: range size $0018 is not a multiple of the device size $0010",
+        ),
         // The configuration file itself.
         ("", "/machines/g3.cfg: file not found"),
         // A ROM file that does not exist.
@@ -541,4 +555,25 @@ fn frequencies_are_formatted_for_people() {
     assert_eq!(format_frequency(1_843_200), "1.8432 MHz");
     assert_eq!(format_frequency(500_000), "500 kHz");
     assert_eq!(format_frequency(999), "999 Hz");
+}
+
+#[test]
+fn via_is_built_and_described() {
+    let mut files = g3_files();
+    files.add(
+        CONFIG_FILE,
+        "CPU 65C02\n$0000-$7FFF RAM\n$8000 - $80FF VIA ; system timer\n$8400-$FFFF ROM ../bios/bios.0 OFFSET $400\n",
+    );
+    let setup = power_on(&options(), &files).unwrap();
+    let devices: Vec<_> = setup.machine.bus().devices().collect();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].range, range(0x8000, 0x80FF));
+    assert!(
+        devices[0]
+            .device
+            .as_any()
+            .downcast_ref::<crate::devices::Via>()
+            .is_some()
+    );
+    assert!(summary(&setup).contains("  $8000-$80FF  6522 VIA\n"));
 }

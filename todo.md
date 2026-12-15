@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 9 of the plan: 6522 VIA, part 1
+- [ ] Step 10 of the plan: 6551 ACIA (W65C51N)
 
 ## Environment
 
@@ -34,6 +34,8 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 9: 6522 VIA part 1 (`sbc-core::devices::Via`: ports, timers, interrupts),
+      `VIA` in the configuration, `Device::as_any`, `Bus::devices`; BIOS 100 Hz timer test
 - [x] Plan step 8: configuration file and command line (`sbc-core::config`, `sbc-emu --check`);
       user manual `docs/manual.md`
 - [x] Plan step 7: file formats (`sbc-core::formats`: ROM, Atari `.com`, ld65 labels, font) and

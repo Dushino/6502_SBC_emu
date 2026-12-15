@@ -1,5 +1,7 @@
 //! The interface of peripheral chips connected to the bus.
 
+use std::any::Any;
+
 /// A peripheral chip connected to the bus, e.g. a 6522 VIA.
 ///
 /// The bus calls the device with the register number, already reduced to
@@ -32,4 +34,11 @@ pub trait Device {
 
     /// Hardware reset, as by the RES line of the computer.
     fn reset(&mut self) {}
+
+    /// The device as [`Any`], to reach the concrete chip (e.g. for its
+    /// window): `device.as_any().downcast_ref::<Via>()`.
+    fn as_any(&self) -> &dyn Any;
+
+    /// The device as mutable [`Any`].
+    fn as_any_mut(&mut self) -> &mut dyn Any;
 }

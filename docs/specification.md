@@ -252,7 +252,8 @@ Two 8-bit ports with data direction registers, control lines CA1, CA2,
 CB1, CB2 with handshake modes, timer 1 (one-shot and free-run, PB7 output),
 timer 2 (one-shot and PB6 pulse counting), shift register, interrupt flag
 and enable registers. Timer 1 in free-run mode is used by the BIOS for the
-100 Hz system timer.
+100 Hz system timer; its period is N + 2 cycles for a latch value N, as on
+the real chip. Input pins read as 1 until they are driven from the window.
 
 ### 7.4 6526 CIA
 

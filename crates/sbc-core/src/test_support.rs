@@ -1,5 +1,6 @@
 //! Helpers shared by the unit tests of several modules.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -78,5 +79,13 @@ impl Device for FakeDevice {
 
     fn reset(&mut self) {
         self.state.borrow_mut().resets += 1;
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
     }
 }

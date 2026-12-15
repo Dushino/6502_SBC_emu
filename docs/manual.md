@@ -115,9 +115,9 @@ Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
 | `RAM BANK <n>` | bank number | The range always shows bank n of the `MBANK` window (same size as the window). |
 | `ROM` | `<file> [OFFSET <n>]` | ROM with the content of a binary file, used from byte `OFFSET` (default 0). The rest of the file must fill the range exactly. Writes are ignored. |
 | `MBANK` | `<mask> <from> - <to>` | Bank switch: a write-only register at the item's range; the low bits selected by `<mask>` choose the bank shown in the window `<from> - <to>`. There are mask + 1 banks; the mask must be `$00`, `$01`, `$03`, `$07`, … `$FF`. Bank 0 after power-on and reset. |
+| `VIA` | — | 6522 VIA, 16 registers. Ports A and B, timers 1 and 2, interrupts. Input pins read as 1 until something drives them. The control lines CA1–CB2 and the shift register keep their register values but have no function yet (plan step 21). |
 
-Not implemented yet (the configuration reports them): `VIA` (plan step 9),
-`ACIA` (step 10), `VGA_TEXT`, `VGA_FG`, `VGA_BG`, `VGA_FONT` (step 11),
+Not implemented yet (the configuration reports them): `ACIA` (step 10), `VGA_TEXT`, `VGA_FG`, `VGA_BG`, `VGA_FONT` (step 11),
 `PORT_IN`, `PORT_OUT` (step 22), `PIA` (step 23), `CIA` (step 24), `RIOT`
 (deferred).
 
@@ -130,6 +130,8 @@ CLOCK 6.125MHz
 
 $8200 - $82FF MBANK $07 $0000 - $3FFF       ; 8 banks of 16 KiB at $0000-$3FFF
 $4000 - $7FFF RAM BANK 0                    ; system process data: always bank 0
+
+$8000 - $80FF VIA                           ; system timer
 $8400 - $FFFF ROM ../BIOS/out/bios.0 OFFSET $0400
 
 LABELS ../BIOS/out/bios.lbl
@@ -139,8 +141,7 @@ LABELS ../BIOS/out/bios.lbl
   under the I/O area, so the ROM item starts at `$8400` with offset `$0400`.
 - To try the machine without the bank 0 mirror, replace
   `$4000 - $7FFF RAM BANK 0` by `$4000 - $7FFF RAM`.
-- The VIA, the ACIA and the VGA areas will be added as their steps are
-  implemented.
+- The ACIA and the VGA areas will be added as their steps are implemented.
 
 ### 2.5 Loading programs
 

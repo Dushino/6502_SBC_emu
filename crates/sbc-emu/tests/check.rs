@@ -48,7 +48,7 @@ fn check_reports_configuration_errors_with_the_line() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(
         stderr,
-        format!("error: {config}:4: VIA is not implemented yet (plan step 9)\n")
+        format!("error: {config}:4: overlaps RAM $0000-$7FFF\n")
     );
 }
 

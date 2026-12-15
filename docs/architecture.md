@@ -53,6 +53,7 @@ error.
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
+| `devices/` | Peripheral chips: `Via` (6522) |
 | `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
 
 ### sbc-host
@@ -131,9 +132,14 @@ All banks are one block of memory, bank after bank, so the window and a
 ### Devices
 
 A peripheral chip implements the `Device` trait: `name`, `register_count`,
-`read` (may have side effects), `peek` (none), `write`, and optionally
-`tick`, `irq` and `reset`. The bus passes the register number, already
-reduced by the low address bits.
+`read` (may have side effects), `peek` (none), `write`, `as_any` and
+`as_any_mut`, and optionally `tick`, `irq` and `reset`. The bus passes the
+register number, already reduced by the low address bits.
+
+`Bus::devices()` lists the devices with the `ItemId` that added them and
+their address range; `Bus::device_mut(item)` gives access to one. To reach
+the concrete chip (e.g. for its window), downcast:
+`entry.device.as_any().downcast_ref::<Via>()`.
 
 ### Loading programs
 
@@ -266,6 +272,46 @@ running at maximum speed.
 `SpeedMeter` records (time, cycles) samples and reports the effective clock
 frequency over the last second, and the percentage of the configured clock,
 for the status bar.
+
+## Peripheral chips (`sbc-core::devices`)
+
+Each chip contains only its logic; windows and the operating system are
+elsewhere. The configuration creates chips through `DeviceKind`.
+
+### 6522 VIA (`devices/via/`)
+
+Specification, section 7.3.
+
+| Part | State |
+| --- | --- |
+| Ports A, B, data direction registers | Done. Output pins show the output register, input pins the level set from outside (`set_port_a_input`, `set_port_b_input`; default `$FF`). `port_a_pins`, `port_b_pins`, `port_*_outputs` give the view for the window. |
+| Timer 1 | Done: one-shot and free-run; PB7 output (ACR bit 7) drives PB7 regardless of DDRB. |
+| Timer 2 | Done: one-shot, and counting falling edges of PB6 (as input). |
+| IFR, IER, IRQ | Done. |
+| CA1, CA2, CB1, CB2, handshakes, input latching, shift register | Registers stored only; plan step 21. |
+
+Timer model, per CPU cycle (`tick`):
+
+- Timer 1 counts down; the step from `$0000` to `$FFFF` is the time-out: the
+  flag is set (free-run always, one-shot once after each start), PB7 toggles
+  (free-run) or goes high (one-shot), and in the next cycle the counter is
+  reloaded from the latch. A free-running period is therefore N + 2
+  cycles, as on the real chip; the BIOS relies on it
+  (`CPU_FREQ / 100 - 2`).
+- Timer 2 counts down without reloading; its time-out sets the flag once
+  after each start.
+- Reading the low counter byte clears the timer's flag; writing the high
+  counter byte starts the timer and clears the flag; writing `T1L-H` clears
+  the timer 1 flag.
+
+The CPU's register access takes effect before the cycles of its
+instruction are counted, so a value read from a counter can differ from the
+real chip by a few cycles; periods are exact. RES clears all registers
+except the timer counters and latches and the shift register.
+
+`via_timer.rs` runs the BIOS's timer set-up on the whole machine and checks
+101 interrupts spaced 61,250 ± 3 cycles (the ± comes from the 3-cycle wait
+loop).
 
 ## File formats (`sbc-core::formats`)
 

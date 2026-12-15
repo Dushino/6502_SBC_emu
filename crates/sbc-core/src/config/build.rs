@@ -3,12 +3,20 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::bus::BusBuilder;
+use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
+use crate::devices::Via;
 use crate::formats::{Labels, parse_com, parse_labels, rom_content};
 use crate::machine::Machine;
 
-use super::{Config, ConfigError, FileSource, MapItem, Origin, parse_config};
+use super::{Config, ConfigError, DeviceKind, FileSource, MapItem, Origin, parse_config};
+
+/// Creates the chip of a configuration item in its power-on state.
+fn create_device(kind: DeviceKind) -> Box<dyn Device> {
+    match kind {
+        DeviceKind::Via => Box::new(Via::new()),
+    }
+}
 
 /// A `--load` argument of the command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +125,9 @@ pub fn power_on(
                 window,
             } => {
                 builder.add_bank_switch(*register, *mask, *window);
+            }
+            MapItem::Device { range, kind } => {
+                builder.add_device(*range, create_device(*kind));
             }
         }
     }
@@ -272,6 +283,9 @@ pub fn summary(setup: &MachineSetup) -> String {
                     window.start(),
                     format!("{window}  MBANK window, {banks} banks"),
                 ));
+            }
+            MapItem::Device { range, kind } => {
+                lines.push((range.start(), format!("{range}  {}", kind.name())));
             }
         }
     }

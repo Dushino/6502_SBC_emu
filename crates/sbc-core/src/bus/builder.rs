@@ -226,6 +226,7 @@ impl BusBuilder {
             kind: RegionKind::Unmapped,
         }];
         let mut devices: Vec<Box<dyn Device>> = Vec::new();
+        let mut device_places = Vec::new();
         let mut banks = None;
 
         let mut place = |regions: &mut Vec<Region>, range: AddressRange, kind| {
@@ -239,7 +240,7 @@ impl BusBuilder {
             }
         };
 
-        for item in self.items {
+        for (index, item) in self.items.into_iter().enumerate() {
             let kind = match item.kind {
                 ItemKind::Ram => RegionKind::Ram(vec![0; item.range.size() as usize]),
                 ItemKind::Rom(content) => RegionKind::Rom(content),
@@ -251,6 +252,7 @@ impl BusBuilder {
                 ItemKind::Device(device) => {
                     let register_mask = device.register_count() - 1;
                     devices.push(device);
+                    device_places.push((ItemId(index), item.range));
                     RegionKind::Device {
                         index: devices.len() - 1,
                         register_mask,
@@ -268,6 +270,7 @@ impl BusBuilder {
             map,
             regions,
             devices,
+            device_places,
             banks,
             events: Vec::new(),
         }

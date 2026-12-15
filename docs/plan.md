@@ -47,7 +47,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 6 | Machine and timing | A7 | done |
 | 7 | File formats | A4 | done |
 | 8 | Configuration file and command line | A3 | done |
-| 9 | 6522 VIA, part 1: ports, timers, interrupts | A5 | planned |
+| 9 | 6522 VIA, part 1: ports, timers, interrupts | A5 | done |
 | 10 | 6551 ACIA (W65C51N) | A5 | planned |
 | 11 | VGA4 | A5 | planned |
 | 12 | Debugger core, part 1: disassembler, execution control, breakpoints | A8 | planned |
@@ -344,7 +344,10 @@ register-level tests and the manual check list for the window.
 ### Step 21: 6522 VIA, part 2: handshake, shift register
 
 Control lines CA1, CA2, CB1, CB2 with handshake modes; the shift register
-modes; clickable control lines in the window.
+modes; clickable control lines in the window. Also: reading or writing ORA
+/ ORB clears the CA / CB flags (CA2 / CB2 only outside independent
+interrupt mode); accessing SR clears the SR flag; input latching on CA1 /
+CB1 (ACR bits 0 and 1).
 
 ### Step 22: `PORT_IN` and `PORT_OUT`
 

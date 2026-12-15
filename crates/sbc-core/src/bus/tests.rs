@@ -199,6 +199,35 @@ fn device_size_must_be_a_power_of_two() {
 }
 
 #[test]
+fn devices_are_listed_with_their_places() {
+    let (first, _) = FakeDevice::boxed();
+    let (second, second_state) = FakeDevice::boxed();
+    let mut builder = BusBuilder::new();
+    builder.add_ram(range(0x0000, 0x0FFF));
+    let first_item = builder.add_device(range(0x8000, 0x80FF), first);
+    let second_item = builder.add_device(range(0x8100, 0x810F), second);
+    let mut bus = builder.build().unwrap();
+
+    let places: Vec<(ItemId, AddressRange, &str)> = bus
+        .devices()
+        .map(|entry| (entry.item, entry.range, entry.device.name()))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            (first_item, range(0x8000, 0x80FF), "fake chip"),
+            (second_item, range(0x8100, 0x810F), "fake chip")
+        ]
+    );
+
+    let device = bus.device_mut(second_item).unwrap();
+    device.write(2, 0x99);
+    assert!(device.as_any().downcast_ref::<FakeDevice>().is_some());
+    assert_eq!(second_state.borrow().registers[2], 0x99);
+    assert!(bus.device_mut(ItemId(0)).is_none(), "item 0 is RAM");
+}
+
+#[test]
 fn tick_irq_and_reset_reach_all_devices() {
     let (first, first_state) = FakeDevice::boxed();
     let (second, second_state) = FakeDevice::boxed();
