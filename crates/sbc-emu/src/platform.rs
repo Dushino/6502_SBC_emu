@@ -461,6 +461,7 @@ mod tests {
 
     #[test]
     fn frames_stand_out_from_the_background() {
+        let _lock = crate::test_support::imgui_lock();
         let mut imgui = Context::create();
         apply_style(imgui.style_mut());
         let style = imgui.style();

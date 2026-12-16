@@ -856,6 +856,7 @@ is sound.
 | Kind | Where | Example |
 | --- | --- | --- |
 | Unit tests | `#[cfg(test)] mod tests` at the end of each source file | `crates/sbc-emu/src/cli.rs` |
+| User interface unit tests | Dear ImGui frames without a window (`crates/sbc-emu/src/test_support.rs`: `headless_context`; `imgui_lock`, as Dear ImGui allows contexts on one thread at a time), with simulated mouse and keys | `label_field.rs`: a click on a listed label, Down and Enter |
 | Integration tests | `tests/` directory of a crate | `crates/sbc-emu/tests/cli.rs` starts the real program |
 | CPU test suites | `crates/sbc-core/tests/klaus_functional.rs`, `single_step.rs` | Every documented instruction against public test suites (see the CPU section) |
 | Disassembler against ca65 | `crates/sbc-core/tests/disassembler.rs` | Every opcode of both CPUs |

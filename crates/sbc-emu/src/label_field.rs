@@ -144,8 +144,8 @@ pub struct LabelField {
     highlight: Option<usize>,
     /// The list is shown.
     open: bool,
-    /// The mouse was over the list in the last frame.
-    list_hovered: bool,
+    /// Where the list was in the last frame (top left, bottom right).
+    list_rect: Option<([f32; 2], [f32; 2])>,
     /// The width of the field, for the list.
     width: f32,
     /// A name was just taken: no list until the text changes.
@@ -182,9 +182,14 @@ impl LabelField {
             })
             .build();
         let active = ui.is_item_active();
-        self.open = (active || (self.open && self.list_hovered))
-            && !self.taken
-            && !self.matches.list.is_empty();
+        // The list stays while the mouse is over it: a click on it ends the
+        // editing of the field first. Dear ImGui's hovering would not tell,
+        // as it ignores other windows while the field is the active item.
+        let over_list = self
+            .list_rect
+            .is_some_and(|(min, max)| ui.is_mouse_hovering_rect_with_clip(min, max, false));
+        self.open =
+            (active || (self.open && over_list)) && !self.taken && !self.matches.list.is_empty();
         if entered {
             if let Some((name, _)) = self.highlight.and_then(|at| self.matches.list.get(at)) {
                 self.text = with_name(&self.text, name);
@@ -213,7 +218,7 @@ impl LabelField {
     /// the field is being edited; returns true when one was clicked (its
     /// name is then in the field).
     pub fn draw_list(&mut self, ui: &Ui) -> bool {
-        self.list_hovered = false;
+        self.list_rect = None;
         if !self.open {
             return false;
         }
@@ -224,7 +229,6 @@ impl LabelField {
         let Self {
             matches,
             highlight,
-            list_hovered,
             width,
             ..
         } = self;
@@ -247,8 +251,8 @@ impl LabelField {
                 if matches.more > 0 {
                     ui.text_disabled(format!("... {} more: type more letters", matches.more));
                 }
-                *list_hovered = ui.is_window_hovered();
             });
+        self.list_rect = Some((ui.item_rect_min(), ui.item_rect_max()));
         let Some(name) = chosen else {
             return false;
         };
@@ -260,7 +264,10 @@ impl LabelField {
 
 #[cfg(test)]
 mod tests {
+    use dear_imgui_rs::{Condition, Context, Key, MouseButton};
+
     use super::*;
+    use crate::test_support::{headless_context, imgui_lock};
 
     fn labels(names: &[(&str, u16)]) -> Labels {
         let mut labels = Labels::new();
@@ -359,5 +366,98 @@ mod tests {
         assert_eq!(move_to(HistoryDirection::Down), Some(1));
         assert_eq!(move_to(HistoryDirection::Up), Some(0));
         assert_eq!(move_to(HistoryDirection::Up), Some(2), "around");
+    }
+
+    /// One frame with the field and its list in a window at the top left,
+    /// as a panel draws them; returns whether a label was chosen and where
+    /// the list is.
+    fn frame(
+        context: &mut Context,
+        field: &mut LabelField,
+        labels: &Labels,
+    ) -> (bool, Option<[f32; 2]>) {
+        let ui = context.frame();
+        let mut result = (false, None);
+        ui.window("test")
+            .position([0.0, 0.0], Condition::Always)
+            .size([400.0, 300.0], Condition::Always)
+            .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_MOVE | WindowFlags::NO_RESIZE)
+            .build(|| {
+                field.input(ui, labels, "##field", "Go to", 160.0);
+                let chosen = field.draw_list(ui);
+                let list = field.open.then(|| ui.item_rect_min());
+                result = (chosen, list);
+            });
+        let _ = context.render_legacy();
+        result
+    }
+
+    /// A click of the left mouse button at `at`, over three frames; returns
+    /// whether a label was chosen in one of them.
+    fn click(context: &mut Context, field: &mut LabelField, labels: &Labels, at: [f32; 2]) -> bool {
+        context.io_mut().add_mouse_pos_event(at);
+        let mut chosen = frame(context, field, labels).0;
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        chosen |= frame(context, field, labels).0;
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        chosen |= frame(context, field, labels).0;
+        chosen
+    }
+
+    #[test]
+    fn a_click_on_a_listed_label_takes_it() {
+        let _lock = imgui_lock();
+        let mut context = headless_context();
+        let labels = labels(&[("_IRQ_HANDLER", 0x855A), ("_MAIN", 0x867D)]);
+        let mut field = LabelField::default();
+        frame(&mut context, &mut field, &labels);
+        // Click into the field and type.
+        click(&mut context, &mut field, &labels, [40.0, 15.0]);
+        context.io_mut().add_input_characters_utf8("IRQ_H");
+        frame(&mut context, &mut field, &labels);
+        let (_, list) = frame(&mut context, &mut field, &labels);
+        assert_eq!(field.text, "IRQ_H");
+        let list = list.expect("the list is shown");
+        assert_eq!(names(&field.matches), ["_IRQ_HANDLER"]);
+
+        // Click the first line of the list.
+        let row = [list[0] + 30.0, list[1] + 8.0 + 7.0];
+        assert!(click(&mut context, &mut field, &labels, row), "chosen");
+        assert_eq!(field.text, "_IRQ_HANDLER");
+        let (_, list) = frame(&mut context, &mut field, &labels);
+        assert_eq!(list, None, "the list is closed");
+    }
+
+    /// A key pressed and released, over two frames.
+    fn press(context: &mut Context, field: &mut LabelField, labels: &Labels, key: Key) {
+        context.io_mut().add_key_event(key, true);
+        frame(context, field, labels);
+        context.io_mut().add_key_event(key, false);
+        frame(context, field, labels);
+    }
+
+    #[test]
+    fn down_and_enter_take_a_label() {
+        let _lock = imgui_lock();
+        let mut context = headless_context();
+        let labels = labels(&[("_IRQ_HANDLER", 0x855A), ("IRQ_END", 0x8585)]);
+        let mut field = LabelField::default();
+        frame(&mut context, &mut field, &labels);
+        click(&mut context, &mut field, &labels, [40.0, 15.0]);
+        context.io_mut().add_input_characters_utf8("irq+1");
+        frame(&mut context, &mut field, &labels);
+        frame(&mut context, &mut field, &labels);
+        assert_eq!(names(&field.matches), ["IRQ_END", "_IRQ_HANDLER"]);
+        press(&mut context, &mut field, &labels, Key::DownArrow);
+        press(&mut context, &mut field, &labels, Key::DownArrow);
+        assert_eq!(field.highlight, Some(1));
+        press(&mut context, &mut field, &labels, Key::Enter);
+        assert_eq!(field.text, "_IRQ_HANDLER+1", "the offset stays");
+        let (_, list) = frame(&mut context, &mut field, &labels);
+        assert_eq!(list, None);
     }
 }

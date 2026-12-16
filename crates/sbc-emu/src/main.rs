@@ -24,6 +24,8 @@ mod registers_panel;
 mod session;
 mod stack_panel;
 mod status;
+#[cfg(test)]
+mod test_support;
 mod trace_panel;
 mod ui_test;
 mod vga_window;

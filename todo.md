@@ -54,6 +54,13 @@ _None open._
 
 ## Done
 
+- [x] Bug (author, 2026-12-16): a click on a label in the list of a field did not take it (the
+      view did not move). While the field is Dear ImGui's active item, `is_window_hovered`
+      ignores other windows, so the list never counted as hovered; the press of the click ended
+      the editing and the list closed before the click. The list now stays while the mouse is
+      over its rectangle of the last frame. Regression tests run Dear ImGui frames without a
+      window (`test_support.rs`): a click on the list, and Down and Enter
+
 - [x] Requirement (author, 2026-12-16): label search by a part of the name with a list to choose
       from, ignoring case, in the *Go to*, breakpoint and watchpoint fields (`label_field.rs`).
       One character finds only an exact name (so `a` does not list half of the labels, but a
