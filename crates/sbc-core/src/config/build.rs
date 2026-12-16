@@ -90,6 +90,9 @@ pub struct MachineSetup {
     pub labels: Labels,
     /// Programs loaded, configuration first, then command line.
     pub programs: Vec<LoadedProgram>,
+    /// What was left out without stopping the power-on, for people, e.g.
+    /// a label that is not an address.
+    pub warnings: Vec<String>,
 }
 
 /// Reads a text file.
@@ -234,6 +237,7 @@ pub fn power_on(
 
     // Labels: the configuration first, then the command line.
     let mut labels = Labels::new();
+    let mut warnings = Vec::new();
     for item in &config.labels {
         let parsed = read_text(files, &item.value.resolved)
             .and_then(|text| parse_labels(&text).map_err(|error| error.to_string()))
@@ -243,7 +247,13 @@ pub fn power_on(
                     format!("label file `{}`: {message}", item.value.written),
                 )
             })?;
-        labels.merge(&parsed);
+        labels.merge(&parsed.labels);
+        warnings.extend(
+            parsed
+                .warnings
+                .iter()
+                .map(|warning| format!("label file `{}`, {warning}", item.value.written)),
+        );
     }
     for path in &options.labels {
         let parsed = read_text(files, path)
@@ -254,7 +264,13 @@ pub fn power_on(
                 },
                 message,
             })?;
-        labels.merge(&parsed);
+        labels.merge(&parsed.labels);
+        warnings.extend(
+            parsed
+                .warnings
+                .iter()
+                .map(|warning| format!("label file `{}`, {warning}", path.display())),
+        );
     }
 
     let mut machine = Machine::new(config.cpu, bus);
@@ -283,6 +299,7 @@ pub fn power_on(
         config,
         labels,
         programs,
+        warnings,
     })
 }
 

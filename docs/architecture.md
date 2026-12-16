@@ -948,7 +948,7 @@ naming it in messages is the caller's job (the configuration, step 8).
 | --- | --- | --- |
 | `rom_content(file, offset, size)` | Binary ROM image, used from `offset` | The content, which must fill the ROM range exactly |
 | `parse_com(file)` | Atari binary file: `$FFFF`, then segments (start, end, data); `$FFFF` may repeat before a segment | `Vec<Segment>`; the run address `$02E0` is plain data |
-| `parse_labels(text)` | `ld65 -Ln`: lines `al 008400 .name` | `Labels`: names by address and addresses by name; `__` symbols skipped |
+| `parse_labels(text)` | `ld65 -Ln`: lines `al 008400 .name` | `LabelFile`: the `Labels` (names by address and addresses by name; `__` symbols skipped) and `LabelWarning`s for values above `$FFFF` (constants such as `CPU_FREQ`), which are left out |
 | `parse_font(file)` | 2048 bytes: 256 characters × 8 rows | The font |
 | `parse_stimuli(text)` | Stimuli files of the pattern generator (`docs/stimuli.md`): one command per line | `Stimuli` (lines with their text, `StimCommand` and comment); all errors by line; `$repeat` / `$endrep` paired. `parse_line` reads one line, `StimCommand::to_text` writes one |
 
@@ -992,7 +992,11 @@ cycle:
 5. creates the `Machine`, which performs the reset.
 
 It returns a `MachineSetup` (machine, configuration, labels, loaded
-programs). Every error is a `ConfigError` with its `Origin`: a line of the
+programs, and the warnings of the label files: what was left out, by file
+and line). `sbc-emu --check` writes the warnings to standard error, the
+main window at the start too, and `Session` turns them into messages of the
+event `LoadWarning` (never stops) at the start and after every power
+cycle. Every error is a `ConfigError` with its `Origin`: a line of the
 configuration file (or the file as a whole) or a command-line argument.
 
 Files are read through the `FileSource` trait: `DiskFiles` for the

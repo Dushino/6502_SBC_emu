@@ -19,11 +19,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Requirements
 
-- [ ] Requirement (author, 2026-12-16): a label whose value exceeds `$FFFF` gives only a warning
-      and is not stored among the addresses: it may be a constant such as the CPU clock, e.g.
-      `al 5D75C8 .CPU_FREQ` (6,125,000) in `~/src/Ex65C02SBC/bios/out/bios.lbl`, line 24.
-      Now `parse_labels` refuses the whole label file with the error "address $5D75C8 of
-      `CPU_FREQ` exceeds $FFFF"
+_None open._
 
 ## Environment
 
@@ -44,6 +40,15 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Requirement (author, 2026-12-16): a label whose value exceeds `$FFFF` gives only a warning
+      and is not stored among the addresses: it may be a constant such as the CPU clock, e.g.
+      `al 5D75C8 .CPU_FREQ` (6,125,000) in `~/src/Ex65C02SBC/bios/out/bios.lbl`, line 24.
+      Was: `parse_labels` refused the whole label file ("address $5D75C8 of `CPU_FREQ`
+      exceeds $FFFF"). Now `parse_labels` gives a `LabelFile` with the labels and
+      `LabelWarning`s; the warnings go to standard error (`sbc-emu`, `--check`) and to the
+      messages panel as the new event *Loading warning*, which never stops (at the start and
+      after every power cycle). Checked with the real label file: 1297 labels, one warning
 
 - [x] Requirement (author, 2026-12-16): a multi-channel logic analyser and a multi-channel
       pattern generator for fast and more complex waveforms of the peripherals (plan steps

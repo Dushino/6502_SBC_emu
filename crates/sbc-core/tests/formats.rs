@@ -64,8 +64,9 @@ fn loaded_program_runs() {
     machine.step(); // LDA #$42
     machine.step(); // STA result
     machine.step(); // JMP loop
-    let labels =
-        parse_labels(&std::fs::read_to_string(format!("{DATA}/program.lbl")).unwrap()).unwrap();
+    let labels = parse_labels(&std::fs::read_to_string(format!("{DATA}/program.lbl")).unwrap())
+        .unwrap()
+        .labels;
     let result = labels.address_of("result").unwrap();
     assert_eq!(machine.bus().peek(result), 0x42);
     assert_eq!(
@@ -78,7 +79,9 @@ fn loaded_program_runs() {
 #[test]
 fn ld65_label_file_is_read() {
     let text = std::fs::read_to_string(format!("{DATA}/program.lbl")).unwrap();
-    let labels = parse_labels(&text).unwrap();
+    let file = parse_labels(&text).unwrap();
+    assert!(file.warnings.is_empty());
+    let labels = file.labels;
     assert_eq!(labels.len(), 4, "the eight `__` symbols are ignored");
     assert_eq!(labels.address_of("start"), Some(0x0300));
     assert_eq!(labels.address_of("message"), Some(0x0308));

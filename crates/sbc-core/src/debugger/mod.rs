@@ -556,6 +556,13 @@ impl Debugger {
         self.report(Event::LoadFailed, pc, machine.cycles(), Detail::Text(text));
     }
 
+    /// Reports what was left out while loading (e.g. a label that is not
+    /// an address): a message, if set so; the program goes on.
+    pub fn report_load_warning(&mut self, machine: &Machine, text: String) {
+        let pc = machine.cpu().registers().pc;
+        self.report(Event::LoadWarning, pc, machine.cycles(), Detail::Text(text));
+    }
+
     /// Writes a message for `event` if set so; returns whether it stops.
     fn report(&mut self, event: Event, pc: u16, cycle: u64, detail: Detail) -> bool {
         let setting = self.settings.get(event);

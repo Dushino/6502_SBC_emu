@@ -1022,3 +1022,25 @@ fn mistakes_in_the_stimuli_file_stop_the_power_on() {
         "/machines/g3.cfg:13: stimuli file `stimuli/kbd.stim`: kbd.stim, line 2: 6522 VIA ($8000-$80FF) has no pin or port `PZ`"
     );
 }
+
+#[test]
+fn labels_above_ffff_are_left_out_with_a_warning() {
+    let mut files = g3_files();
+    files.add(
+        "/machines/../bios/bios.lbl",
+        "al 008400 .START\nal 5D75C8 .CPU_FREQ\n",
+    );
+    files.add("/extra.lbl", "al 010000 .BIG\n");
+    let mut options = options();
+    options.labels.push(PathBuf::from("/extra.lbl"));
+    let setup = power_on(&options, &files, &NoSerialPorts).unwrap();
+    assert_eq!(setup.labels.address_of("START"), Some(0x8400));
+    assert_eq!(setup.labels.address_of("CPU_FREQ"), None);
+    assert_eq!(
+        setup.warnings,
+        [
+            "label file `../bios/bios.lbl`, line 2: `CPU_FREQ` = $5D75C8 exceeds $FFFF: a constant, not an address; left out",
+            "label file `/extra.lbl`, line 1: `BIG` = $10000 exceeds $FFFF: a constant, not an address; left out"
+        ]
+    );
+}

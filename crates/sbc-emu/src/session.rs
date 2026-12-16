@@ -106,8 +106,17 @@ impl Session {
             max_speed: false,
             last_stop: None,
         };
+        session.report_load_warnings();
         session.start(Command::Run, now);
         session
+    }
+
+    /// Writes the warnings of the power-on into the messages.
+    fn report_load_warnings(&mut self) {
+        for warning in &self.setup.warnings {
+            self.debugger
+                .report_load_warning(&self.setup.machine, warning.clone());
+        }
     }
 
     /// The debugger to change, with the labels to show.
@@ -531,6 +540,7 @@ impl Session {
             .map(|clock_hz| Pacer::new(clock_hz, now, self.setup.machine.cycles()));
         self.debugger
             .power_cycled(&self.setup.labels, &self.setup.machine);
+        self.report_load_warnings();
         if let Err(error) = &result {
             self.report_power_cycle_error(error);
         }

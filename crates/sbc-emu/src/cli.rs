@@ -222,9 +222,20 @@ pub fn check(
     serial: &dyn SerialPorts,
 ) -> Outcome {
     match power_on(options, files, serial) {
-        Ok(setup) => Outcome::ok(summary(&setup)),
+        Ok(setup) => Outcome {
+            stderr: warnings_text(&setup.warnings),
+            ..Outcome::ok(summary(&setup))
+        },
         Err(error) => Outcome::error(EXIT_FAILURE, format!("error: {error}\n")),
     }
+}
+
+/// The warnings of a power-on for standard error, one per line.
+pub fn warnings_text(warnings: &[String]) -> String {
+    warnings
+        .iter()
+        .map(|warning| format!("warning: {warning}\n"))
+        .collect()
 }
 
 /// Parses the arguments following `--ui-test`.
@@ -253,6 +264,34 @@ fn usage_error(message: &str) -> Action {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_gives_the_warnings_on_standard_error() {
+        struct Files;
+        impl FileSource for Files {
+            fn read(&self, path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+                match path.to_str() {
+                    Some("/m/machine.cfg") => {
+                        Ok(b"CPU 65C02\n$0000-$FFFF RAM\nLABELS bios.lbl\n".to_vec())
+                    }
+                    Some("/m/bios.lbl") => Ok(b"al 5D75C8 .CPU_FREQ\n".to_vec()),
+                    _ => Err(std::io::ErrorKind::NotFound.into()),
+                }
+            }
+        }
+        let options = StartupOptions {
+            config: std::path::PathBuf::from("/m/machine.cfg"),
+            loads: Vec::new(),
+            labels: Vec::new(),
+        };
+        let outcome = check(&options, &Files, &sbc_core::serial::NoSerialPorts);
+        assert_eq!(outcome.exit_code, EXIT_OK);
+        assert!(outcome.stdout.contains("Labels:        0\n"));
+        assert_eq!(
+            outcome.stderr,
+            "warning: label file `bios.lbl`, line 1: `CPU_FREQ` = $5D75C8 exceeds $FFFF: a constant, not an address; left out\n"
+        );
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()

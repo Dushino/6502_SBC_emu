@@ -604,6 +604,8 @@ pub fn run(options: &RunOptions) -> Outcome {
         Ok(setup) => setup,
         Err(error) => return Outcome::error(EXIT_FAILURE, format!("error: {error}\n")),
     };
+    // Also in the messages panel.
+    eprint!("{}", crate::cli::warnings_text(&setup.warnings));
     let config = &options.startup.config;
     let mut stderr = String::new();
     let layout = std::fs::canonicalize(config).ok().and_then(|config| {

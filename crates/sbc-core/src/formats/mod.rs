@@ -12,6 +12,6 @@ pub mod stimuli;
 
 pub use com::{ComError, Segment, parse_com};
 pub use font::{FONT_SIZE, FontError, parse_font};
-pub use labels::{LabelError, Labels, parse_labels};
+pub use labels::{LabelError, LabelFile, LabelWarning, Labels, parse_labels};
 pub use rom::{RomError, rom_content};
 pub use stimuli::{Stimuli, parse_stimuli};

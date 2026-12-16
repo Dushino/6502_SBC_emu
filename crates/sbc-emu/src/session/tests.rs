@@ -783,3 +783,34 @@ fn the_pattern_generator_runs_and_its_pins_take_precedence() {
     session.stop_generator();
     assert_eq!(session.generator_driven(via), (0, None), "released");
 }
+
+#[test]
+fn warnings_of_the_power_on_become_messages() {
+    let labels = "al 00F000 .start\nal 5D75C8 .CPU_FREQ\n";
+    let files = machine_files(Some("1MHz"), &LOOP, "", labels);
+    let setup = power_on(&options(), &files, &NoSerialPorts).unwrap();
+    let mut session = Session::new(setup, Duration::ZERO);
+    let texts = |session: &Session| -> Vec<String> {
+        session
+            .debugger()
+            .messages()
+            .iter()
+            .map(|message| message.text())
+            .collect()
+    };
+    let warning = "label file `rom.lbl`, line 2: `CPU_FREQ` = $5D75C8 exceeds $FFFF: a constant, not an address; left out";
+    assert_eq!(texts(&session), [warning]);
+    assert_eq!(
+        session.debugger().messages().last().unwrap().event,
+        Event::LoadWarning
+    );
+    assert!(session.is_running(), "a warning does not stop");
+    session
+        .power_cycle(&options(), &files, &NoSerialPorts, ms(1))
+        .unwrap();
+    assert_eq!(
+        session.debugger().messages().last().unwrap().count,
+        2,
+        "again after the power cycle (counted)"
+    );
+}

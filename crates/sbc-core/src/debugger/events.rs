@@ -42,11 +42,14 @@ pub enum Event {
     /// The pattern generator drove a pin the device drives itself, to the
     /// other level.
     GeneratorDrivesOutput,
+    /// Something was left out while loading (e.g. a label that is not an
+    /// address); the program caused nothing, so it never stops.
+    LoadWarning,
 }
 
 impl Event {
     /// All events, in the order of the specification.
-    pub const ALL: [Event; 12] = [
+    pub const ALL: [Event; 13] = [
         Event::InvalidOpcode,
         Event::Stp,
         Event::AciaTransmitOverrun,
@@ -56,6 +59,7 @@ impl Event {
         Event::RomWrite,
         Event::Brk,
         Event::LoadFailed,
+        Event::LoadWarning,
         Event::GeneratorBreak,
         Event::GeneratorError,
         Event::GeneratorDrivesOutput,
@@ -75,6 +79,7 @@ impl Event {
             }
             Event::SerialDeviceError => "Serial device error (e.g. disconnected)",
             Event::LoadFailed => "Loading failed (Load program, power cycle)",
+            Event::LoadWarning => "Loading warning (e.g. a label that is not an address)",
             Event::GeneratorBreak => "Pattern generator: $break",
             Event::GeneratorError => "Pattern generator: error in a file",
             Event::GeneratorDrivesOutput => {
@@ -91,7 +96,7 @@ impl Event {
     /// Whether the event can stop the program: not when the program did
     /// not cause it.
     pub fn can_stop(self) -> bool {
-        self != Event::LoadFailed
+        !matches!(self, Event::LoadFailed | Event::LoadWarning)
     }
 
     fn index(self) -> usize {
@@ -440,6 +445,11 @@ mod tests {
             }
         );
         assert!(!Event::LoadFailed.can_stop());
+        assert!(!Event::LoadWarning.can_stop());
+        assert!(
+            settings.get(Event::LoadWarning).message,
+            "a message by default"
+        );
         assert!(Event::Brk.can_stop() && Event::InvalidOpcode.can_stop());
     }
 

@@ -518,6 +518,7 @@ decided much later (section 14).
 | Write to ROM (outside the VGA areas) | warning, stop optional |
 | `BRK` executed | runs normally, stop optional |
 | Loading failed (*Load program*, power cycle) | message; never stops (the program did not cause it) |
+| Loading warning (e.g. a label that is not an address) | message; never stops |
 | Pattern generator: `$break` (section 9.7) | message, stops |
 | Pattern generator: error in a file (e.g. a loop without a delay) | message, stops |
 | Pattern generator drives an output of a device to the other level | warning, stop optional |
@@ -539,6 +540,11 @@ the cycle count.
   (`al 008400 .label`).
 - Linker-generated symbols starting with `__` are ignored: many of them are
   sizes, not addresses.
+- A symbol whose value exceeds `$FFFF` is a constant of the program, not an
+  address (e.g. `CPU_FREQ`, the CPU clock in hertz, in the BIOS of the
+  Ex65C02SBC): it is left out with a warning (on standard error, in the
+  output of `--check` and in the messages panel), and the rest of the file
+  is used.
 - Labels are shown in the disassembly and can be used wherever an address is
   entered (breakpoints, watchpoints, memory view).
 - An address is entered as a number written as in the configuration file
@@ -770,6 +776,9 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
 
 - Configuration and command-line errors: message on standard error with the
   file and line, non-zero exit code.
+- Warnings of the power-on (e.g. a label that is not an address): on
+  standard error (`warning: …`), also with `--check` (exit code 0), and in
+  the messages panel; the emulator runs.
 - Runtime problems (serial port cannot be opened, file cannot be loaded):
   shown in the GUI and in the messages panel; the emulator keeps running.
 
