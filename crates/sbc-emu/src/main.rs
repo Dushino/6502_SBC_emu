@@ -1,6 +1,13 @@
 //! `sbc-emu`: emulator of a 6502 single-board computer.
 
 mod cli;
+mod controls;
+mod layout;
+mod main_window;
+mod messages_panel;
+mod platform;
+mod session;
+mod status;
 mod ui_test;
 
 use std::io::Write;
@@ -15,7 +22,7 @@ fn main() -> ExitCode {
     match cli::parse(&args) {
         Action::Exit(outcome) => finish(outcome),
         Action::Check(options) => finish(cli::check(&options, &DiskFiles, &HostSerialPorts)),
-        Action::Run(options) => finish(cli::run(&options)),
+        Action::Run(options) => finish(main_window::run(&options)),
         Action::UiTest(options) => match ui_test::run(options) {
             Ok(()) => exit_code(cli::EXIT_OK),
             Err(error) => {

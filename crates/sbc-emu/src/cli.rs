@@ -30,7 +30,7 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    fn ok(stdout: String) -> Self {
+    pub(crate) fn ok(stdout: String) -> Self {
         Self {
             exit_code: EXIT_OK,
             stdout,
@@ -38,7 +38,7 @@ impl Outcome {
         }
     }
 
-    fn error(exit_code: i32, stderr: String) -> Self {
+    pub(crate) fn error(exit_code: i32, stderr: String) -> Self {
         Self {
             exit_code,
             stdout: String::new(),
@@ -54,6 +54,16 @@ pub struct UiTestOptions {
     pub max_frames: Option<u64>,
 }
 
+/// How the emulator window is run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunOptions {
+    /// The machine and what to load.
+    pub startup: StartupOptions,
+    /// Close the window after this many frames (`--frames`, for automated
+    /// tests).
+    pub max_frames: Option<u64>,
+}
+
 /// What the program does after the command line has been handled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -63,8 +73,8 @@ pub enum Action {
     UiTest(UiTestOptions),
     /// Build the machine, print a summary and exit (`--check`).
     Check(StartupOptions),
-    /// Run the emulator.
-    Run(StartupOptions),
+    /// Run the emulator in its window.
+    Run(RunOptions),
 }
 
 /// Text printed by `--version`.
@@ -91,6 +101,7 @@ Options:
   -V, --version               Print the version
 
 Diagnostics:
+  --frames <n>                Close the emulator window after n frames
   --ui-test [--frames <n>]    Open a window that checks the graphics libraries;
                               with --frames, close it after n frames
 ",
@@ -134,6 +145,7 @@ fn parse_startup(args: &[String]) -> Action {
     let mut loads = Vec::new();
     let mut labels = Vec::new();
     let mut check = false;
+    let mut max_frames = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -155,6 +167,11 @@ fn parse_startup(args: &[String]) -> Action {
                 }
             }
             "--check" => check = true,
+            "--frames" => match rest.next().map(|value| value.parse::<u64>()) {
+                Some(Ok(frames)) if frames > 0 => max_frames = Some(frames),
+                Some(_) => return usage_error("invalid number of frames"),
+                None => return usage_error("--frames needs a number"),
+            },
             option if option.starts_with('-') => {
                 return usage_error(&format!("unknown option: {option}"));
             }
@@ -177,7 +194,10 @@ fn parse_startup(args: &[String]) -> Action {
     if check {
         Action::Check(options)
     } else {
-        Action::Run(options)
+        Action::Run(RunOptions {
+            startup: options,
+            max_frames,
+        })
     }
 }
 
@@ -192,16 +212,6 @@ pub fn check(
         Ok(setup) => Outcome::ok(summary(&setup)),
         Err(error) => Outcome::error(EXIT_FAILURE, format!("error: {error}\n")),
     }
-}
-
-/// Running the emulator: the user interface comes in plan step 16.
-pub fn run(_options: &StartupOptions) -> Outcome {
-    Outcome::error(
-        EXIT_FAILURE,
-        "error: the user interface is not implemented yet (plan step 16); \
-         use --check to check the configuration\n"
-            .to_string(),
-    )
 }
 
 /// Parses the arguments following `--ui-test`.
@@ -282,7 +292,7 @@ mod tests {
     fn startup(list: &[&str]) -> (bool, StartupOptions) {
         match parse(&args(list)) {
             Action::Check(options) => (true, options),
-            Action::Run(options) => (false, options),
+            Action::Run(options) => (false, options.startup),
             other => panic!("expected check or run, got {other:?}"),
         }
     }
@@ -376,15 +386,25 @@ mod tests {
     }
 
     #[test]
-    fn running_is_not_implemented_yet() {
-        let (_, options) = startup(&["machine.cfg"]);
-        let outcome = super::run(&options);
-        assert_eq!(outcome.exit_code, EXIT_FAILURE);
-        assert!(
-            outcome
-                .stderr
-                .contains("not implemented yet (plan step 16)")
-        );
+    fn frames_close_the_emulator_window() {
+        match parse(&args(&["machine.cfg", "--frames", "30"])) {
+            Action::Run(options) => {
+                assert_eq!(options.max_frames, Some(30));
+                assert_eq!(options.startup.config, PathBuf::from("machine.cfg"));
+            }
+            other => panic!("expected run, got {other:?}"),
+        }
+        match parse(&args(&["machine.cfg"])) {
+            Action::Run(options) => assert_eq!(options.max_frames, None),
+            other => panic!("expected run, got {other:?}"),
+        }
+        for list in [
+            &["machine.cfg", "--frames"][..],
+            &["machine.cfg", "--frames", "0"][..],
+            &["machine.cfg", "--frames", "x"][..],
+        ] {
+            assert_eq!(run(list).exit_code, EXIT_USAGE, "{list:?}");
+        }
     }
 
     #[test]

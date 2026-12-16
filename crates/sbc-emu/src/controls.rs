@@ -1,0 +1,175 @@
+//! The controls of the main window (specification, sections 9.1 and 11):
+//! what the menu, the toolbar and the keyboard shortcuts can do, and when.
+//! The IRQ button is not here: it is held, not clicked.
+
+/// Something the user can do from the menu, the toolbar or the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Control {
+    /// Run until a breakpoint or a pause.
+    Run,
+    /// Pause the running program.
+    Pause,
+    /// Execute one instruction.
+    StepInto,
+    /// Execute one instruction; a call is executed as a whole.
+    StepOver,
+    /// Run until the current subroutine returns.
+    StepOut,
+    /// The RES line of the computer.
+    Reset,
+    /// One NMI edge.
+    Nmi,
+    /// Switch between real time and maximum speed.
+    MaxSpeed,
+    /// End the emulator.
+    Quit,
+}
+
+impl Control {
+    /// The controls of the toolbar, in their order.
+    pub const TOOLBAR: [Control; 7] = [
+        Control::Run,
+        Control::Pause,
+        Control::StepInto,
+        Control::StepOver,
+        Control::StepOut,
+        Control::Reset,
+        Control::Nmi,
+    ];
+
+    /// The name shown on a button or in the menu.
+    pub fn label(self) -> &'static str {
+        match self {
+            Control::Run => "Run",
+            Control::Pause => "Pause",
+            Control::StepInto => "Step into",
+            Control::StepOver => "Step over",
+            Control::StepOut => "Step out",
+            Control::Reset => "Reset",
+            Control::Nmi => "NMI",
+            Control::MaxSpeed => "Maximum speed",
+            Control::Quit => "Quit",
+        }
+    }
+
+    /// The keyboard shortcut, as shown in the menu.
+    pub fn shortcut(self) -> Option<&'static str> {
+        match self {
+            Control::Run => Some("F5"),
+            Control::Pause => Some("F6"),
+            Control::StepInto => Some("F11"),
+            Control::StepOver => Some("F10"),
+            Control::StepOut => Some("Shift+F11"),
+            Control::Quit => Some("Ctrl+Q"),
+            Control::Reset | Control::Nmi | Control::MaxSpeed => None,
+        }
+    }
+
+    /// Whether the control can be used now: while the program runs, only
+    /// pausing, reset, NMI and the speed switch make sense; while it is
+    /// paused, everything but pausing. Maximum speed can be switched only
+    /// with a configured clock (without one the emulator always runs at
+    /// maximum speed).
+    pub fn is_enabled(self, running: bool, has_clock: bool) -> bool {
+        match self {
+            Control::Pause => running,
+            Control::Run | Control::StepInto | Control::StepOver | Control::StepOut => !running,
+            Control::MaxSpeed => has_clock,
+            Control::Reset | Control::Nmi | Control::Quit => true,
+        }
+    }
+}
+
+/// The keys used by the shortcuts, independent of the user interface
+/// library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShortcutKey {
+    /// F5
+    F5,
+    /// F6
+    F6,
+    /// F10
+    F10,
+    /// F11
+    F11,
+    /// Q
+    Q,
+}
+
+/// The control of a key pressed with or without Shift and Ctrl.
+pub fn control_for_key(key: ShortcutKey, shift: bool, ctrl: bool) -> Option<Control> {
+    match (key, shift, ctrl) {
+        (ShortcutKey::F5, false, false) => Some(Control::Run),
+        (ShortcutKey::F6, false, false) => Some(Control::Pause),
+        (ShortcutKey::F10, false, false) => Some(Control::StepOver),
+        (ShortcutKey::F11, false, false) => Some(Control::StepInto),
+        (ShortcutKey::F11, true, false) => Some(Control::StepOut),
+        (ShortcutKey::Q, false, true) => Some(Control::Quit),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_match_the_keys() {
+        let keys = [
+            (ShortcutKey::F5, false, false),
+            (ShortcutKey::F6, false, false),
+            (ShortcutKey::F10, false, false),
+            (ShortcutKey::F11, false, false),
+            (ShortcutKey::F11, true, false),
+            (ShortcutKey::Q, false, true),
+        ];
+        for (key, shift, ctrl) in keys {
+            let control = control_for_key(key, shift, ctrl).unwrap();
+            let text = control.shortcut().unwrap();
+            assert_eq!(text.starts_with("Shift+"), shift, "{text}");
+            assert_eq!(text.starts_with("Ctrl+"), ctrl, "{text}");
+            assert!(text.ends_with(&format!("{key:?}")), "{text} for {key:?}");
+        }
+        assert_eq!(control_for_key(ShortcutKey::Q, false, false), None);
+        assert_eq!(control_for_key(ShortcutKey::F5, true, false), None);
+        assert_eq!(control_for_key(ShortcutKey::F10, false, true), None);
+    }
+
+    #[test]
+    fn controls_while_running_and_paused() {
+        let running: Vec<Control> = Control::TOOLBAR
+            .into_iter()
+            .filter(|control| control.is_enabled(true, true))
+            .collect();
+        assert_eq!(running, [Control::Pause, Control::Reset, Control::Nmi]);
+        let paused: Vec<Control> = Control::TOOLBAR
+            .into_iter()
+            .filter(|control| control.is_enabled(false, true))
+            .collect();
+        assert_eq!(
+            paused,
+            [
+                Control::Run,
+                Control::StepInto,
+                Control::StepOver,
+                Control::StepOut,
+                Control::Reset,
+                Control::Nmi
+            ]
+        );
+    }
+
+    #[test]
+    fn maximum_speed_needs_a_clock() {
+        assert!(Control::MaxSpeed.is_enabled(true, true));
+        assert!(!Control::MaxSpeed.is_enabled(false, false));
+        assert!(Control::Quit.is_enabled(true, false));
+    }
+
+    #[test]
+    fn labels() {
+        assert_eq!(Control::StepOut.label(), "Step out");
+        assert_eq!(Control::MaxSpeed.label(), "Maximum speed");
+        assert_eq!(Control::Reset.shortcut(), None);
+    }
+}

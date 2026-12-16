@@ -1,0 +1,331 @@
+//! The main window (specification, section 11): menu, toolbar, status bar
+//! and the dockspace for the panels. Every frame it lets the emulation run
+//! the cycles owed (decision D3), then draws.
+
+use std::time::{Duration, Instant};
+
+use dear_imgui_rs::{Condition, DockLayout, DockLayoutApply, DockSplit, Key, Ui, WindowFlags};
+use sbc_core::config::DiskFiles;
+use sbc_core::config::power_on;
+use sbc_host::HostSerialPorts;
+
+use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
+use crate::controls::{Control, ShortcutKey, control_for_key};
+use crate::layout::{layout_file, settings_home};
+use crate::messages_panel::MessagesPanel;
+use crate::platform::{self, App, WindowSettings};
+use crate::session::Session;
+
+/// The keys of the shortcuts.
+const SHORTCUT_KEYS: [(Key, ShortcutKey); 5] = [
+    (Key::F5, ShortcutKey::F5),
+    (Key::F6, ShortcutKey::F6),
+    (Key::F10, ShortcutKey::F10),
+    (Key::F11, ShortcutKey::F11),
+    (Key::Q, ShortcutKey::Q),
+];
+
+/// The main window and its state between frames.
+pub struct MainWindow {
+    session: Session,
+    /// The clock of the session: times are measured from here.
+    started: Instant,
+    messages: MessagesPanel,
+    /// View → Reset layout was chosen.
+    reset_layout: bool,
+    /// Help → About was chosen.
+    show_about: bool,
+}
+
+impl MainWindow {
+    /// The window of `session`, whose times count from `started`.
+    pub fn new(session: Session, started: Instant) -> Self {
+        Self {
+            session,
+            started,
+            messages: MessagesPanel::default(),
+            reset_layout: false,
+            show_about: false,
+        }
+    }
+
+    fn now(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    /// Carries out controls; returns false when the window must close.
+    fn apply(&mut self, controls: &[Control]) -> bool {
+        for &control in controls {
+            if control == Control::Quit {
+                return false;
+            }
+            let now = self.now();
+            self.session.apply(control, now);
+        }
+        true
+    }
+
+    /// The default arrangement of the panels: messages at the bottom, the
+    /// rest free for the panels of later steps.
+    fn default_layout(&self) -> DockLayout {
+        DockLayout::split(
+            DockSplit::Down,
+            0.3,
+            DockLayout::tabs([self.messages.key()]),
+            DockLayout::tabs(std::iter::empty::<&dear_imgui_rs::WindowKey>()),
+        )
+    }
+
+    fn menu(&mut self, ui: &Ui, controls: &mut Vec<Control>) {
+        let session = &self.session;
+        let item = |ui: &Ui, control: Control, selected: bool| {
+            ui.menu_item_enabled_selected(
+                control.label(),
+                control.shortcut(),
+                selected,
+                control.is_enabled(session.is_running(), session.has_clock()),
+            )
+        };
+        ui.main_menu_bar(|| {
+            if let Some(_menu) = ui.begin_menu("File")
+                && item(ui, Control::Quit, false)
+            {
+                controls.push(Control::Quit);
+            }
+            if let Some(_menu) = ui.begin_menu("Run") {
+                for control in [Control::Run, Control::Pause] {
+                    if item(ui, control, false) {
+                        controls.push(control);
+                    }
+                }
+                ui.separator();
+                for control in [Control::StepInto, Control::StepOver, Control::StepOut] {
+                    if item(ui, control, false) {
+                        controls.push(control);
+                    }
+                }
+                ui.separator();
+                for control in [Control::Reset, Control::Nmi] {
+                    if item(ui, control, false) {
+                        controls.push(control);
+                    }
+                }
+                ui.separator();
+                if item(ui, Control::MaxSpeed, session.max_speed()) {
+                    controls.push(Control::MaxSpeed);
+                }
+            }
+            if let Some(_menu) = ui.begin_menu("View") {
+                ui.menu_item_toggle_no_shortcut("Messages", &mut self.messages.open, true);
+                ui.separator();
+                if ui.menu_item("Reset layout") {
+                    self.reset_layout = true;
+                }
+            }
+            if let Some(_menu) = ui.begin_menu("Help")
+                && ui.menu_item("About")
+            {
+                self.show_about = true;
+            }
+        });
+    }
+
+    /// The window covering the main viewport: toolbar, dockspace, status
+    /// bar. Returns whether the IRQ button is held.
+    fn host(&mut self, ui: &Ui, controls: &mut Vec<Control>) -> bool {
+        let viewport = ui.main_viewport();
+        ui.set_next_window_viewport(viewport.id());
+        let flags = WindowFlags::NO_TITLE_BAR
+            | WindowFlags::NO_COLLAPSE
+            | WindowFlags::NO_RESIZE
+            | WindowFlags::NO_MOVE
+            | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
+            | WindowFlags::NO_NAV_FOCUS
+            | WindowFlags::NO_DOCKING
+            | WindowFlags::NO_SAVED_SETTINGS
+            | WindowFlags::NO_SCROLLBAR
+            | WindowFlags::NO_SCROLL_WITH_MOUSE;
+        let layout = self.default_layout();
+        let apply = if std::mem::take(&mut self.reset_layout) {
+            DockLayoutApply::Replace
+        } else {
+            DockLayoutApply::IfMissing
+        };
+        let session = &self.session;
+        ui.window("##main")
+            .position(viewport.work_pos(), Condition::Always)
+            .size(viewport.work_size(), Condition::Always)
+            .flags(flags)
+            .build(|| {
+                let irq = toolbar(ui, session, controls);
+                ui.separator();
+                let status_height = ui.frame_height_with_spacing() + 4.0;
+                let [width, height] = ui.content_region_avail();
+                let size = [width, (height - status_height).max(50.0)];
+                if let Err(error) = ui
+                    .dockspace()
+                    .root_id(ui.get_id("panels"))
+                    .current_window(size)
+                    .layout(&layout, apply)
+                    .build()
+                {
+                    eprintln!("dockspace failed: {error}");
+                }
+                ui.separator();
+                status_bar(ui, session);
+                irq
+            })
+            .unwrap_or(false)
+    }
+
+    fn about(&mut self, ui: &Ui) {
+        const TITLE: &str = "About sbc-emu";
+        if std::mem::take(&mut self.show_about) {
+            ui.open_popup(TITLE);
+        }
+        ui.modal_popup(TITLE, || {
+            ui.text(format!("sbc-emu {}", sbc_core::VERSION));
+            ui.text("Emulator of a 6502 single-board computer");
+            ui.text("Licence: GPL-3.0-only");
+            if ui.button("Close") {
+                ui.close_current_popup();
+            }
+        });
+    }
+}
+
+/// The toolbar; returns whether the IRQ button is held.
+fn toolbar(ui: &Ui, session: &Session, controls: &mut Vec<Control>) -> bool {
+    for (index, control) in Control::TOOLBAR.into_iter().enumerate() {
+        if index > 0 {
+            ui.same_line();
+        }
+        let enabled = control.is_enabled(session.is_running(), session.has_clock());
+        let _disabled = ui.begin_disabled_with_cond(!enabled);
+        if ui.button(control.label()) {
+            controls.push(control);
+        }
+        if let Some(shortcut) = control.shortcut()
+            && ui.is_item_hovered()
+        {
+            ui.tooltip_text(shortcut);
+        }
+    }
+    ui.same_line();
+    ui.button("IRQ");
+    let irq = ui.is_item_active();
+    if ui.is_item_hovered() {
+        ui.tooltip_text("Active while held");
+    }
+    ui.same_line_with_spacing(0.0, 24.0);
+    let _disabled = ui.begin_disabled_with_cond(!session.has_clock());
+    let mut max_speed = session.max_speed();
+    if ui.checkbox(Control::MaxSpeed.label(), &mut max_speed) {
+        controls.push(Control::MaxSpeed);
+    }
+    irq
+}
+
+/// The status bar: state, PC, cycles, speed, halt of the CPU.
+fn status_bar(ui: &Ui, session: &Session) {
+    let status = session.status();
+    ui.text(&status.state);
+    ui.same_line_with_spacing(0.0, 32.0);
+    ui.text(format!("PC {}", status.pc));
+    ui.same_line_with_spacing(0.0, 32.0);
+    ui.text(format!("Cycles {}", status.cycles));
+    if let Some(speed) = &status.speed {
+        ui.same_line_with_spacing(0.0, 32.0);
+        ui.text(speed);
+    }
+    if let Some(cpu) = status.cpu {
+        ui.same_line_with_spacing(0.0, 32.0);
+        ui.text(format!("CPU {cpu}"));
+    }
+}
+
+/// The controls of the keys pressed in this frame.
+fn shortcuts(ui: &Ui) -> Vec<Control> {
+    let io = ui.io();
+    if io.want_text_input() {
+        return Vec::new();
+    }
+    SHORTCUT_KEYS
+        .iter()
+        .filter(|(key, _)| ui.is_key_pressed(*key))
+        .filter_map(|&(_, key)| control_for_key(key, io.key_shift(), io.key_ctrl()))
+        .collect()
+}
+
+impl App for MainWindow {
+    fn frame(&mut self, ui: &Ui, _gl: &glow::Context) -> bool {
+        // Keys first, so that a step starts in this frame.
+        if !self.apply(&shortcuts(ui)) {
+            return false;
+        }
+        let started = self.started;
+        self.session.frame(&mut || started.elapsed());
+
+        let mut controls = Vec::new();
+        self.menu(ui, &mut controls);
+        let irq = self.host(ui, &mut controls);
+        self.session.set_irq_button(irq);
+        let (debugger, labels) = self.session.debugger_and_labels();
+        self.messages.draw(ui, debugger, labels);
+        self.about(ui);
+        self.apply(&controls)
+    }
+}
+
+/// Runs the emulator in its window (`sbc-emu <config-file>`).
+pub fn run(options: &RunOptions) -> Outcome {
+    let setup = match power_on(&options.startup, &DiskFiles, &HostSerialPorts) {
+        Ok(setup) => setup,
+        Err(error) => return Outcome::error(EXIT_FAILURE, format!("error: {error}\n")),
+    };
+    let config = &options.startup.config;
+    let mut stderr = String::new();
+    let layout = std::fs::canonicalize(config).ok().and_then(|config| {
+        let file = layout_file(&settings_home(|name| std::env::var_os(name))?, &config);
+        match std::fs::create_dir_all(file.parent()?) {
+            Ok(()) => Some(file),
+            Err(error) => {
+                stderr = format!("warning: the window layout is not saved: {error}\n");
+                None
+            }
+        }
+    });
+    let name = config.file_name().map_or_else(
+        || config.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let settings = WindowSettings {
+        title: format!("sbc-emu - {name}"),
+        size: (1280, 800),
+        layout_file: layout,
+        max_frames: options.max_frames,
+    };
+    let started = Instant::now();
+    let mut window = MainWindow::new(Session::new(setup, Duration::ZERO), started);
+    match platform::run(&settings, &mut window) {
+        Ok(frames) => {
+            let mut stdout = String::new();
+            if options.max_frames.is_some() {
+                let status = window.session.status();
+                stdout = format!(
+                    "Frames drawn: {frames}\nState: {}\nCycles: {}\n",
+                    status.state, status.cycles
+                );
+            }
+            Outcome {
+                exit_code: EXIT_OK,
+                stdout,
+                stderr,
+            }
+        }
+        Err(error) => Outcome::error(
+            EXIT_FAILURE,
+            format!("{stderr}error: the window cannot be shown: {error}\n"),
+        ),
+    }
+}

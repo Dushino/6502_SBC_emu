@@ -4,9 +4,10 @@ How to use the 6502 SBC emulator. The manual grows with the implementation;
 it describes what works now. What is planned is described in the
 [specification](specification.md).
 
-**Current state:** the emulator checks a machine configuration and prints a
-summary of the machine (`--check`). The window with the debugger and the
-peripherals comes later (implementation plan, step 16).
+**Current state:** the emulator runs a machine in its window with execution
+control, the status bar and the messages (section 3), and checks a machine
+configuration (`--check`). The debugger panels and the peripheral windows
+come in the next steps of the implementation plan (17 and 18).
 
 ## 1. Starting the emulator
 
@@ -18,8 +19,12 @@ During development, start it through cargo in the repository directory;
 everything after `--` goes to the emulator:
 
 ```bash
+cargo run -p sbc-emu -- machines/Ex65C02SBC_G3.cfg
 cargo run -p sbc-emu -- machines/g3.cfg --check
 ```
+
+Without `--check` the emulator opens its window and the machine runs at
+once.
 
 | Argument | Meaning |
 | --- | --- |
@@ -29,6 +34,7 @@ cargo run -p sbc-emu -- machines/g3.cfg --check
 | `--check` | Build the machine, print a summary and exit. Use it to check a configuration. |
 | `-h`, `--help` | Print the usage. |
 | `-V`, `--version` | Print the version. |
+| `--frames <n>` | Close the emulator window after n frames and print the state (for automated tests). |
 | `--ui-test [--frames <n>]` | Open a test window to check the graphics (see the [setup guide](development-setup.md), section 6). |
 
 Options may be given in any order. Paths on the command line are relative
@@ -230,3 +236,56 @@ Label files are written by the ld65 linker with the option `-Ln`
 the linker and ignored. The labels of all files are combined; the debugger
 will show them in the disassembly and accept them wherever an address is
 entered.
+
+## 3. The main window
+
+The window shows the menu, the toolbar, the panels and the status bar. The
+machine runs as soon as the window opens: in real time with `CLOCK`, at
+maximum speed without it.
+
+### 3.1 Running the program
+
+| Control | Shortcut | What it does |
+| --- | --- | --- |
+| Run | F5 | Runs until a breakpoint, a watchpoint, an event set to stop, or a pause. |
+| Pause | F6 | Pauses after the current instruction. |
+| Step into | F11 | Executes one instruction; an interrupt that comes first is entered. |
+| Step over | F10 | Like step into, but `JSR` and `BRK` are executed as a whole, and so are interrupts. |
+| Step out | Shift+F11 | Runs until the current subroutine or interrupt handler returns. |
+| Reset | | The RES line: the program starts again at the reset vector; memory stays. A running program keeps running, a step still in progress is abandoned. |
+| NMI | | One NMI. |
+| IRQ | | The IRQ line is active while the button is held. |
+| Maximum speed | | Runs as fast as the computer can instead of in real time. Only with `CLOCK`; without it the emulator always runs at maximum speed. |
+| File → Quit | Ctrl+Q | Ends the emulator, like closing the window. |
+
+The buttons that make no sense at the moment are greyed out: while the
+program runs only Pause, Reset, NMI, IRQ and the speed switch work.
+
+### 3.2 Status bar
+
+From left to right: the state (`Running`, `Stepping over`, `Paused`, or
+`Paused:` with the reason, e.g. `Paused: breakpoint at $8524
+_RESET_HANDLER`), the program counter with its label, the cycles since
+power-on, the effective speed with the percentage of `CLOCK` while running,
+and `CPU waiting (WAI)` or `CPU stopped (STP)` when the CPU halts itself.
+
+### 3.3 Messages panel
+
+The warnings and errors of the emulation (specification, section 9.3):
+cycle, PC with its label, the message, and how many times it happened (a
+loop repeating a warning counts it instead of filling the list). *Clear*
+empties the list; it keeps the last 1000 messages.
+
+Under *Stops and warnings* every event can be set to write a message and to
+stop the program after the instruction that caused it. An undocumented or
+reserved opcode always stops. The defaults: messages for everything except
+`BRK`, no stops.
+
+### 3.4 Window layout
+
+Panels can be docked inside the main window or dragged out as separate
+desktop windows (Dear ImGui docking and multi-viewport). The layout is saved
+for each configuration file in `~/.config/sbc-emu/layouts/` (or
+`$XDG_CONFIG_HOME/sbc-emu/layouts/`) and restored at the next start.
+*View → Reset layout* puts the panels back to the default places; *View →
+Messages* shows or hides the messages panel.

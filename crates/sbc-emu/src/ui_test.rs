@@ -6,16 +6,13 @@
 //! will need it.
 
 use std::error::Error;
-use std::ffi::c_void;
 
-use dear_imgui_rs::{BackendFlags, Condition, ConfigFlags, Context, TextureId};
-use dear_imgui_sdl3::Sdl3OpenGl3Backend;
+use dear_imgui_rs::{Condition, TextureId};
 use glow::HasContext;
 use sbc_core::devices::vga;
-use sdl3::event::{Event, WindowEvent};
-use sdl3::video::{GLProfile, SwapInterval};
 
 use crate::cli::UiTestOptions;
+use crate::platform::{self, App, PlatformInfo, WindowSettings};
 
 /// Width of the test pattern in pixels (the VGA picture width).
 pub const PATTERN_WIDTH: usize = vga::WIDTH;
@@ -61,126 +58,64 @@ pub fn availability(available: bool) -> &'static str {
 /// Opens the test window and runs it until it is closed or the requested
 /// number of frames has been drawn.
 pub fn run(options: UiTestOptions) -> Result<(), Box<dyn Error>> {
-    let sdl = sdl3::init()?;
-    let video = sdl.video()?;
-    {
-        let gl_attr = video.gl_attr();
-        gl_attr.set_context_profile(GLProfile::Core);
-        gl_attr.set_context_version(3, 2);
-        gl_attr.set_depth_size(0);
-    }
-
-    let window = video
-        .window("sbc-emu - user interface test", 1100, 760)
-        .opengl()
-        .resizable()
-        .build()?;
-    let gl_context = window.gl_create_context()?;
-    window.gl_make_current(&gl_context)?;
-    // VSync limits the frame rate to the display; failing to set it is harmless.
-    let _ = video.gl_set_swap_interval(SwapInterval::VSync);
-
-    // SAFETY: the OpenGL context of `window` was made current on this thread above.
-    let gl = unsafe {
-        glow::Context::from_loader_function(|name| {
-            video
-                .gl_get_proc_address(name)
-                .map(|function| function as *const c_void)
-                .unwrap_or(std::ptr::null())
-        })
+    let settings = WindowSettings {
+        title: "sbc-emu - user interface test".to_string(),
+        size: (1100, 760),
+        // The test window does not save its layout.
+        layout_file: None,
+        max_frames: options.max_frames,
     };
-
-    let mut imgui = Context::create();
-    // The test window does not save its layout.
-    imgui.set_ini_filename(None::<std::path::PathBuf>)?;
-    {
-        let io = imgui.io_mut();
-        io.set_config_flags(io.config_flags() | ConfigFlags::DOCKING_ENABLE);
-    }
-    imgui.enable_multi_viewport();
-
-    // SAFETY: `window` and `gl_context` are declared before `imgui` and the
-    // backend, so they outlive both; the backend is shut down explicitly below.
-    let mut backend =
-        unsafe { Sdl3OpenGl3Backend::init(&mut imgui, &window, &gl_context, "#version 150")? };
-
-    let viewports = imgui
-        .io()
-        .backend_flags()
-        .contains(BackendFlags::PLATFORM_HAS_VIEWPORTS);
-    println!("SDL video driver: {}", video.current_video_driver());
-    // SAFETY: the main OpenGL context is current; these queries only read strings.
-    let (gl_version, gl_renderer) = unsafe {
-        (
-            gl.get_parameter_string(glow::VERSION),
-            gl.get_parameter_string(glow::RENDERER),
-        )
+    let mut app = UiTestApp {
+        state: FrameState {
+            frame: 0,
+            scale: 2,
+            show_demo: true,
+            viewports: false,
+        },
+        texture: None,
     };
-    println!("OpenGL: {gl_version} ({gl_renderer})");
-    println!(
-        "Separate desktop windows (multi-viewport): {}",
-        availability(viewports)
-    );
+    let frames = platform::run(&settings, &mut app)?;
+    println!("Frames drawn: {frames}");
+    Ok(())
+}
 
-    // SAFETY: the main OpenGL context is current.
-    let texture = unsafe { create_pattern_texture(&gl)? };
-    let mut state = FrameState {
-        frame: 0,
-        scale: 2,
-        show_demo: true,
-        viewports,
-    };
+/// The test window as an [`App`].
+struct UiTestApp {
+    state: FrameState,
+    texture: Option<glow::Texture>,
+}
 
-    let mut event_pump = sdl.event_pump()?;
-    let result = (|| -> Result<(), Box<dyn Error>> {
-        'frames: loop {
-            for event in event_pump.poll_iter() {
-                backend.process_event(&mut imgui, &event)?;
-                match event {
-                    Event::Quit { .. } => break 'frames,
-                    Event::Window {
-                        window_id,
-                        win_event: WindowEvent::CloseRequested,
-                        ..
-                    } if window_id == window.id() => break 'frames,
-                    _ => {}
-                }
-            }
-
-            window.gl_make_current(&gl_context)?;
-            // SAFETY: the main OpenGL context is current and `texture` belongs to it.
-            unsafe { upload_pattern(&gl, texture, state.frame) };
-
-            backend.new_frame(&mut imgui)?;
-            let frame = imgui.begin_frame();
-            build_ui(frame.ui(), &mut state, texture);
-            let prepared = backend.prepare(frame, || window.gl_make_current(&gl_context))?;
-
-            window.gl_make_current(&gl_context)?;
-            let (width, height) = window.size_in_pixels();
-            // SAFETY: the main OpenGL context is current.
-            unsafe {
-                gl.viewport(0, 0, width as i32, height as i32);
-                gl.clear_color(0.10, 0.12, 0.15, 1.0);
-                gl.clear(glow::COLOR_BUFFER_BIT);
-            }
-            backend.render_main(prepared)?;
-            window.gl_swap_window();
-
-            state.frame += 1;
-            if options.max_frames.is_some_and(|max| state.frame >= max) {
-                break 'frames;
-            }
-        }
+impl App for UiTestApp {
+    fn start(&mut self, gl: &glow::Context, info: &PlatformInfo) -> Result<(), Box<dyn Error>> {
+        println!("SDL video driver: {}", info.video_driver);
+        println!("OpenGL: {}", info.opengl);
+        println!(
+            "Separate desktop windows (multi-viewport): {}",
+            availability(info.viewports)
+        );
+        self.state.viewports = info.viewports;
+        // SAFETY: the platform calls `start` with the main OpenGL context current.
+        self.texture = Some(unsafe { create_pattern_texture(gl)? });
         Ok(())
-    })();
+    }
 
-    window.gl_make_current(&gl_context)?;
-    // SAFETY: the main OpenGL context is current and owns `texture`.
-    unsafe { gl.delete_texture(texture) };
-    backend.shutdown(&mut imgui)?;
-    println!("Frames drawn: {}", state.frame);
-    result
+    fn frame(&mut self, ui: &dear_imgui_rs::Ui, gl: &glow::Context) -> bool {
+        let texture = self.texture.expect("created in start");
+        // SAFETY: the platform calls `frame` with the main OpenGL context
+        // current, and `texture` belongs to it.
+        unsafe { upload_pattern(gl, texture, self.state.frame) };
+        build_ui(ui, &mut self.state, texture);
+        self.state.frame += 1;
+        true
+    }
+
+    fn stop(&mut self, gl: &glow::Context) {
+        if let Some(texture) = self.texture.take() {
+            // SAFETY: the platform calls `stop` with the main OpenGL context
+            // current, and it owns `texture`.
+            unsafe { gl.delete_texture(texture) };
+        }
+    }
 }
 
 /// State of the test window kept between frames.

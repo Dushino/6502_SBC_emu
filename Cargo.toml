@@ -36,6 +36,12 @@ opt-level = 3
 [profile.dev.package.serde]
 opt-level = 3
 
+# The emulation must keep real time also in the dev profile (`cargo run`
+# without `--release`): unoptimised, the core reached only 4.5 MHz of the
+# 6.125 MHz of the reference machine. Debug assertions stay on.
+[profile.dev.package.sbc-core]
+opt-level = 3
+
 [workspace.lints.rust]
 # Every public item must be documented (rustdoc comments in English).
 missing_docs = "warn"

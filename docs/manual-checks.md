@@ -31,6 +31,42 @@ Results of the last run:
 | --- | --- | --- |
 | 2026-12-15 | Xubuntu 26.04.1 LTS, X11, AMD Radeon (Mesa) | passed |
 
+## UI-2: Main window (plan step 16)
+
+Start the emulator with the test machine of the end-to-end test (its ACIA
+is on the terminal, so no hardware is needed):
+
+```bash
+cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
+```
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Look at the window | Title `sbc-emu - g3.cfg`; menu *File, Run, View, Help*; toolbar *Run, Pause, Step into, Step over, Step out, Reset, NMI, IRQ*, *Maximum speed*; the *Messages* panel docked at the bottom; status bar at the bottom |
+| 2 | Look at the status bar | `Running`, a PC, cycles growing, `6.125 MHz (100 %)` (give or take a little) |
+| 3 | Press F6 (or *Pause*) | `Paused`; the cycles stop; *Pause* greyed out, *Run* and the steps available |
+| 4 | Press F11 a few times | The PC changes with every press; the status bar stays `Paused` |
+| 5 | Press F10 and Shift+F11 | F10 steps; Shift+F11 shows `Stepping out` (the main loop of the test program never returns); press F6 |
+| 6 | Press F5 | `Running` again, the speed back at about 100 % |
+| 7 | Tick *Maximum speed* | The speed rises far above 100 % (`… MHz (… %)`); untick it: about 100 % again |
+| 8 | Press *Reset* | The program starts again (the cycles keep counting), still `Running` |
+| 9 | Hold *IRQ*, press *NMI* | Nothing breaks; the program keeps running |
+| 10 | Open *Stops and warnings* in the messages panel | All events listed; the stop of the invalid opcode cannot be changed |
+| 11 | Drag the *Messages* panel out of the main window, then back | It becomes a separate desktop window, then docks again |
+| 12 | Move the panel somewhere else, close the window with its close button, start again | The panel is where it was left |
+| 13 | *View → Reset layout* | The panel is back at the bottom |
+| 14 | *View → Messages* | The panel hides and shows again |
+| 15 | Press Ctrl+Q | The emulator ends |
+
+The same with the real BIOS and the ESP32: `cargo run -p sbc-emu --
+machines/Ex65C02SBC_G3.cfg` (step 20 checks the BIOS itself).
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| — | — | not run yet |
+
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 
 Needs the ESP32 peripheral connected through a USB serial adapter. The tests
@@ -54,7 +90,7 @@ SBC_ESP32=/dev/serial/by-id/usb-...-port0 \
 | # | Action | Expected result |
 | --- | --- | --- |
 | 1 | Run the hardware tests | `2 passed`; the output shows `ESP32 firmware version: …` |
-| 2 | Run `cargo run -p sbc-emu -- hw_cfg/Ex65C02SBC_G3.cfg --check` | The summary, with the ACIA line naming the adapter |
+| 2 | Run `cargo run -p sbc-emu -- machines/Ex65C02SBC_G3.cfg --check` | The summary, with the ACIA line naming the adapter |
 | 3 | Run the hardware tests twice at the same time (two terminals) | One of them fails with `is in use by another program` |
 | 4 | Unplug the adapter and repeat step 2 | `does not exist; is the USB serial adapter plugged in?` and the list of devices connected now |
 

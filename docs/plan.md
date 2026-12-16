@@ -54,7 +54,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 13 | Debugger core, part 2: watchpoints, warnings, trace, stopwatch | A8 | done |
 | 14 | End-to-end test of the G3 machine | A10 | done |
 | 15 | Serial port | A6 | done |
-| 16 | Main window and run loop | A9 | planned |
+| 16 | Main window and run loop | A9 | done (manual check UI-2 by the author) |
 | 17 | Debugger panels | A9 | planned |
 | 18 | G3 peripheral windows | A9 | planned |
 | 19 | *Load program* dialog and power cycle | A9 | planned |
@@ -330,8 +330,8 @@ All of this phase lives in `sbc-core` and runs without a window.
 
 **Goal:** the emulator does the job it was made for.
 
-- A G3 configuration file in the repository (`hw_cfg/Ex65C02SBC_G3.cfg`,
-  added by the author during step 11).
+- A G3 configuration file in the repository (`machines/Ex65C02SBC_G3.cfg`,
+  added by the author during step 11, moved from `hw_cfg/` in step 16).
 - The author runs the real BIOS with the ESP32 connected; problems found go
   into `todo.md` and are fixed.
 - **Documentation:** `docs/manual.md` complete for everything implemented;

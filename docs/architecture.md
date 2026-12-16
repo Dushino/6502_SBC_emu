@@ -94,8 +94,49 @@ SER-1).
 | Module | Purpose |
 | --- | --- |
 | `main.rs` | Entry point: gets an `Action` from `cli::parse` and carries it out, sets the exit code |
-| `cli.rs` | Command-line handling as a pure function `parse(args) -> Action`, so it can be tested without a process; `check` (`--check`) and `run` |
+| `cli.rs` | Command-line handling as a pure function `parse(args) -> Action`, so it can be tested without a process; `check` (`--check`) |
+| `platform.rs` | SDL3 window, OpenGL, Dear ImGui with docking and multi-viewport, the frame loop; runs an `App` (`start`, `frame`, `stop`) |
+| `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar; `run` starts it from the command line |
+| `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the maximum speed switch; `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar |
+| `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts |
+| `status.rs` | Texts of the status bar: cycles, speed, address with label, command, reason of a stop |
+| `messages_panel.rs` | The messages panel and the settings of the automatic stops and warnings |
+| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
+
+The logic of the window lives in modules without drawing (`session`,
+`controls`, `status`, `layout`, the rows of `messages_panel`), so it is
+unit-tested; the drawing is checked by a smoke test (`tests/main_window.rs`,
+SDL's `offscreen` driver) and by the manual check UI-2.
+
+#### The run loop (decision D3)
+
+`platform::run` calls `MainWindow::frame` once per frame (VSync, about 60
+per second):
+
+1. Keyboard shortcuts are carried out first, so a step starts in the same
+   frame.
+2. `Session::frame` runs the emulation: in real time the cycles the `Pacer`
+   owes since the last frame (the backlog is limited to 100 ms, so a slow
+   frame makes the emulation slower, not jerky); at maximum speed slices of
+   20,000 cycles until 10 ms of the frame are used. Both go through
+   `Debugger::run`, which stops at breakpoints and writes messages; while
+   paused, pending events are only turned into messages.
+3. The menu, toolbar, dockspace, status bar and panels are drawn; their
+   controls are carried out after drawing. The IRQ button is held while
+   the mouse button is down on it.
+
+Starting a command, changing the speed or a reset while running restarts
+the pacing, so the time spent paused is not caught up. The window opens
+with the machine running (the author's choice); `--frames n` closes it after
+n frames and prints the state, for the smoke test.
+
+The dockspace lies in a host window covering the main viewport, between
+the toolbar and the status bar, with an explicit root ID. Its default
+layout (`DockLayout`, applied only when no saved layout exists, or on *View
+→ Reset layout*) puts the messages at the bottom and leaves the centre free.
+Panels are created with a `WindowKey`, so their identity in the saved layout
+does not depend on their titles.
 
 Exit codes: `0` success, `1` error while running, `2` wrong command-line
 arguments.
@@ -115,7 +156,7 @@ configuration file ---parse_config---> Config
                                          v
        MachineSetup { Machine { Cpu, Bus }, Config, Labels, programs }
 
-every frame of the user interface (from plan step 16):
+every frame of the user interface (sbc-emu: Session::frame):
        Pacer: cycles owed --> Debugger::run(machine, cycles)
                                  |  per step, see below
                                  v
@@ -660,7 +701,7 @@ upgrades are done deliberately, with the manual checks.
 | `sdl3` | 0.22.1 | SDL 3.4.22, compiled from source by CMake on Linux and Windows. CMake caches what it finds; after installing system packages, rebuild SDL with `cargo clean -p sdl3-sys` |
 | `glow` | 0.18 | OpenGL calls of our own, e.g. creating and updating textures |
 
-How a frame is drawn (see `ui_test.rs`):
+How a frame is drawn (see `platform.rs`):
 
 1. SDL events are passed to the backend (`process_event`).
 2. `new_frame`, then `begin_frame` gives the `Ui` for building the windows.

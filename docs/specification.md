@@ -515,7 +515,14 @@ the cycle count.
   window and becomes a separate desktop window, or docked back into it
   (Dear ImGui multi-viewport and docking).
 - **Layout** (window positions, sizes, docking) is saved per configuration
-  file and restored at the next start.
+  file and restored at the next start. The layout files are kept in the
+  user's settings directory (`~/.config/sbc-emu/layouts/` on Linux), not
+  next to the configuration.
+- **Start:** the machine runs as soon as the window opens, and again after
+  a power cycle. To debug the start of the BIOS, set a breakpoint and press
+  Reset.
+- **Keyboard shortcuts** as in common debuggers: F5 run, F6 pause, F11 step
+  into, F10 step over, Shift+F11 step out, Ctrl+Q quit.
 - **Power cycle** (*File → Power cycle*): reloads ROM files, labels and
   programs from the configuration and the command line, initialises RAM and
   video RAM as at power-on and resets the machine. Use it after rebuilding the

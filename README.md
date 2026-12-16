@@ -21,8 +21,9 @@ file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
 (the ESP32 peripheral through a USB serial adapter). The emulator can check a
 machine configuration (`--check`). The debugger core (disassembler, execution
-control, breakpoints, watchpoints, warnings, trace) works; the user interface
-follows. How to
+control, breakpoints, watchpoints, warnings, trace) works. The main window runs
+the machine with execution control, status bar and messages; the debugger
+panels and the peripheral windows follow. How to
 use it: [docs/manual.md](docs/manual.md). Current tasks are in
 [todo.md](todo.md).
 
@@ -36,7 +37,7 @@ use it: [docs/manual.md](docs/manual.md). Current tasks are in
 | [crates/](crates/) | Source code: `sbc-core`, `sbc-host`, `sbc-emu` |
 | [scripts/](scripts/) | Helper scripts, e.g. `check.sh` |
 | [docs/](docs/) | Project documentation |
-| [hw_cfg/](hw_cfg/) | Machine configurations, e.g. the reference machine Ex65C02SBC_G3 |
+| [machines/](machines/) | Machine configurations, e.g. the reference machine Ex65C02SBC_G3 |
 | [work/](work/) | Author's working materials (draft specification, UI mockup) |
 | [CLAUDE.md](CLAUDE.md) | Collaboration rules for the AI assistant Claude |
 | [LICENSE](LICENSE) | GPL-3.0 license |

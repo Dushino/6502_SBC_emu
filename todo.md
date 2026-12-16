@@ -5,11 +5,8 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 16 of the plan: main window and run loop
-- [ ] For step 16: in the dev profile (`cargo run` without `--release`) the emulation is too slow
-      for real time: the G3 BIOS runs at 4.5 MHz through `Debugger::run` (release: 52 MHz;
-      needed: 6.125 MHz). Probably `[profile.dev.package.sbc-core] opt-level = 2` in `Cargo.toml`;
-      measure again then.
+- [ ] Manual check UI-2 (main window) by the author
+- [ ] Step 17 of the plan: debugger panels
 - [ ] For step 17: editing memory in the memory panel must not leave bus events behind (they
       would be reported for the next instruction); write through a debugger path without events.
 
@@ -41,6 +38,14 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 16: main window and run loop (`sbc-emu`: `platform`, `main_window`, `session`,
+      `controls`, `status`, `messages_panel`, `layout`); the machine runs at once (author's
+      choice); layout per configuration in `~/.config/sbc-emu/layouts/` (author's choice);
+      shortcuts F5/F6/F10/F11/Shift+F11/Ctrl+Q; `--frames n` for the smoke test
+  - [x] Dev profile too slow for real time (4.5 MHz): `sbc-core` optimised in the dev profile,
+        now 40 MHz
+  - [x] Bug found by the smoke test: a dockspace in a window needs an explicit root ID; the
+        smoke test now also requires an empty standard error
 - [x] Plan step 15: serial port (`sbc-host::serial`: `PortLink`, `HostSerialPorts` on the
       `serialport` crate), non-blocking send and receive, clear open errors; tested over pseudo
       terminals and with the real ESP32 peripheral (manual check SER-1)
