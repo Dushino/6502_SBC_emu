@@ -45,15 +45,18 @@ pub enum Event {
     /// Something was left out while loading (e.g. a label that is not an
     /// address); the program caused nothing, so it never stops.
     LoadWarning,
+    /// The program wrote a command the W65C51N does not allow.
+    AciaCommandNotAllowed,
 }
 
 impl Event {
     /// All events, in the order of the specification.
-    pub const ALL: [Event; 13] = [
+    pub const ALL: [Event; 14] = [
         Event::InvalidOpcode,
         Event::Stp,
         Event::AciaTransmitOverrun,
         Event::AciaUnsupportedSettings,
+        Event::AciaCommandNotAllowed,
         Event::SerialDeviceError,
         Event::UnmappedAccess,
         Event::RomWrite,
@@ -78,6 +81,9 @@ impl Event {
                 "ACIA line settings not supported by the serial device"
             }
             Event::SerialDeviceError => "Serial device error (e.g. disconnected)",
+            Event::AciaCommandNotAllowed => {
+                "ACIA command not allowed by the W65C51N (transmitter interrupt, echo, parity)"
+            }
             Event::LoadFailed => "Loading failed (Load program, power cycle)",
             Event::LoadWarning => "Loading warning (e.g. a label that is not an address)",
             Event::GeneratorBreak => "Pattern generator: $break",

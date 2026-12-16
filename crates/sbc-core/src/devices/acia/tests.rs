@@ -96,19 +96,72 @@ fn frame_formats_follow_the_registers() {
         acia.settings().to_string()
     };
     assert_eq!(format(&mut acia, 0x00, 0x1E), "9600 baud, 8N1");
+    assert_eq!(format(&mut acia, 0x00, 0xA8), "1200 baud, 7N2");
+    assert_eq!(format(&mut acia, 0x00, 0xE6), "300 baud, 5N1.5");
+    assert_eq!(format(&mut acia, 0x00, 0x86), "300 baud, 8N2");
+    assert_eq!(
+        format(&mut acia, 0x00, 0x00),
+        "115200 baud, 8N1",
+        "`0000`: the crystal / 16"
+    );
+    // The W65C51N has no parity: the command register does not matter.
     assert_eq!(
         format(&mut acia, 0x60, 0xA8),
-        "1200 baud, 7E2",
-        "even parity"
+        "1200 baud, 7N2",
+        "even parity asked"
     );
-    assert_eq!(format(&mut acia, 0x20, 0xF6), "300 baud, 5O2", "odd parity");
-    assert_eq!(format(&mut acia, 0x00, 0xE6), "300 baud, 5N1.5");
     assert_eq!(
         format(&mut acia, 0xA0, 0x86),
-        "300 baud, 8M1",
-        "8 bits + parity"
+        "300 baud, 8N2",
+        "mark parity asked"
     );
-    assert_eq!(format(&mut acia, 0xE0, 0x00), "external clock, 8S1");
+    acia.take_warnings();
+}
+
+#[test]
+fn commands_the_w65c51n_does_not_allow_are_warnings() {
+    let (mut acia, link) = acia();
+    let warnings = |acia: &mut Acia, command: u8| -> Vec<String> {
+        acia.write(reg::COMMAND, command);
+        acia.take_warnings()
+            .into_iter()
+            .map(|warning| {
+                assert_eq!(warning.kind, DeviceWarningKind::AciaCommandNotAllowed);
+                warning.message
+            })
+            .collect()
+    };
+    // As the BIOS sets it: transmitter on (RTS low), receiver interrupt, DTR.
+    assert!(warnings(&mut acia, 0x09).is_empty());
+    assert!(warnings(&mut acia, 0x0B).is_empty());
+    assert!(
+        warnings(&mut acia, 0x11).is_empty(),
+        "echo with bits 2-3 = 00"
+    );
+    assert_eq!(
+        warnings(&mut acia, 0x05),
+        [
+            "transmitter interrupt enabled (command $05: bits 2-3 = 01); the W65C51N must not use it (data sheet: \"Do not use\"); no interrupt is emulated"
+        ]
+    );
+    assert_eq!(
+        warnings(&mut acia, 0x19),
+        [
+            "receiver echo mode with bits 2-3 = 10 (command $19); the W65C51N needs bits 2-3 = 00 in echo mode"
+        ]
+    );
+    assert_eq!(
+        warnings(&mut acia, 0x65),
+        [
+            "transmitter interrupt enabled (command $65: bits 2-3 = 01); the W65C51N must not use it (data sheet: \"Do not use\"); no interrupt is emulated",
+            "parity enabled (command $65: bit 5 = 1); the W65C51N has no parity: the frames are sent and received without it"
+        ]
+    );
+    // No interrupt of the transmitter: TDRE is 1, but IRQ stays inactive.
+    acia.write(reg::DATA, 0x41);
+    acia.tick(100_000);
+    assert!(!acia.irq());
+    assert_eq!(link.borrow().sent, [0x41], "bits 2-3 = 01 transmit");
 }
 
 #[test]

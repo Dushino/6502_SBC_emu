@@ -325,13 +325,23 @@ decided much later (section 14).
 
 ### 7.6 6551 ACIA (WDC W65C51N)
 
+The ACIA follows the WDC W65C51N data sheet (rev. 1.3, 18 March 2024),
+also for the G3, whose FPGA will hold a simplified 65C51 after the same
+standard.
+
 - Registers: data, status, command, control.
 - **WDC transmitter behaviour:** the "transmit data register empty" status bit
   always reads 1. The program must wait for the end of the transmission
   itself (the BIOS uses a delay loop).
 - **Transmit:** a write to the data register starts the transmission of one
   frame. Its duration follows the baud rate and frame format (start bit, data
-  bits, parity, stop bits) in emulated CPU cycles.
+  bits, stop bits) in emulated CPU cycles.
+- **No parity:** the W65C51N "does not offer parity for transmission or
+  reception" (data sheet, p. 8): the frames never have a parity bit,
+  whatever command bits 5-7 say.
+- **Baud rates:** the generator divides the crystal of 1.8432 MHz by 16
+  and a divisor; selection `0000` is the crystal / 16, 115,200 baud (data
+  sheet, p. 11; the classic 6551 took an external clock there).
 - **Transmit overrun warning:** writing the next byte while the previous one is
   still being transmitted is reported as a warning (section 9.3). On the real
   chip this corrupts the transmission. The emulator still sends the byte.
@@ -344,8 +354,12 @@ decided much later (section 14).
   waits and no interrupt is requested.
 - **Transmitter control:** with command bits 2-3 = `00` (transmitter off)
   or `11` (break), written bytes are not sent. Receiver echo mode is
-  emulated. The transmitter interrupt (bits 2-3 = `01`) is not emulated:
-  the W65C51N cannot be used with it.
+  emulated. The transmitter interrupt (bits 2-3 = `01`) is not emulated
+  (no interrupt is requested): the data sheet says "Do not use" (p. 13).
+- **Commands the W65C51N does not allow** give a warning (section 9.3)
+  when the program writes them to the command register: the transmitter
+  interrupt (bits 2-3 = `01`), receiver echo mode (bit 4) with bits 2-3 not
+  `00` (p. 14), parity enabled (bit 5, "should always be 0", p. 14).
 - **Connection** (parameter `<serial-device>`):
   - With a serial device (e.g. `/dev/ttyUSB0`, preferably a stable
     `/dev/serial/by-id/...` path) the ACIA is connected to it. The emulator
@@ -354,15 +368,14 @@ decided much later (section 14).
     port speed instead.
   - **Only the usual baud rates** are set on the serial device, because the
     device is a USB serial adapter that may not support others: 50, 75, 150,
-    300, 600, 1200, 1800, 2400, 4800, 9600 and 19200 baud from the 6551
+    300, 600, 1200, 1800, 2400, 4800, 9600, 19200 and 115200 baud from the
     baud-rate generator. If the program selects another rate (109.92, 134.58,
-    3600, 7200 baud or the external clock), the emulator shows a warning
-    (section 9.3) and leaves the port at its previous rate. The emulated
-    timing inside the ACIA still follows the selected rate.
-  - The same holds for mark and space parity and 1.5 stop bits, which the
-    serial port library does not offer: a warning, and the setting stays as
-    it was. Data bits 5 to 8, no/odd/even parity and 1 or 2 stop bits are
-    set.
+    3600 or 7200 baud), the emulator shows a warning (section 9.3) and
+    leaves the port at its previous rate. The emulated timing inside the
+    ACIA still follows the selected rate.
+  - The same holds for 1.5 stop bits, which the serial port library does
+    not offer: a warning, and the setting stays as it was. Data bits 5 to 8
+    and 1 or 2 stop bits are set, always without parity.
   - `BAUD <n>` accepts the usual rates 50 to 115200 baud.
   - The device is opened at power-on (and by `--check`) in exclusive mode,
     at 19200 baud 8N1 (or `BAUD <n>`) until the program sets the ACIA. An
@@ -513,6 +526,7 @@ decided much later (section 14).
 | `STP` executed | CPU halted until reset; message |
 | ACIA transmit overrun | warning, stop optional |
 | ACIA line settings not supported by the serial device | warning |
+| ACIA command not allowed by the W65C51N (transmitter interrupt, echo with bits 2-3 not `00`, parity) | warning, stop optional |
 | Serial device error (e.g. disconnected) | warning, stop optional |
 | Access to an unmapped address | warning, stop optional |
 | Write to ROM (outside the VGA areas) | warning, stop optional |

@@ -14,19 +14,21 @@ use std::rc::Rc;
 
 /// Rates of the 6551 baud-rate generator that USB serial adapters support
 /// ("usual" rates).
-pub const USUAL_GENERATOR_RATES: [u32; 11] =
-    [50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200];
+pub const USUAL_GENERATOR_RATES: [u32; 12] = [
+    50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 115_200,
+];
 
 /// Rates accepted by `BAUD <n>` in the configuration.
 pub const USUAL_PORT_RATES: [u32; 14] = [
     50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600, 115200,
 ];
 
-/// The bit rate selected in the 6551 control register (bits 0-3).
+/// The bit rate selected in the control register of the W65C51N (bits
+/// 0-3): the crystal of 1.8432 MHz / 16 / a divisor. `0000` is the crystal /
+/// 16, 115,200 baud (WDC data sheet, p. 11; the classic 6551 took an
+/// external clock there).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BaudRate {
-    /// `0000`: 16 × an external clock on the RxC pin.
-    External,
     /// The internal generator: 1.8432 MHz / 16 / `divisor`.
     Generator {
         /// Divisor of the generator, e.g. 6 for 19200 baud.
@@ -34,9 +36,9 @@ pub enum BaudRate {
     },
 }
 
-/// Divisors of the 6551 generator for the selections `0001` to `1111`.
-const DIVISORS: [u32; 15] = [
-    2304, 1536, 1048, 856, 768, 384, 192, 96, 64, 48, 32, 24, 16, 12, 6,
+/// Divisors of the generator for the selections `0000` to `1111`.
+const DIVISORS: [u32; 16] = [
+    1, 2304, 1536, 1048, 856, 768, 384, 192, 96, 64, 48, 32, 24, 16, 12, 6,
 ];
 
 /// Bits per second of the generator at divisor 1 (1.8432 MHz / 16).
@@ -45,41 +47,30 @@ const GENERATOR_BASE: u32 = 115_200;
 impl BaudRate {
     /// The rate selected by the low four bits of the control register.
     pub fn from_selection(bits: u8) -> Self {
-        match bits & 0x0F {
-            0 => BaudRate::External,
-            n => BaudRate::Generator {
-                divisor: DIVISORS[usize::from(n) - 1],
-            },
+        BaudRate::Generator {
+            divisor: DIVISORS[usize::from(bits & 0x0F)],
         }
     }
 
     /// The rate in bits per second, rounded, e.g. 110 for 109.92 baud.
     pub fn bits_per_second(self) -> Option<u32> {
-        match self {
-            BaudRate::External => None,
-            BaudRate::Generator { divisor } => Some((GENERATOR_BASE + divisor / 2) / divisor),
-        }
+        let BaudRate::Generator { divisor } = self;
+        Some((GENERATOR_BASE + divisor / 2) / divisor)
     }
 
     /// The rate, when it is one a USB serial adapter supports.
     pub fn usual(self) -> Option<u32> {
-        match self {
-            BaudRate::External => None,
-            BaudRate::Generator { divisor } => GENERATOR_BASE
-                .is_multiple_of(divisor)
-                .then_some(GENERATOR_BASE / divisor),
-        }
-        .filter(|rate| USUAL_GENERATOR_RATES.contains(rate))
+        let BaudRate::Generator { divisor } = self;
+        GENERATOR_BASE
+            .is_multiple_of(divisor)
+            .then_some(GENERATOR_BASE / divisor)
+            .filter(|rate| USUAL_GENERATOR_RATES.contains(rate))
     }
 
     /// CPU cycles of `half_bits` half bit times at a CPU clock of
-    /// `clock_hz`, rounded up. The external clock is treated as the fastest
-    /// generator rate (divisor 1).
+    /// `clock_hz`, rounded up.
     pub fn cycles_for_half_bits(self, half_bits: u32, clock_hz: u64) -> u64 {
-        let divisor = match self {
-            BaudRate::External => 1,
-            BaudRate::Generator { divisor } => divisor,
-        };
+        let BaudRate::Generator { divisor } = self;
         let numerator = u64::from(half_bits) * u64::from(divisor) * clock_hz;
         numerator.div_ceil(2 * u64::from(GENERATOR_BASE))
     }
@@ -87,18 +78,14 @@ impl BaudRate {
 
 impl fmt::Display for BaudRate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            BaudRate::External => write!(f, "external clock"),
-            BaudRate::Generator { divisor } => {
-                // Two decimals for the odd rates (109.92, 134.58).
-                let divisor = u64::from(*divisor);
-                let hundredths = (u64::from(GENERATOR_BASE) * 100 + divisor / 2) / divisor;
-                if hundredths.is_multiple_of(100) {
-                    write!(f, "{} baud", hundredths / 100)
-                } else {
-                    write!(f, "{}.{:02} baud", hundredths / 100, hundredths % 100)
-                }
-            }
+        let BaudRate::Generator { divisor } = self;
+        // Two decimals for the odd rates (109.92, 134.58).
+        let divisor = u64::from(*divisor);
+        let hundredths = (u64::from(GENERATOR_BASE) * 100 + divisor / 2) / divisor;
+        if hundredths.is_multiple_of(100) {
+            write!(f, "{} baud", hundredths / 100)
+        } else {
+            write!(f, "{}.{:02} baud", hundredths / 100, hundredths % 100)
         }
     }
 }
@@ -377,7 +364,7 @@ mod tests {
         assert_eq!(
             rates,
             [
-                "external clock",
+                "115200 baud",
                 "50 baud",
                 "75 baud",
                 "109.92 baud",
@@ -410,7 +397,7 @@ mod tests {
         assert_eq!(
             usual,
             [
-                None,
+                Some(115_200),
                 Some(50),
                 Some(75),
                 None,

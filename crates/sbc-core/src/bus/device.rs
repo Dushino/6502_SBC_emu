@@ -13,6 +13,9 @@ pub enum DeviceWarningKind {
     AciaUnsupportedSettings,
     /// The serial device failed, e.g. the USB adapter was unplugged.
     SerialDeviceError,
+    /// The program wrote a command the W65C51N does not allow (the
+    /// transmitter interrupt, echo with the transmitter controls, parity).
+    AciaCommandNotAllowed,
 }
 
 /// A warning reported by a device, e.g. a transmit overrun of the ACIA.

@@ -608,6 +608,7 @@ impl Debugger {
                             Event::AciaUnsupportedSettings
                         }
                         DeviceWarningKind::SerialDeviceError => Event::SerialDeviceError,
+                        DeviceWarningKind::AciaCommandNotAllowed => Event::AciaCommandNotAllowed,
                     };
                     let text = format!("{}: {}", device_place(machine.bus(), item), warning);
                     (event, Detail::Device { item, text })

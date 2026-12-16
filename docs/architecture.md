@@ -645,7 +645,8 @@ crate).
 
 | Part | Model |
 | --- | --- |
-| Line settings | From the control and command registers: `LineSettings` (baud rate, data bits, parity, stop bits). On a change the link is told (`configure`); a link that cannot follow returns a message, which becomes an `AciaUnsupportedSettings` warning. |
+| Line settings | From the control register: `LineSettings` (baud rate, data bits, stop bits; parity always none, the W65C51N has none). Selection `0000` is the generator at divisor 1, 115200 baud. On a change the link is told (`configure`); a link that cannot follow returns a message, which becomes an `AciaUnsupportedSettings` warning. |
+| Commands not allowed | A write to the command register is checked by `command_problems` (WDC data sheet pp. 13-14): bits 2-3 = `01` (transmitter interrupt, "Do not use"; not emulated), echo (bit 4) with bits 2-3 not `00`, parity (bit 5); each is an `AciaCommandNotAllowed` warning. |
 | Link errors | After every tick the ACIA asks the link for an error (`take_error`); one becomes a `SerialDeviceError` warning. |
 | Frame time | `BaudRate::cycles_for_half_bits`: the 6551 generator runs at 1.8432 MHz / 16 / divisor; frame bits × divisor × CPU clock / 115200, rounded up. 19200 baud 8N1 at 6.125 MHz: 3191 cycles. The CPU clock is the configured `CLOCK`, or 1 MHz without it. |
 | Transmitter | A written byte goes to the link at once (masked to the data bits); the transmitter stays busy for one frame time. A write while busy is an `AciaTransmitOverrun` warning; the byte is still sent. The status bit TDRE always reads 1 (W65C51N). |

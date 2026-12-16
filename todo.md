@@ -27,8 +27,7 @@ _Nothing pending._
 
 ## Open questions
 
-- [ ] W65C51N transmitter interrupt (command bits 2-3 = `01`): not emulated now, because the
-      real chip cannot be used with it. Should the emulator warn when a program enables it?
+_None open._
 
 ## Deferred
 
@@ -40,6 +39,22 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Requirement (author, 2026-12-16): the ACIA follows the WDC W65C51N data sheet (rev. 1.3,
+      2024-03-18; the G3 will have a simplified 65C51 in its FPGA, after the same standard).
+      Decided after the proposal:
+  - a warning (a new event, message on, stop optional) when the program writes a command the
+    W65C51N does not allow: transmitter interrupt (bits 2-3 = `01`, "Do not use", p. 13),
+    receiver echo mode with bits 2-3 not `00` (p. 14), parity enabled (bit 5, "should
+    always be 0", p. 14); the transmitter interrupt stays not emulated (no IRQ);
+  - no parity: "The W65C51N does not offer parity for transmission or reception" (p. 8): the
+    frames have no parity bit, the serial device is set without parity;
+  - baud rate selection `0000` is 115,200 baud ("115.2K (1.8432MHz/16)", p. 11), not the
+    external clock of the classic 6551
+  - done: `command_problems` and the event *ACIA command not allowed by the W65C51N*;
+    `line_settings` without parity; `BaudRate` without the external clock (`0000` = divisor
+    1, 115200 baud, now a usual rate for the serial device). The BIOS (command `$09`) gives
+    no warning
 
 - [x] Requirement (author, 2026-12-16): a label whose value exceeds `$FFFF` gives only a warning
       and is not stored among the addresses: it may be a constant such as the CPU clock, e.g.

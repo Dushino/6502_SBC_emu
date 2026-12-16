@@ -177,11 +177,17 @@ the same when the adapter is plugged into another USB socket); `ls -l
   not exist (with the list of the devices connected now), permission
   denied, or in use by another program.
 - Until the program sets the ACIA, the device runs at 19200 baud, 8N1 (or at
-  `BAUD <n>`). Then it follows the ACIA's control and command registers:
-  rate, data bits, parity and stop bits. What the device cannot do gives a
-  warning and leaves that setting as it was: rates other than the usual
-  ones (109.92, 134.58, 3600 and 7200 baud, the external clock), mark or
-  space parity, 1.5 stop bits. With `BAUD <n>` the rate stays fixed.
+  `BAUD <n>`). Then it follows the ACIA's control register: rate, data
+  bits and stop bits, always without parity (the W65C51N has none). What
+  the device cannot do gives a warning and leaves that setting as it was:
+  rates other than the usual ones (109.92, 134.58, 3600 and 7200 baud),
+  1.5 stop bits. With `BAUD <n>` the rate stays fixed. The selection `0000`
+  is 115200 baud, as on the W65C51N.
+- The ACIA follows the WDC W65C51N data sheet: a command the chip does not
+  allow gives the warning *ACIA command not allowed by the W65C51N* in the
+  messages panel: the transmitter interrupt (command bits 2-3 = `01`, "Do
+  not use"; no interrupt is requested), echo mode with bits 2-3 not `00`,
+  parity (bit 5).
 - The DTR and RTS lines of the ACIA are not passed to the device.
 - If the device fails while running (e.g. the adapter is unplugged), the
   emulator warns once and the ACIA is disconnected; a power cycle opens the

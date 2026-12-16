@@ -1,4 +1,5 @@
-//! 6551 ACIA as made by WDC (W65C51N), specification section 7.6.
+//! 6551 ACIA as made by WDC (W65C51N), specification section 7.6, after
+//! the WDC data sheet (rev. 1.3, 2024-03-18).
 //!
 //! - The "transmit data register empty" status bit always reads 1 (the
 //!   W65C51N transmitter bug); the program must time its writes itself.
@@ -14,10 +15,17 @@
 //!
 //! - With the transmitter off (command bits 2-3 = `00`, or `11` = break),
 //!   written bytes are not sent.
+//! - No parity: the W65C51N "does not offer parity" (data sheet, p. 8);
+//!   the frames have none whatever the command register says.
+//! - Baud rate selection `0000` is 115,200 baud (the crystal / 16).
+//! - A command the W65C51N does not allow is reported as a warning: the
+//!   transmitter interrupt (bits 2-3 = `01`, "Do not use"), echo mode with
+//!   bits 2-3 not `00`, parity enabled (bit 5).
 //!
-//! Not emulated: the transmitter interrupt (the W65C51N cannot be used with
-//! it), break, framing and parity errors (the link delivers whole bytes),
-//! the external receiver clock (RCS = 0 uses the generator rate).
+//! Not emulated: the transmitter interrupt (the W65C51N must not use it;
+//! what the chip does then is not documented), break, framing errors (the
+//! link delivers whole bytes), the external receiver clock (RCS = 0 uses
+//! the generator rate).
 
 #[cfg(test)]
 mod tests;
@@ -83,34 +91,49 @@ pub struct AciaRegisters {
     pub data: u8,
 }
 
-/// The line settings programmed by the command and control registers.
-fn line_settings(command: u8, control: u8) -> LineSettings {
+/// The line settings programmed by the control register; the W65C51N has
+/// no parity, so the command register does not matter.
+fn line_settings(control: u8) -> LineSettings {
     let data_bits = 8 - ((control >> 5) & 0x03);
-    let parity = if command & COMMAND_PARITY == 0 {
-        Parity::None
-    } else {
-        match command >> 6 {
-            0 => Parity::Odd,
-            1 => Parity::Even,
-            2 => Parity::Mark,
-            _ => Parity::Space,
-        }
-    };
     let stop_bits = if control & 0x80 == 0 {
         StopBits::One
-    } else if data_bits == 5 && parity == Parity::None {
+    } else if data_bits == 5 {
         StopBits::OneAndHalf
-    } else if data_bits == 8 && parity != Parity::None {
-        StopBits::One
     } else {
         StopBits::Two
     };
     LineSettings {
         baud: BaudRate::from_selection(control),
         data_bits,
-        parity,
+        parity: Parity::None,
         stop_bits,
     }
+}
+
+/// Why the W65C51N does not allow the command `command` (data sheet,
+/// pp. 13-14), one text per reason.
+pub fn command_problems(command: u8) -> Vec<String> {
+    let mut problems = Vec::new();
+    let transmitter = (command & COMMAND_TX_CONTROL) >> 2;
+    if transmitter == 0b01 {
+        problems.push(format!(
+            "transmitter interrupt enabled (command ${command:02X}: bits 2-3 = 01); the \
+             W65C51N must not use it (data sheet: \"Do not use\"); no interrupt is emulated"
+        ));
+    }
+    if command & COMMAND_ECHO != 0 && transmitter != 0 {
+        problems.push(format!(
+            "receiver echo mode with bits 2-3 = {transmitter:02b} (command ${command:02X}); \
+             the W65C51N needs bits 2-3 = 00 in echo mode"
+        ));
+    }
+    if command & COMMAND_PARITY != 0 {
+        problems.push(format!(
+            "parity enabled (command ${command:02X}: bit 5 = 1); the W65C51N has no parity: \
+             the frames are sent and received without it"
+        ));
+    }
+    problems
 }
 
 /// The W65C51N ACIA.
@@ -150,7 +173,7 @@ impl Acia {
             receiver_full: false,
             overrun: false,
             irq_flag: false,
-            settings: line_settings(0, 0),
+            settings: line_settings(0),
             frame_cycles: 0,
             tx_remaining: 0,
             receiving: None,
@@ -213,7 +236,7 @@ impl Acia {
     /// Recomputes the line settings; tells the link when `notify` is set
     /// and the settings changed.
     fn update_settings(&mut self, notify: bool) {
-        let settings = line_settings(self.command, self.control);
+        let settings = line_settings(self.control);
         let changed = settings != self.settings;
         self.settings = settings;
         self.frame_cycles = settings
@@ -347,6 +370,12 @@ impl Device for Acia {
             }
             reg::COMMAND => {
                 self.command = value;
+                for message in command_problems(value) {
+                    self.warnings.push(DeviceWarning {
+                        kind: DeviceWarningKind::AciaCommandNotAllowed,
+                        message,
+                    });
+                }
                 self.update_settings(true);
             }
             reg::CONTROL => {

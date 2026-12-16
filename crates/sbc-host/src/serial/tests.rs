@@ -130,12 +130,15 @@ fn unusual_rate_warns_and_keeps_the_previous_rate() {
     );
     assert_eq!(link.settings().baud, 2400);
     assert_eq!(link.settings().parity, Parity::Odd, "the rest is set");
-    let external = link.configure(line(BaudRate::External, 8, Parity::None, StopBits::One));
-    assert!(
-        external
-            .unwrap()
-            .contains("external clock is not a usual rate")
-    );
+    // `0000`: the crystal / 16 on the W65C51N, a usual rate.
+    let fastest = link.configure(line(
+        BaudRate::from_selection(0x00),
+        8,
+        Parity::None,
+        StopBits::One,
+    ));
+    assert_eq!(fastest, None);
+    assert_eq!(link.settings().baud, 115_200);
 }
 
 #[test]
