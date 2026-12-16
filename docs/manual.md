@@ -500,7 +500,9 @@ microseconds (at `CLOCK`, or at 1 MHz without it).
 **Disassembly.** The code around the PC: address, bytes, instruction, labels
 as lines above their instructions; the PC is marked `>` and highlighted. With
 *Follow PC* the view keeps the PC visible; the mouse wheel scrolls and *Go
-to* jumps to an address or label (both switch *Follow PC* off). Click a line
+to* jumps to an address or label (both switch *Follow PC* off). While the
+mouse is over the panel or the menu of a line is open, the view stands
+still, so that a line can be clicked also while the program runs. Click a line
 to select it (the cursor for Ctrl+F10 and F9); click the left margin or
 double-click a line to set or remove a breakpoint (a red dot; grey if
 disabled). The right mouse button offers *Run to cursor*, *Toggle

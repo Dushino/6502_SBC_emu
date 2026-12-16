@@ -137,6 +137,20 @@ pub struct DisassemblyPanel {
     cursor: Option<u16>,
     goto: LabelField,
     error: Option<String>,
+    /// The context menu of a line was open in the last frame.
+    menu_open: bool,
+    /// Where the tests put the window.
+    #[cfg(test)]
+    placement: Option<[[f32; 2]; 2]>,
+}
+
+/// Whether the view moves to the PC: with *Follow PC*, when the PC is not
+/// shown, unless the user is working in the panel (`held`: the mouse is
+/// over it or the menu of a line is open). Otherwise, while the program
+/// runs, the lines would move under the mouse and a click (taken when the
+/// button is released on the same line) or the menu would be lost.
+pub fn follows_pc(follow_pc: bool, held: bool, pc_shown: bool) -> bool {
+    follow_pc && !held && !pc_shown
 }
 
 impl Default for DisassemblyPanel {
@@ -149,6 +163,9 @@ impl Default for DisassemblyPanel {
             cursor: None,
             goto: LabelField::default(),
             error: None,
+            menu_open: false,
+            #[cfg(test)]
+            placement: None,
         }
     }
 }
@@ -208,10 +225,21 @@ impl DisassemblyPanel {
             cursor,
             goto,
             error,
+            menu_open,
+            #[cfg(test)]
+            placement,
         } = self;
         let window = panel::window(ui, key, open)
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+        #[cfg(test)]
+        let window = match placement {
+            Some([position, size]) => window
+                .position(*position, dear_imgui_rs::Condition::Always)
+                .size(*size, dear_imgui_rs::Condition::Always),
+            None => window,
+        };
         window.build(|| {
+            let held = ui.is_window_hovered() || std::mem::take(menu_open);
             let kind = session.machine().cpu().kind();
             let pc = session.machine().cpu().registers().pc;
 
@@ -276,7 +304,7 @@ impl DisassemblyPanel {
                 view
             };
             let mut view = view_at(*top);
-            if *follow_pc && !shows(&view, pc) {
+            if follows_pc(*follow_pc, held, shows(&view, pc)) {
                 *top = top_with(kind, &read, pc, count / 4);
                 view = view_at(*top);
             }
@@ -326,6 +354,7 @@ impl DisassemblyPanel {
                     });
                 }
                 if let Some(_popup) = ui.begin_popup_context_item() {
+                    *menu_open = true;
                     *cursor = Some(line.address);
                     if ui.menu_item_with_shortcut("Run to cursor", "Ctrl+F10") {
                         menu_request = Some(Request::RunToCursor);
@@ -470,5 +499,86 @@ mod tests {
         assert!(shows(&view, 0x8402));
         assert!(!shows(&view, 0x8403), "the last line");
         assert!(!shows(&view, 0x9000));
+    }
+
+    #[test]
+    fn the_view_holds_while_the_user_works_in_the_panel() {
+        assert!(follows_pc(true, false, false));
+        assert!(!follows_pc(true, true, false), "the mouse is over it");
+        assert!(!follows_pc(true, false, true), "the PC is shown");
+        assert!(!follows_pc(false, false, false));
+    }
+
+    #[test]
+    fn a_line_can_be_clicked_while_the_pc_jumps_elsewhere() {
+        use std::path::{Path, PathBuf};
+
+        use sbc_core::config::{FileSource, StartupOptions, power_on};
+        use sbc_core::serial::NoSerialPorts;
+
+        use crate::test_support::{headless_context, imgui_lock};
+
+        struct Files;
+        impl FileSource for Files {
+            fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+                match path.to_str() {
+                    Some("/m/m.cfg") => {
+                        Ok(b"CPU 65C02\n$0000-$7FFF RAM\n$8000-$FFFF ROM rom.bin\n".to_vec())
+                    }
+                    Some("/m/rom.bin") => {
+                        let mut rom = vec![0xEA; 0x8000];
+                        rom[0x7FFC..].copy_from_slice(&[0x00, 0x80, 0x00, 0x80]);
+                        Ok(rom)
+                    }
+                    _ => Err(std::io::ErrorKind::NotFound.into()),
+                }
+            }
+        }
+        let options = StartupOptions {
+            config: PathBuf::from("/m/m.cfg"),
+            loads: Vec::new(),
+            labels: Vec::new(),
+        };
+        let setup = power_on(&options, &Files, &NoSerialPorts).unwrap();
+        let mut session = Session::new(setup, Duration::ZERO);
+        session.pause();
+        let _lock = imgui_lock();
+        let mut context = headless_context();
+        let mut panel = DisassemblyPanel {
+            placement: Some([[0.0, 0.0], [500.0, 400.0]]),
+            ..DisassemblyPanel::default()
+        };
+        fn frame(
+            context: &mut dear_imgui_rs::Context,
+            panel: &mut DisassemblyPanel,
+            session: &mut Session,
+        ) {
+            let ui = context.frame();
+            panel.draw(ui, session, Duration::ZERO);
+            let _ = context.render_legacy();
+        }
+        frame(&mut context, &mut panel, &mut session);
+        frame(&mut context, &mut panel, &mut session);
+        let near_reset = panel.top;
+        assert!((0x7F00..=0x8000).contains(&near_reset), "${near_reset:04X}");
+        let jump = |session: &mut Session, pc: u16| {
+            let mut registers = session.machine().cpu().registers();
+            registers.pc = pc;
+            assert!(session.set_registers(registers));
+        };
+
+        // The mouse over the panel: the PC elsewhere does not move the view.
+        context.io_mut().add_mouse_pos_event([200.0, 200.0]);
+        frame(&mut context, &mut panel, &mut session);
+        jump(&mut session, 0xC000);
+        frame(&mut context, &mut panel, &mut session);
+        frame(&mut context, &mut panel, &mut session);
+        assert_eq!(panel.top, near_reset, "held");
+
+        // The mouse away: the view follows again.
+        context.io_mut().add_mouse_pos_event([900.0, 900.0]);
+        frame(&mut context, &mut panel, &mut session);
+        frame(&mut context, &mut panel, &mut session);
+        assert!((0xBF00..=0xC000).contains(&panel.top), "${:04X}", panel.top);
     }
 }

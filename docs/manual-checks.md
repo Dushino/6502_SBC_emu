@@ -555,6 +555,7 @@ Start it and choose *View → Reset layout*; drag the tabs *Display 1* and
 | 8 | F7 (ST) | The display shows `0202 4C` or `0200 E6` (where the program was) |
 | 9 | F8 (RS) | The monitor starts again with the same address on the display |
 | 10 | *File → Power cycle* (Ctrl+Shift+F5) | `0000 00` again (the RAM is cleared); the vectors are set again: steps 7-8 work as before |
+| 11 | While it runs (*Follow PC* on), move the mouse over the disassembly, scroll to `$1F5B` (`CONVD1`) and click its left margin | The view stands still while the mouse is over it; the red dot appears and the program stops at `$1F5B` (added after a bug report, 2026-12-16); click the dot again and press F5 |
 
 Results of the last run:
 

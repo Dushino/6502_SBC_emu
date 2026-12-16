@@ -852,3 +852,26 @@ fn the_keypad_and_its_extra_keys() {
     assert_eq!(session.machine().cpu().registers().pc, 0xF000);
     session.hold_extra(0, 0, false, ms(5));
 }
+
+#[test]
+fn the_ports_test_machine_copies_its_font_to_vga4_without_messages() {
+    let options = StartupOptions {
+        config: PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/ports/ports.cfg"
+        )),
+        loads: Vec::new(),
+        labels: Vec::new(),
+    };
+    let setup = power_on(&options, &sbc_core::config::DiskFiles, &NoSerialPorts).unwrap();
+    let mut session = Session::new(setup, Duration::ZERO);
+    frame_at(&mut session, ms(100));
+    let rom_writes = session
+        .debugger()
+        .messages()
+        .iter()
+        .filter(|message| message.event == Event::RomWrite)
+        .count();
+    assert_eq!(rom_writes, 0);
+    assert!(session.machine().bus().vga().is_some());
+}

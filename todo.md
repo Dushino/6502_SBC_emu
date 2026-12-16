@@ -43,15 +43,24 @@ _None open._
 
 ## Bugs
 
-- [ ] Found while checking the keypad window (2026-12-16): the test machine
-      `crates/sbc-emu/tests/data/ports/ports.cfg` (used by the manual checks UI-7 to UI-13)
-      gives more than 2000 *Write to ROM* messages at the start: its test ROM copies the
-      font to `$F000-$F7FF`, where `g3.cfg` has `VGA_FONT` but `ports.cfg` only ROM. Either
-      add the VGA areas to `ports.cfg` (then it also has a VGA window) or leave it; to be
-      decided by the author
+_None open._
 
 ## Done
 
+- [x] Bug (author, 2026-12-16): while the program runs, a breakpoint cannot be set (tried on
+      the KIM-1 at $1F5B)
+  Cause: with *Follow PC* the disassembly moved to the PC every frame; the PC of the KIM-1's
+  monitor jumps between its routines, so the line moved away between pressing and releasing
+  the button (Dear ImGui takes the click on release) and the menu of a line vanished. Fixed:
+  while the mouse is over the panel or the menu of a line is open, the view does not follow
+  the PC (`disassembly_panel::follows_pc`)
+- [x] Found while checking the keypad window (2026-12-16): the test machine
+      `crates/sbc-emu/tests/data/ports/ports.cfg` (used by the manual checks UI-7 to UI-13)
+      gives more than 2000 *Write to ROM* messages at the start: its test ROM copies the
+      font to `$F000-$F7FF`, where `g3.cfg` has `VGA_FONT` but `ports.cfg` only ROM. Either
+      add the VGA areas to `ports.cfg` (then it also has a VGA window) or leave it. Decided by
+      the author (2026-12-16): add them
+  Done: the VGA areas of `g3.cfg` in `ports.cfg`; session test of no *Write to ROM* message
 - [x] Requirement (author, 2026-12-16): the layout file of a machine keeps all the other
       options of the user interface too (e.g. *Follow PC* of the disassembly), generally all
       of them. Decided after the list:

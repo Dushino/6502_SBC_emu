@@ -7,6 +7,46 @@ height=800
 maximized=0
 display0_scale=2
 display0_codes=0
+[sbc-emu][options]
+open.registers=1
+open.disassembly=1
+open.memory=1
+open.stack=1
+open.breakpoints=1
+open.trace=1
+open.messages=1
+open.analyzer=0
+open.generator=0
+open.riot 1700=1
+open.riot 1740=1
+open.keypad 0=1
+open.display7 0=1
+max_speed=0
+disassembly.follow_pc=0
+disassembly.top=$1F4E
+disassembly.cursor=$1F5B
+disassembly.goto=
+memory.view=0
+memory.top=$0000
+memory.goto=
+analyzer.follow=1
+analyzer.export=machines/KIM-1/kim1-analyser.vcd
+load.dir=/home/dusan/src/6502_SBC_emu/machines/KIM-1
+load.all_files=0
+event.InvalidOpcode=message=1 stop=1
+event.Stp=message=1 stop=0
+event.AciaTransmitOverrun=message=1 stop=0
+event.AciaUnsupportedSettings=message=1 stop=0
+event.AciaCommandNotAllowed=message=1 stop=0
+event.SerialDeviceError=message=1 stop=0
+event.UnmappedAccess=message=1 stop=0
+event.RomWrite=message=1 stop=0
+event.Brk=message=0 stop=0
+event.LoadFailed=message=1 stop=0
+event.LoadWarning=message=1 stop=0
+event.GeneratorBreak=message=1 stop=1
+event.GeneratorError=message=1 stop=1
+event.GeneratorDrivesOutput=message=1 stop=0
 
 [Window][messages]
 Pos=8,546
