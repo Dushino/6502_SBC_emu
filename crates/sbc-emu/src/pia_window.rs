@@ -124,7 +124,7 @@ impl PiaWindow {
         };
         panel::window(ui, key, open).build(|| {
             port_view::draw_irq(ui, "IRQA", irq[0]);
-            ui.same_line_with_spacing(0.0, 24.0);
+            ui.same_line_with_spacing(0.0, panel::px(ui, 24.0));
             port_view::draw_irq(ui, "IRQB", irq[1]);
             if let Some(click) = port_view::draw_ports(ui, &ports) {
                 port_view::apply::<Pia>(session, *item, click);

@@ -120,7 +120,7 @@ impl VgaWindow {
                 ui.text_wrapped(error.as_deref().unwrap_or_default());
                 return;
             };
-            ui.set_next_item_width(120.0);
+            ui.set_next_item_width(panel::px(ui, 120.0));
             ui.slider("Scale", scale, 1, MAX_VGA_SCALE);
             if needs_drawing(*drawn, vga.changes()) {
                 vga.render(rgba);

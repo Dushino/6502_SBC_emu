@@ -131,11 +131,11 @@ impl PointsPanel {
                     session.labels(),
                     "##breakpoint",
                     "Address or label",
-                    180.0,
+                    panel::px(ui, 180.0),
                 );
                 if banks.len() > 1 {
                     ui.same_line();
-                    ui.set_next_item_width(100.0);
+                    ui.set_next_item_width(panel::px(ui, 100.0));
                     ui.combo_simple_string("##breakpoint bank", breakpoint_bank, &banks);
                 }
                 ui.same_line();
@@ -161,16 +161,17 @@ impl PointsPanel {
             }
             if ui.collapsing_header("Watchpoints", TreeNodeFlags::DEFAULT_OPEN) {
                 let labels = session.labels();
-                let mut entered = watch_from.input(ui, labels, "##watch from", "From", 140.0);
+                let width = panel::px(ui, 140.0);
+                let mut entered = watch_from.input(ui, labels, "##watch from", "From", width);
                 ui.same_line();
-                entered |= watch_to.input(ui, labels, "##watch to", "To (optional)", 140.0);
+                entered |= watch_to.input(ui, labels, "##watch to", "To (optional)", width);
                 ui.same_line();
-                ui.set_next_item_width(80.0);
+                ui.set_next_item_width(panel::px(ui, 80.0));
                 let kinds: Vec<&str> = WATCH_KINDS.iter().map(|(_, name)| *name).collect();
                 ui.combo_simple_string("##watch kind", watch_kind, &kinds);
                 if banks.len() > 1 {
                     ui.same_line();
-                    ui.set_next_item_width(100.0);
+                    ui.set_next_item_width(panel::px(ui, 100.0));
                     ui.combo_simple_string("##watch bank", watch_bank, &banks);
                 }
                 ui.same_line();
@@ -230,11 +231,11 @@ fn draw_breakpoints(ui: &Ui, session: &mut Session) {
     else {
         return;
     };
-    ui.table_setup_column_fixed_width("On", TableColumnFlags::NONE, 30.0);
+    ui.table_setup_column_fixed_width("On", TableColumnFlags::NONE, panel::px(ui, 30.0));
     ui.table_setup_column("Address or label", TableColumnFlags::NONE, None);
-    ui.table_setup_column_fixed_width("Bank", TableColumnFlags::NONE, 50.0);
-    ui.table_setup_column_fixed_width("Address", TableColumnFlags::NONE, 110.0);
-    ui.table_setup_column_fixed_width("", TableColumnFlags::NONE, 60.0);
+    ui.table_setup_column_fixed_width("Bank", TableColumnFlags::NONE, panel::px(ui, 50.0));
+    ui.table_setup_column_fixed_width("Address", TableColumnFlags::NONE, panel::px(ui, 110.0));
+    ui.table_setup_column_fixed_width("", TableColumnFlags::NONE, panel::px(ui, 60.0));
     ui.table_headers_row();
     for (index, (id, mut enabled, cells)) in list.into_iter().enumerate() {
         ui.table_next_row();
@@ -274,12 +275,12 @@ fn draw_watchpoints(ui: &Ui, session: &mut Session) {
     else {
         return;
     };
-    ui.table_setup_column_fixed_width("On", TableColumnFlags::NONE, 30.0);
+    ui.table_setup_column_fixed_width("On", TableColumnFlags::NONE, panel::px(ui, 30.0));
     ui.table_setup_column("Addresses or labels", TableColumnFlags::NONE, None);
-    ui.table_setup_column_fixed_width("Kind", TableColumnFlags::NONE, 60.0);
-    ui.table_setup_column_fixed_width("Bank", TableColumnFlags::NONE, 50.0);
-    ui.table_setup_column_fixed_width("Range", TableColumnFlags::NONE, 110.0);
-    ui.table_setup_column_fixed_width("", TableColumnFlags::NONE, 60.0);
+    ui.table_setup_column_fixed_width("Kind", TableColumnFlags::NONE, panel::px(ui, 60.0));
+    ui.table_setup_column_fixed_width("Bank", TableColumnFlags::NONE, panel::px(ui, 50.0));
+    ui.table_setup_column_fixed_width("Range", TableColumnFlags::NONE, panel::px(ui, 110.0));
+    ui.table_setup_column_fixed_width("", TableColumnFlags::NONE, panel::px(ui, 60.0));
     ui.table_headers_row();
     for (index, (id, mut enabled, cells)) in list.into_iter().enumerate() {
         ui.table_next_row();

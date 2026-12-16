@@ -17,6 +17,7 @@ and all of them before a release.
 | [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | not run yet |
 | [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | not run yet |
 | [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
+| [UI-10](#ui-10-font) | Font and its size | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -322,6 +323,25 @@ Results of the last run:
 | Date | System | Result |
 | --- | --- | --- |
 | 2026-12-16 | Xubuntu 26.04.1 LTS (run by Claude) | steps 1-3 passed (step 3 with `--frames 3`); steps 4-5 are the author's, as they install into `~/.local/bin` |
+
+## UI-10: Font
+
+Start the test machine as for UI-2.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | *View → Font...* | A window with `Built-in (ProggyClean)` selected and the monospaced fonts of the system (e.g. `DejaVu Sans Mono`, `Liberation Mono`, `Noto Mono`), `Size (pixels)` 13 and three preview lines |
+| 2 | Click `DejaVu Sans Mono` | The whole window changes to that font at once; `µs × ±` in the preview are shown |
+| 3 | Move the size to 18 | Texts, fields, buttons, table columns (*Messages*, *Trace*, *Breakpoints*) and the pins of the VIA window grow; nothing overlaps |
+| 4 | Close the emulator, start it again | DejaVu Sans Mono at 18 px; `~/.config/sbc-emu/settings` holds `font=…DejaVuSansMono.ttf` and `font_size=18` |
+| 5 | Start another configuration (e.g. `crates/sbc-emu/tests/data/ports/ports.cfg`) | The same font: it holds for the whole program |
+| 6 | *View → Font...*, *Default* | Back to the built-in font at 13 px |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 

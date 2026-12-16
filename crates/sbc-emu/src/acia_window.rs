@@ -243,7 +243,7 @@ fn draw_terminal(ui: &Ui, terminal: &mut Terminal) {
     if std::mem::take(&mut terminal.focus) {
         ui.set_keyboard_focus_here();
     }
-    ui.set_next_item_width(-60.0);
+    ui.set_next_item_width(-panel::px(ui, 60.0));
     let mut bytes = Vec::new();
     let enter = ui
         .input_text("##keys", &mut terminal.input)

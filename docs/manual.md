@@ -549,6 +549,24 @@ after rebuilding the BIOS:
   plugged in), the machine is powered on without it: its ACIA window says
   *not connected*, until a power cycle finds the device again.
 
+### 3.8 Font
+
+*View → Font...* chooses the font of the whole user interface and its size,
+when the built-in font is hard to read on a monitor:
+
+- The list offers the built-in font (ProggyClean) and the monospaced fonts
+  of the system (their regular cut), found by fontconfig (`fc-list`, part of
+  every Linux desktop).
+- *Size (pixels)*: 10 to 24. The windows, panels, fields and table columns
+  grow and shrink with the font.
+- The change takes effect at once; the lines under the size show how the
+  font looks. *Default* goes back to the built-in font at 13 pixels.
+
+The choice holds for the whole program (all configurations) and is saved in
+`~/.config/sbc-emu/settings`. If the chosen font file cannot be loaded at a
+start (e.g. the font was uninstalled), the emulator says so on the terminal
+and in the window and uses the built-in font.
+
 ## 4. Working on the BIOS
 
 A typical session with the reference machine (`machines/Ex65C02SBC_G3.cfg`,

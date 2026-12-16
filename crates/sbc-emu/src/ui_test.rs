@@ -12,6 +12,7 @@ use glow::HasContext;
 use sbc_core::devices::vga;
 
 use crate::cli::UiTestOptions;
+use crate::fonts::FontSettings;
 use crate::platform::{self, App, PlatformInfo, WindowSettings};
 
 /// Width of the test pattern in pixels (the VGA picture width).
@@ -66,6 +67,7 @@ pub fn run(options: UiTestOptions) -> Result<(), Box<dyn Error>> {
         layout_file: None,
         max_frames: options.max_frames,
         screenshot: None,
+        font: FontSettings::default(),
     };
     let mut app = UiTestApp {
         state: FrameState {

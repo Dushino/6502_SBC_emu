@@ -9,6 +9,7 @@ use sbc_core::bus::ItemId;
 use sbc_core::devices::cia::CiaLine;
 use sbc_core::devices::{Cia, ControlLine, LineState, Pia, Via};
 
+use crate::panel::px;
 use crate::session::Session;
 
 /// One pin of a port, or a control line.
@@ -209,12 +210,13 @@ pub fn draw_irq(ui: &Ui, name: &str, active: bool) {
 /// Both ports, side by side when the window is wide enough; returns what
 /// was clicked.
 pub fn draw_ports<L: Copy>(ui: &Ui, ports: &[PortView<L>; 2]) -> Option<Click<L>> {
-    let port_width = ui.calc_text_size("Port A (PA7 - PA0)  $FF")[0].max(8.0 * PIN_WIDTH);
-    let side_by_side = ui.content_region_avail()[0] >= 2.0 * port_width + PORT_SPACING;
+    let port_width = ui.calc_text_size("Port A (PA7 - PA0)  $FF")[0].max(8.0 * px(ui, PIN_WIDTH));
+    let spacing = px(ui, PORT_SPACING);
+    let side_by_side = ui.content_region_avail()[0] >= 2.0 * port_width + spacing;
     let mut clicked = None;
     for (index, port) in ports.iter().enumerate() {
         if index > 0 && side_by_side {
-            ui.same_line_with_spacing(0.0, PORT_SPACING);
+            ui.same_line_with_spacing(0.0, spacing);
         }
         ui.group(|| {
             if let Some(click) = draw_port(ui, port) {
@@ -259,7 +261,7 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<usize> {
         .sizing_policy(TableSizingPolicy::FixedFit);
     let _table = ui.begin_table_with_flags(id, pins.len(), flags)?;
     for pin in pins {
-        ui.table_setup_column_fixed_width(&pin.name, TableColumnFlags::NONE, PIN_WIDTH);
+        ui.table_setup_column_fixed_width(&pin.name, TableColumnFlags::NONE, px(ui, PIN_WIDTH));
     }
     ui.table_next_row();
     for pin in pins {
@@ -280,7 +282,7 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<usize> {
     let height = ui.text_line_height();
     for (index, pin) in pins.iter().enumerate() {
         ui.table_next_column();
-        let size = [PIN_WIDTH - 8.0, height];
+        let size = [px(ui, PIN_WIDTH - 8.0), height];
         let level = u8::from(pin.high);
         if pin.output {
             ui.dummy(size);

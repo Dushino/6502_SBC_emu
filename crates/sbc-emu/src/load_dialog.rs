@@ -9,6 +9,7 @@ use dear_imgui_rs::{Condition, MouseButton, Ui, WindowFlags};
 use sbc_core::config::DiskFiles;
 
 use crate::file_browser::FileBrowser;
+use crate::panel;
 use crate::session::Session;
 
 /// Title of the window.
@@ -108,17 +109,21 @@ impl LoadDialog {
         let appearing = std::mem::take(&mut self.appearing);
         let viewport = ui.main_viewport();
         let ([left, top], [width, height]) = (viewport.work_pos(), viewport.work_size());
+        let size = SIZE.map(|size| panel::px(ui, size));
         let position = [
-            left + ((width - SIZE[0]) / 2.0).max(0.0),
-            top + ((height - SIZE[1]) / 2.0).max(0.0),
+            left + ((width - size[0]) / 2.0).max(0.0),
+            top + ((height - size[1]) / 2.0).max(0.0),
         ];
         let mut open = true;
         let mut chosen = None;
         ui.window(TITLE)
             .opened(&mut open)
-            .size(SIZE, Condition::Appearing)
+            .size(size, Condition::Appearing)
             .position(position, Condition::Appearing)
-            .size_constraints([360.0, 260.0], [f32::MAX, f32::MAX])
+            .size_constraints(
+                [panel::px(ui, 360.0), panel::px(ui, 260.0)],
+                [f32::MAX, f32::MAX],
+            )
             .focused(appearing)
             .flags(WindowFlags::NO_DOCKING | WindowFlags::NO_COLLAPSE)
             .build(|| chosen = self.contents(ui, session));
@@ -209,7 +214,7 @@ impl LoadDialog {
         ui.align_text_to_frame_padding();
         ui.text("File");
         ui.same_line();
-        ui.set_next_item_width(-110.0);
+        ui.set_next_item_width(-panel::px(ui, 110.0));
         let entered = ui
             .input_text("##file", &mut self.file_text)
             .enter_returns_true(true)
@@ -224,7 +229,7 @@ impl LoadDialog {
             ui.align_text_to_frame_padding();
             ui.text("Bank");
             ui.same_line();
-            ui.set_next_item_width(120.0);
+            ui.set_next_item_width(panel::px(ui, 120.0));
             ui.combo_simple_string("##bank", &mut self.bank, &bank_names(bank_count));
         }
 

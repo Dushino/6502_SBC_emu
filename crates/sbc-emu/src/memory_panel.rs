@@ -123,7 +123,7 @@ impl MemoryPanel {
                 session.labels(),
                 "##goto",
                 "Go to address or label",
-                160.0,
+                panel::px(ui, 160.0),
             );
             let names = view_names(session.machine().bus().bank_count());
             if *view >= names.len() {
@@ -132,7 +132,7 @@ impl MemoryPanel {
             }
             if names.len() > 1 {
                 ui.same_line();
-                ui.set_next_item_width(110.0);
+                ui.set_next_item_width(panel::px(ui, 110.0));
                 ui.combo_simple_string("##view", view, &names);
             }
             if goto.draw_list(ui) || entered {
@@ -188,10 +188,10 @@ fn draw_rows(
                 let address = start + column as u16;
                 let byte = read(session.machine().bus(), view, address);
                 text.push(ascii(byte));
-                ui.same_line_with_spacing(0.0, if column == 8 { 12.0 } else { 6.0 });
+                ui.same_line_with_spacing(0.0, panel::px(ui, if column == 8 { 12.0 } else { 6.0 }));
                 match editing {
                     Some(edit) if edit.cell == address => {
-                        match panel::edit_field(ui, "byte", edit, cell_width + 8.0) {
+                        match panel::edit_field(ui, "byte", edit, cell_width + panel::px(ui, 8.0)) {
                             Input::Typing => {}
                             Input::Cancelled => *editing = None,
                             Input::Done => {
@@ -232,7 +232,7 @@ fn draw_rows(
                     }
                 }
             }
-            ui.same_line_with_spacing(0.0, 12.0);
+            ui.same_line_with_spacing(0.0, panel::px(ui, 12.0));
             ui.text(&text);
         }
     }

@@ -15,9 +15,6 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Requirements
 
-- [ ] Options of the program: choose the font and its size; some monitors show the current font
-      badly. The windows and panels must then grow or shrink with it. The choice may be limited
-      to monospaced fonts. (Author, 2026-12-16.)
 - [ ] Propose how to stop the program when a chosen pin of a chosen device changes, e.g. to debug
       how the VIA reacts to a change of an input; also for output ports. (Author, 2026-12-16;
       a proposal first, then the decision.)
@@ -44,6 +41,14 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Requirement (author, 2026-12-16): the font and its size (*View → Font...*). The author's
+      choices: the monospaced fonts of the system found by fontconfig plus the built-in one, one
+      setting for the whole program (`~/.config/sbc-emu/settings`), a window with a preview.
+      Sizes 10-24 px; the style and all fixed widths of the panels scale with it (`panel::px`);
+      the built-in font is the scalable version at other sizes than 13 px; a font that cannot
+      be loaded gives a warning and the built-in font. Smoke tests: another size, a missing
+      font. Manual check UI-10
 
 - [x] Requirement (author, 2026-12-16): the VGA picture is drawn (and uploaded to the texture)
       only when the video RAM changed: `Vga::changes` counts the writes that change a byte of the

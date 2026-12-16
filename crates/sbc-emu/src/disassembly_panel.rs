@@ -194,7 +194,7 @@ impl DisassemblyPanel {
                 session.labels(),
                 "##goto",
                 "Go to address or label",
-                160.0,
+                panel::px(ui, 160.0),
             );
             ui.same_line();
             ui.checkbox("Follow PC", follow_pc);

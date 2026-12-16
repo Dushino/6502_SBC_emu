@@ -47,7 +47,7 @@ fn bit_table<'ui>(ui: &'ui Ui, id: &str) -> Option<impl Drop + 'ui> {
         .sizing_policy(TableSizingPolicy::FixedFit);
     let table = ui.begin_table_with_flags(id, 8, flags)?;
     for name in bit_names() {
-        ui.table_setup_column_fixed_width(&name, TableColumnFlags::NONE, BIT_WIDTH);
+        ui.table_setup_column_fixed_width(&name, TableColumnFlags::NONE, panel::px(ui, BIT_WIDTH));
     }
     ui.table_next_row();
     for name in bit_names() {
@@ -132,7 +132,7 @@ impl PortInWindow {
                 for column in 0..8 {
                     ui.table_next_column();
                     let mask = column_mask(column);
-                    let size = [BIT_WIDTH - 8.0, ui.frame_height()];
+                    let size = [panel::px(ui, BIT_WIDTH - 8.0), ui.frame_height()];
                     let clicked = ui.invisible_button(format!("##switch{column}"), size);
                     let is_push = *push & mask != 0;
                     if is_push && ui.is_item_active() {
@@ -261,9 +261,10 @@ impl PortOutWindow {
             for column in 0..8 {
                 ui.table_next_column();
                 let on = value & column_mask(column) != 0;
-                ui.dummy([BIT_WIDTH - 8.0, height]);
+                let width = panel::px(ui, BIT_WIDTH - 8.0);
+                ui.dummy([width, height]);
                 let [left, top] = ui.item_rect_min();
-                let center = [left + (BIT_WIDTH - 8.0) / 2.0, top + height / 2.0];
+                let center = [left + width / 2.0, top + height / 2.0];
                 let radius = height * 0.35;
                 ui.with_window_draw_list(|draw| {
                     let color = if on { LED_ON_COLOR } else { LED_OFF_COLOR };

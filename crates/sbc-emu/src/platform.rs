@@ -8,13 +8,16 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use dear_imgui_rs::{BackendFlags, ConfigFlags, Context, Style, StyleColor, TextureId, Ui};
+use dear_imgui_rs::{
+    BackendFlags, ConfigFlags, Context, FontId, FontSource, Style, StyleColor, TextureId, Ui,
+};
 use dear_imgui_sdl3::Sdl3OpenGl3Backend;
 use glow::HasContext;
 use sdl3::VideoSubsystem;
 use sdl3::event::{Event, WindowEvent};
 use sdl3::video::{GLProfile, SwapInterval};
 
+use crate::fonts::{DEFAULT_FONT_SIZE, FontSettings};
 use crate::layout::{ScreenArea, WindowGeometry};
 
 /// The smallest size of a panel that is not docked, in screen pixels, so
@@ -105,6 +108,8 @@ pub struct WindowSettings {
     /// Save the main window's picture of the last frame of `max_frames`
     /// into this file (PPM), for checking the drawing without a screen.
     pub screenshot: Option<PathBuf>,
+    /// The font and its size at the start.
+    pub font: FontSettings,
 }
 
 /// Creates an RGBA texture of `width` × `height` pixels with sharp
@@ -292,6 +297,81 @@ pub trait App {
 
     /// The window is about to close (e.g. for deleting textures).
     fn stop(&mut self, _gl: &glow::Context) {}
+
+    /// A new font or size, asked for after a frame; it is loaded before
+    /// the next one.
+    fn font_request(&mut self) -> Option<FontSettings> {
+        None
+    }
+
+    /// Tells whether the font of the start or of the last request could be
+    /// loaded (if not, the built-in font is used).
+    fn font_loaded(&mut self, _result: Result<(), String>) {}
+}
+
+/// Whether going from the font `old` to `new` needs the font loaded again:
+/// another file, or the built-in font between its bitmap version (at its
+/// own size) and its scalable one. Otherwise only the size changes, which
+/// a loaded font draws at any size.
+pub fn reload_needed(old: &FontSettings, new: &FontSettings) -> bool {
+    old.file != new.file
+        || (new.file.is_none()
+            && (old.size == DEFAULT_FONT_SIZE) != (new.size == DEFAULT_FONT_SIZE))
+}
+
+/// Sizes the style for the font of `settings`, starting from `base` (the
+/// style for the built-in font at its size).
+fn size_style(imgui: &mut Context, base: &Style, settings: &FontSettings) {
+    let style = imgui.style_mut();
+    *style = base.clone();
+    style.scale_all_sizes(settings.scale());
+    style.set_font_size_base(settings.size as f32);
+}
+
+/// Loads the font of `settings` in place of `current` (the font loaded
+/// before) and sizes the style for it, starting from `base` (the style for
+/// the built-in font at its size). The built-in font is the bitmap one at
+/// its own size, a scalable version of it at other sizes. A font file that
+/// cannot be loaded gives the built-in font and an error.
+fn load_font(
+    imgui: &mut Context,
+    base: &Style,
+    current: Option<FontId>,
+    settings: &FontSettings,
+) -> (FontId, Result<(), String>) {
+    let atlas = imgui.font_atlas();
+    // Removing a font invalidates all font handles: the new one comes after.
+    if let Some(old) = current {
+        atlas.remove_font(old);
+    }
+    let mut result = Ok(());
+    let from_file = settings.file.as_ref().and_then(|file| {
+        let loaded = std::fs::read(file)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| {
+                atlas
+                    .try_add_font(&[FontSource::ttf_bytes(&bytes)])
+                    .map_err(|error| error.to_string())
+            });
+        loaded
+            .map_err(|error| {
+                result = Err(format!(
+                    "the font `{}` cannot be loaded: {error}",
+                    file.display()
+                ));
+            })
+            .ok()
+    });
+    let font = from_file.unwrap_or_else(|| {
+        let built_in = if settings.size == DEFAULT_FONT_SIZE {
+            FontSource::default_bitmap()
+        } else {
+            FontSource::default_vector()
+        };
+        atlas.add_font(&[built_in])
+    });
+    size_style(imgui, base, settings);
+    (font, result)
 }
 
 /// Opens the window and runs `app` until the main window is closed, the
@@ -351,6 +431,13 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
     }
     imgui.enable_multi_viewport();
     apply_style(imgui.style_mut());
+    let base_style = imgui.style().clone();
+    let (mut font, font_result) = load_font(&mut imgui, &base_style, None, &settings.font);
+    // What is loaded: the built-in font if the file could not be.
+    let mut loaded = FontSettings {
+        file: settings.font.file.clone().filter(|_| font_result.is_ok()),
+        size: settings.font.size,
+    };
 
     // SAFETY: `window` and `gl_context` are declared before `imgui` and the
     // backend, so they outlive both; the backend is shut down explicitly below.
@@ -374,6 +461,7 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
             .contains(BackendFlags::PLATFORM_HAS_VIEWPORTS),
     };
     app.start(&gl, &info)?;
+    app.font_loaded(font_result);
 
     let mut event_pump = sdl.event_pump()?;
     let mut frames = 0;
@@ -402,7 +490,12 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
             window.gl_make_current(&gl_context)?;
             backend.new_frame(&mut imgui)?;
             let frame = imgui.begin_frame();
-            let keep_open = app.frame(frame.ui(), &gl);
+            let keep_open = {
+                let ui = frame.ui();
+                // The chosen font, at the size of the style.
+                let _font = ui.push_font_with_size(Some(font), 0.0);
+                app.frame(ui, &gl)
+            };
             let prepared = backend.prepare(frame, || window.gl_make_current(&gl_context))?;
 
             window.gl_make_current(&gl_context)?;
@@ -420,6 +513,20 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
                 unsafe { save_screenshot(&gl, width, height, file)? };
             }
             window.gl_swap_window();
+
+            // Between frames the font atlas may change.
+            if let Some(request) = app.font_request() {
+                if reload_needed(&loaded, &request) {
+                    let (new_font, result) =
+                        load_font(&mut imgui, &base_style, Some(font), &request);
+                    font = new_font;
+                    loaded.file = request.file.clone().filter(|_| result.is_ok());
+                    app.font_loaded(result);
+                } else {
+                    size_style(&mut imgui, &base_style, &request);
+                }
+                loaded.size = request.size;
+            }
 
             frames += 1;
             if !keep_open || settings.max_frames.is_some_and(|max| frames >= max) {
@@ -474,6 +581,26 @@ mod tests {
         assert!(
             style.color(StyleColor::Border)[3] >= 0.8,
             "the border is opaque enough"
+        );
+    }
+
+    #[test]
+    fn a_font_is_loaded_again_only_when_needed() {
+        let built_in = |size| FontSettings { file: None, size };
+        let file = |size| FontSettings {
+            file: Some(PathBuf::from("/fonts/mono.ttf")),
+            size,
+        };
+        assert!(!reload_needed(&file(13), &file(20)), "a TTF at any size");
+        assert!(reload_needed(&built_in(13), &file(13)), "another file");
+        assert!(reload_needed(&file(13), &built_in(13)));
+        assert!(
+            reload_needed(&built_in(13), &built_in(14)),
+            "bitmap to vector"
+        );
+        assert!(
+            !reload_needed(&built_in(14), &built_in(20)),
+            "vector at any size"
         );
     }
 

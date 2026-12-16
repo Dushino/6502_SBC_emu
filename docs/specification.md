@@ -595,6 +595,11 @@ the cycle count.
   display and the ACIA terminal. Every window can be dragged out of the main
   window and becomes a separate desktop window, or docked back into it
   (Dear ImGui multi-viewport and docking).
+- **Font** (*View → Font...*): the font of the user interface, the
+  built-in one or a monospaced font of the system (found by fontconfig),
+  and its size, 10 to 24 pixels; windows, panels and fields scale with it.
+  Saved for the whole program in the user's settings directory
+  (`~/.config/sbc-emu/settings` on Linux).
 - **Layout** (window positions, sizes, docking, the position, size and
   maximised state of the main window, and the VGA scale) is saved per
   configuration file and

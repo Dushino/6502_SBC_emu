@@ -102,14 +102,14 @@ fn draw_table(ui: &Ui, rows: &[MessageRow], shown: &mut usize) {
         return;
     };
     ui.table_setup_scroll_freeze(0, 1);
-    ui.table_setup_column_fixed_width("Cycle", TableColumnFlags::NONE, 110.0);
-    ui.table_setup_column_fixed_width("PC", TableColumnFlags::NONE, 160.0);
+    ui.table_setup_column_fixed_width("Cycle", TableColumnFlags::NONE, panel::px(ui, 110.0));
+    ui.table_setup_column_fixed_width("PC", TableColumnFlags::NONE, panel::px(ui, 160.0));
     ui.table_setup_column(
         "Message",
         TableColumnFlags::NONE,
         Some(TableColumnWidth::Stretch(1.0)),
     );
-    ui.table_setup_column_fixed_width("Count", TableColumnFlags::NONE, 60.0);
+    ui.table_setup_column_fixed_width("Count", TableColumnFlags::NONE, panel::px(ui, 60.0));
     ui.table_headers_row();
     for row in rows {
         ui.table_next_row();
@@ -135,8 +135,8 @@ fn draw_settings(ui: &Ui, debugger: &mut Debugger) {
         TableColumnFlags::NONE,
         Some(TableColumnWidth::Stretch(1.0)),
     );
-    ui.table_setup_column_fixed_width("Message", TableColumnFlags::NONE, 70.0);
-    ui.table_setup_column_fixed_width("Stop", TableColumnFlags::NONE, 50.0);
+    ui.table_setup_column_fixed_width("Message", TableColumnFlags::NONE, panel::px(ui, 70.0));
+    ui.table_setup_column_fixed_width("Stop", TableColumnFlags::NONE, panel::px(ui, 50.0));
     ui.table_headers_row();
     for (index, event) in Event::ALL.into_iter().enumerate() {
         let EventSetting {

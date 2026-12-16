@@ -233,7 +233,7 @@ impl LabelField {
             ..
         } = self;
         ui.child_window("##labels")
-            .size([width.max(260.0), height])
+            .size([width.max(crate::panel::px(ui, 260.0)), height])
             .border(true)
             .flags(WindowFlags::NO_SCROLLBAR)
             .build(|| {
@@ -245,7 +245,7 @@ impl LabelField {
                     {
                         chosen = Some(name.clone());
                     }
-                    ui.same_line_with_spacing(0.0, 12.0);
+                    ui.same_line_with_spacing(0.0, crate::panel::px(ui, 12.0));
                     ui.text_disabled(format!("${address:04X}"));
                 }
                 if matches.more > 0 {

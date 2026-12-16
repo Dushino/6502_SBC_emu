@@ -3,7 +3,21 @@
 
 use dear_imgui_rs::{Ui, Window, WindowKey};
 
+use crate::fonts::DEFAULT_FONT_SIZE;
 use crate::platform::PANEL_MIN_SIZE;
+
+/// `pixels` meant for the built-in font at its size, for a font of
+/// `font_size` pixels.
+pub fn scaled(pixels: f32, font_size: f32) -> f32 {
+    pixels * font_size / DEFAULT_FONT_SIZE as f32
+}
+
+/// `pixels` meant for the built-in font at its size, at the size of the
+/// current font: fixed widths of the panels grow and shrink with the font
+/// (*View → Font*).
+pub fn px(ui: &Ui, pixels: f32) -> f32 {
+    scaled(pixels, ui.current_font_size())
+}
 
 /// The key of a panel in the saved layout: a stable `id` and the title.
 pub fn key(id: &str, title: &str) -> WindowKey {
@@ -11,11 +25,12 @@ pub fn key(id: &str, title: &str) -> WindowKey {
 }
 
 /// The window of a panel: closable, never smaller than
-/// [`PANEL_MIN_SIZE`] while not docked.
+/// [`PANEL_MIN_SIZE`] (scaled with the font) while not docked.
 pub fn window<'ui>(ui: &'ui Ui, key: &'ui WindowKey, open: &'ui mut bool) -> Window<'ui> {
-    ui.window(key)
-        .opened(open)
-        .size_constraints(PANEL_MIN_SIZE, [f32::MAX, f32::MAX])
+    ui.window(key).opened(open).size_constraints(
+        PANEL_MIN_SIZE.map(|size| px(ui, size)),
+        [f32::MAX, f32::MAX],
+    )
 }
 
 /// Reads a value typed into a register or memory field: hexadecimal, with

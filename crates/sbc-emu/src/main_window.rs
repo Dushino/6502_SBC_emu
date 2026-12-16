@@ -2,7 +2,7 @@
 //! and the dockspace for the panels. Every frame it lets the emulation run
 //! the cycles owed (decision D3), then draws.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{
@@ -14,10 +14,13 @@ use sbc_host::HostSerialPorts;
 use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
 use crate::controls::{Control, ShortcutKey, control_for_key};
 use crate::disassembly_panel::{DisassemblyPanel, Request};
+use crate::font_window::FontWindow;
+use crate::fonts::{FontSettings, settings_file};
 use crate::layout::{SavedScale, WindowFile, layout_file, settings_home, window_file};
 use crate::load_dialog::LoadDialog;
 use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
+use crate::panel;
 use crate::peripherals::Peripherals;
 use crate::platform::{self, App, WindowSettings};
 use crate::points_panel::PointsPanel;
@@ -83,6 +86,12 @@ pub struct MainWindow {
     show_about: bool,
     /// What the status bar shows (refreshed a few times per second).
     status: StatusDisplay,
+    /// *View → Font...*.
+    font_window: FontWindow,
+    /// Where the settings of the program are saved (the font), and what
+    /// was saved last.
+    settings_path: Option<PathBuf>,
+    saved_font: FontSettings,
     /// No frame was drawn yet.
     first_frame: bool,
 }
@@ -114,6 +123,9 @@ impl MainWindow {
             apply_layout: (!saved_layout).then_some(DockLayoutApply::IfMissing),
             show_about: false,
             status: StatusDisplay::default(),
+            font_window: FontWindow::new(FontSettings::default()),
+            settings_path: None,
+            saved_font: FontSettings::default(),
             first_frame: true,
             session,
         }
@@ -187,7 +199,7 @@ impl MainWindow {
         ui.modal_popup(POWER_CYCLE_FAILED, || {
             // Wrapped: a popup wider than the main window would become a
             // desktop window of its own.
-            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + POPUP_TEXT_WIDTH);
+            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + panel::px(ui, POPUP_TEXT_WIDTH));
             ui.text(&error.message);
             ui.spacing();
             if error.powered_on {
@@ -309,6 +321,9 @@ impl MainWindow {
                 ui.separator();
                 self.peripherals.menu(ui);
                 ui.separator();
+                if ui.menu_item("Font...") {
+                    self.font_window.open();
+                }
                 if ui.menu_item("Reset layout") {
                     self.apply_layout = Some(DockLayoutApply::Replace);
                 }
@@ -379,6 +394,25 @@ impl MainWindow {
             .unwrap_or(false)
     }
 
+    /// Saves the font chosen, if it changed, in the settings of the program.
+    fn save_font(&mut self) {
+        let font = self.font_window.settings().clone();
+        let Some(path) = &self.settings_path else {
+            return;
+        };
+        if font == self.saved_font {
+            return;
+        }
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(path, font.to_text()));
+        match written {
+            Ok(()) => self.saved_font = font,
+            Err(error) => eprintln!("warning: the font settings are not saved: {error}"),
+        }
+    }
+
     fn about(&mut self, ui: &Ui) {
         const TITLE: &str = "About sbc-emu";
         if std::mem::take(&mut self.show_about) {
@@ -418,7 +452,7 @@ fn toolbar(ui: &Ui, session: &Session, controls: &mut Vec<Control>) -> bool {
     if ui.is_item_hovered() {
         ui.tooltip_text("Active while held");
     }
-    ui.same_line_with_spacing(0.0, 24.0);
+    ui.same_line_with_spacing(0.0, panel::px(ui, 24.0));
     let _disabled = ui.begin_disabled_with_cond(!session.has_clock());
     let mut max_speed = session.max_speed();
     if ui.checkbox(Control::MaxSpeed.label(), &mut max_speed) {
@@ -474,6 +508,22 @@ impl App for MainWindow {
         unsafe { self.peripherals.stop(gl) };
     }
 
+    fn font_request(&mut self) -> Option<FontSettings> {
+        let request = self.font_window.take_request();
+        if request.is_some() {
+            self.save_font();
+        }
+        request
+    }
+
+    fn font_loaded(&mut self, result: Result<(), String>) {
+        if let Err(message) = &result {
+            eprintln!("warning: {message}; the built-in font is used");
+        }
+        self.font_window.loaded(result);
+        self.save_font();
+    }
+
     fn frame(&mut self, ui: &Ui, gl: &glow::Context) -> bool {
         // Opening the window takes a while: the emulation starts its clock
         // only now, instead of catching up that time in the first frame.
@@ -516,6 +566,7 @@ impl App for MainWindow {
             None => {}
         }
         self.load_dialog.draw(ui, &mut self.session);
+        self.font_window.draw(ui);
         self.draw_power_cycle_error(ui);
         self.about(ui);
         self.apply(gl, &controls)
@@ -551,6 +602,13 @@ pub fn run(options: &RunOptions) -> Outcome {
         .map(|text| WindowFile::parse(&text))
         .unwrap_or_default();
     let vga_scale = SavedScale::choose(saved.vga_scale, setup.config.vga_scale);
+    let settings_path =
+        settings_home(|name| std::env::var_os(name)).map(|home| settings_file(&home));
+    let font = settings_path
+        .as_ref()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map(|text| FontSettings::parse(&text))
+        .unwrap_or_default();
     let settings = WindowSettings {
         title: format!("sbc-emu - {name}"),
         size: (1280, 800),
@@ -558,6 +616,7 @@ pub fn run(options: &RunOptions) -> Outcome {
         layout_file: layout,
         max_frames: options.max_frames,
         screenshot: options.screenshot.clone(),
+        font: font.clone(),
     };
     let started = Instant::now();
     let saved_layout = settings
@@ -571,6 +630,9 @@ pub fn run(options: &RunOptions) -> Outcome {
         saved_layout,
     );
     window.peripherals.set_vga_scale(vga_scale);
+    window.font_window = FontWindow::new(font.clone());
+    window.settings_path = settings_path;
+    window.saved_font = font;
     match platform::run(&settings, &mut window) {
         Ok(finished) => {
             let file = WindowFile {

@@ -116,7 +116,11 @@ impl TracePanel {
                 ("A  X  Y  S", 90.0),
                 ("Flags", 70.0),
             ] {
-                ui.table_setup_column_fixed_width(name, TableColumnFlags::NONE, width);
+                ui.table_setup_column_fixed_width(
+                    name,
+                    TableColumnFlags::NONE,
+                    panel::px(ui, width),
+                );
             }
             ui.table_setup_column("Instruction", TableColumnFlags::NONE, None);
             ui.table_headers_row();

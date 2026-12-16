@@ -135,6 +135,49 @@ fn the_windows_of_the_ports_the_pia_and_the_cia_are_shown() {
     }
 }
 
+/// Runs the test machine for a few frames with the settings file `text`;
+/// returns the standard error and the settings file afterwards.
+fn run_with_settings(name: &str, text: &str) -> (String, String) {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-{name}-{}", std::process::id())));
+    let file = settings.0.join("sbc-emu/settings");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, text).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
+        .args([G3, "--frames", "10"])
+        .env("SDL_VIDEO_DRIVER", "offscreen")
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .output()
+        .expect("sbc-emu must start");
+    assert!(output.status.success());
+    (
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+        std::fs::read_to_string(&file).unwrap(),
+    )
+}
+
+#[test]
+fn the_built_in_font_at_another_size() {
+    let (stderr, settings) = run_with_settings("font-size", "font=\nfont_size=18\n");
+    assert_eq!(stderr, "");
+    assert_eq!(settings, "font=\nfont_size=18\n", "unchanged");
+}
+
+#[test]
+fn a_missing_font_gives_a_warning_and_the_built_in_font() {
+    let (stderr, settings) =
+        run_with_settings("font-missing", "font=/nowhere/Mono.ttf\nfont_size=15\n");
+    assert!(
+        stderr.starts_with("warning: the font `/nowhere/Mono.ttf` cannot be loaded")
+            && stderr.trim_end().ends_with("the built-in font is used"),
+        "{stderr}"
+    );
+    assert_eq!(
+        settings, "font=\nfont_size=15\n",
+        "the font in use is saved"
+    );
+}
+
 #[test]
 fn configuration_errors_are_reported_before_a_window_opens() {
     let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
