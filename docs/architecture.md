@@ -75,6 +75,65 @@ error.
 Exit codes: `0` success, `1` error while running, `2` wrong command-line
 arguments.
 
+## The emulation core as a whole
+
+The parts of `sbc-core`, from the configuration file to a running machine
+under the debugger. The following sections describe each part.
+
+```text
+configuration file ---parse_config---> Config
+                                         |
+                    power_on: reads ROM, font, program and label files
+                                         v
+       BusBuilder: RAM, ROM, MBANK, RAM BANK, devices (VIA, ACIA), VGA areas
+                                         |  build: checks the layout
+                                         v
+       MachineSetup { Machine { Cpu, Bus }, Config, Labels, programs }
+
+every frame of the user interface (from plan step 16):
+       Pacer: cycles owed --> Debugger::run(machine, cycles)
+                                 |  per step, see below
+                                 v
+       windows read the state: Bus::peek, Vga::render, TerminalBuffer,
+       Debugger (breakpoints, watchpoints, messages, trace, stopwatch)
+```
+
+### One step
+
+1. **Debugger, before:** stops at a breakpoint or the run to cursor target
+   if an instruction is about to be executed (`Machine::next_step`);
+   remembers registers, bank and instruction bytes for the trace.
+2. **Machine:** sets the CPU's IRQ input from the wired AND of the device
+   outputs and the IRQ button, then `Cpu::step`: an instruction, an
+   interrupt sequence, or one cycle of waiting after `WAI`/`STP`.
+3. **CPU and bus:** the CPU fetches the instruction (`CpuBus::fetch`) and
+   reads and writes data (`read`, `write`). The bus decodes every address by
+   its table: RAM, ROM, the banked window, a device register (the device may
+   react, e.g. the ACIA clears its status). A write into a VGA area also
+   goes to the VGA video RAM. Unmapped accesses and ROM writes become bus
+   events; data accesses go to the access log while watchpoints need it.
+4. **Machine, after:** all devices advance by the step's cycles (VIA
+   timers, ACIA bit times, which may request an interrupt for the next
+   step); bus events and device warnings get the PC and cycle count.
+5. **Debugger, after:** records the trace entry, checks the access log
+   against the watchpoints, turns events into messages and stops, checks the
+   goal of the command (step into, over, out).
+
+Time is counted only in CPU cycles: devices derive their timing from them,
+and the core never reads the wall clock. Real time is the user interface's
+job: it asks the `Pacer` how many cycles are owed and gives them to
+`Debugger::run`.
+
+A **power cycle** is `power_on` again (everything is read anew, RAM and
+video RAM start empty) followed by `Debugger::power_cycled` with the new
+labels; breakpoints, watchpoints and settings stay.
+
+The end-to-end test `crates/sbc-core/tests/g3_machine.rs` runs this chain
+on the reference machine: a test ROM built by ca65 (`tests/data/g3/`) sets
+up banks, VGA4, the VIA timer and the ACIA like the BIOS, and the test
+checks memory, ticks, the picture, the terminal echo and the debugger on
+it.
+
 ## The bus (`sbc-core::bus`)
 
 The bus is the 16-bit address space of the machine (specification,
@@ -602,6 +661,10 @@ is sound.
 | --- | --- | --- |
 | Unit tests | `#[cfg(test)] mod tests` at the end of each source file | `crates/sbc-emu/src/cli.rs` |
 | Integration tests | `tests/` directory of a crate | `crates/sbc-emu/tests/cli.rs` starts the real program |
+| CPU test suites | `crates/sbc-core/tests/klaus_functional.rs`, `single_step.rs` | Every documented instruction against public test suites (see the CPU section) |
+| Disassembler against ca65 | `crates/sbc-core/tests/disassembler.rs` | Every opcode of both CPUs |
+| Machine tests | `crates/sbc-core/tests/via_timer.rs`, `vga.rs` | The BIOS's timer set-up; the font copy and the picture |
+| End-to-end test | `crates/sbc-core/tests/g3_machine.rs` | The reference machine from its configuration file with a ca65 test ROM, run through the debugger |
 | User interface smoke test | `crates/sbc-emu/tests/ui_smoke.rs` | Runs `--ui-test` with SDL's `offscreen` video driver: no window appears, but SDL, OpenGL and Dear ImGui really run |
 | Manual checks | [manual-checks.md](manual-checks.md) | What a person must look at on the screen |
 
