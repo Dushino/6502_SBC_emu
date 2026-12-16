@@ -7,8 +7,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 - [ ] Manual check UI-4 (peripheral windows) by the author
 - [ ] Manual check UI-5 (loading a program, power cycle) and SER-1 steps 5-7 by the author
-- [ ] Step 20 of the plan: the author runs the real BIOS with the ESP32 (manual check BIOS-1);
-      problems found go here
+- [ ] Step 21 of the plan: 6522 VIA, part 2: handshake, shift register
 
 ## Requirements
 
@@ -53,6 +52,8 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 20: the author ran the real BIOS with the ESP32 (manual check BIOS-1, 2026-12-16):
+      everything passed, no problems found
 - [x] Plan step 20, preparation: the real BIOS (2026-12-15) checked offscreen with the ESP32
       connected (it sends nothing to the ESP32: the requests in `CIO_Init` are commented out):
       screen, cursor, timer, ACIA, bank 7, no messages in 10 million cycles; manual brought up to

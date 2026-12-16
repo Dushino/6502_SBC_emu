@@ -13,7 +13,7 @@ and all of them before a release.
 | [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | not run yet |
 | [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
-| [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | not run yet |
+| [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -263,3 +263,4 @@ Results of the last run:
 | Date | System | Result |
 | --- | --- | --- |
 | 2026-12-16 | Xubuntu 26.04.1 LTS, offscreen, ESP32 connected (run by Claude) | step 1 checked in a screenshot (teal screen, cursor, 6.125 MHz, no messages after 10 million cycles); the other steps need the author |
+| 2026-12-16 | Xubuntu 26.04.1 LTS, Prolific USB serial adapter, ESP32 (author) | passed |
