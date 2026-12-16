@@ -55,6 +55,8 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
 | 11 | Drag the *Messages* panel out of the main window, then back | It becomes a separate desktop window, then docks again |
 | 12 | Move the panel somewhere else, close the window with its close button, start again | The panel is where it was left |
 | 13 | *View → Reset layout* | The panel is back at the bottom |
+| 13a | Move and resize the main window, close it, start again | The window opens at the same place and size |
+| 13b | With an external monitor: put the window on it, close, disconnect the monitor, start again | The window opens fully visible on the remaining screen |
 | 14 | *View → Messages* | The panel hides and shows again |
 | 15 | Press Ctrl+Q | The emulator ends |
 
@@ -65,7 +67,7 @@ Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
-| — | — | not run yet |
+| 2026-12-16 | Xubuntu 26.04.1 LTS (author) | all passed except 12: the undocked panel was docked again after a restart; fixed, step 12 to be checked again |
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 

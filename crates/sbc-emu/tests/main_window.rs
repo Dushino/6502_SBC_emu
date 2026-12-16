@@ -52,11 +52,13 @@ fn the_machine_runs_in_the_window_and_the_layout_is_saved() {
         .unwrap();
     assert!(cycles > 1000, "the machine ran: {cycles} cycles");
 
-    let layouts: Vec<PathBuf> = std::fs::read_dir(settings.0.join("sbc-emu/layouts"))
-        .expect("the layout directory")
-        .map(|entry| entry.unwrap().path())
-        .collect();
+    let layouts = saved_files(&settings, "ini");
     assert_eq!(layouts.len(), 1, "{layouts:?}");
+    assert_eq!(
+        saved_files(&settings, "window").len(),
+        1,
+        "the window position"
+    );
     let name = layouts[0]
         .file_name()
         .unwrap()
@@ -89,5 +91,78 @@ fn configuration_errors_are_reported_before_a_window_opens() {
     assert!(
         stderr.starts_with("error: ") && stderr.contains("overlaps RAM $0000-$7FFF"),
         "{stderr}"
+    );
+}
+
+/// The files with extension `extension` in the layout directory.
+fn saved_files(settings: &SettingsDir, extension: &str) -> Vec<PathBuf> {
+    std::fs::read_dir(settings.0.join("sbc-emu/layouts"))
+        .expect("the layout directory")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|found| found == extension))
+        .collect()
+}
+
+/// Runs the test machine offscreen for a few frames with the settings
+/// directory `settings`; returns its saved layout.
+fn run_and_read_layout(settings: &SettingsDir) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
+        .args([G3, "--frames", "10"])
+        .env("SDL_VIDEO_DRIVER", "offscreen")
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .output()
+        .expect("sbc-emu must start");
+    assert!(output.status.success());
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::read_to_string(&saved_files(settings, "ini")[0]).unwrap()
+}
+
+#[test]
+fn an_undocked_panel_stays_undocked_at_the_next_start() {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-undocked-{}", std::process::id())));
+    let first = run_and_read_layout(&settings);
+    assert!(first.contains("DockId="), "docked by default:\n{first}");
+
+    // What Dear ImGui saves after the panel was dragged out of the main
+    // window: the panel floats, the dockspace is empty.
+    std::fs::write(
+        &saved_files(&settings, "ini")[0],
+        "[Window][messages]\nPos=300,200\nSize=500,150\nCollapsed=0\n\n\
+         [Docking][Data]\n\
+         DockSpace   ID=0x52BE8703 Window=0xD9ADAC80 Pos=8,55 Size=1264,710 CentralNode=1\n",
+    )
+    .unwrap();
+
+    let second = run_and_read_layout(&settings);
+    let messages = second
+        .split("\n\n")
+        .find(|section| section.starts_with("[Window][messages]"))
+        .expect("the panel in the layout");
+    assert!(!messages.contains("DockId="), "still floating:\n{second}");
+    assert!(
+        messages.contains("Pos=300,200"),
+        "where it was left:\n{second}"
+    );
+}
+
+#[test]
+fn the_main_window_opens_where_it_was_closed() {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-geometry-{}", std::process::id())));
+    run_and_read_layout(&settings);
+    let file = &saved_files(&settings, "window")[0];
+    // It fits on the screen of SDL's offscreen driver (1024 × 768).
+    let saved = "x=50\ny=40\nwidth=800\nheight=600\nmaximized=0\n";
+    std::fs::write(file, saved).unwrap();
+    run_and_read_layout(&settings);
+    assert_eq!(
+        std::fs::read_to_string(file).unwrap(),
+        saved,
+        "opened at the saved place and size, saved again unchanged"
     );
 }

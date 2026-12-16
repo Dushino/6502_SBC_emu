@@ -1,7 +1,8 @@
 //! Where the window layout of a configuration is saved (specification,
-//! section 11): one Dear ImGui settings file per configuration file, in the
-//! user's settings directory, e.g.
-//! `~/.config/sbc-emu/layouts/Ex65C02SBC_G3-1a2b3c4d5e6f7a8b.ini`.
+//! section 11), in the user's settings directory: per configuration file a
+//! Dear ImGui settings file with the panels, e.g.
+//! `~/.config/sbc-emu/layouts/Ex65C02SBC_G3-1a2b3c4d5e6f7a8b.ini`, and a
+//! file with the position and size of the main window (`….window`).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,147 @@ pub fn layout_file(home: &Path, config: &Path) -> PathBuf {
     home.join("sbc-emu")
         .join("layouts")
         .join(format!("{stem}-{hash:016x}.ini"))
+}
+
+/// The file with the main window's position and size, next to the layout
+/// file `layout` (same name, extension `window`).
+pub fn window_file(layout: &Path) -> PathBuf {
+    layout.with_extension("window")
+}
+
+/// Position and size of the main window on the desktop, in screen pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowGeometry {
+    /// Left edge.
+    pub x: i32,
+    /// Top edge.
+    pub y: i32,
+    /// Width.
+    pub width: u32,
+    /// Height.
+    pub height: u32,
+    /// Whether the window is maximised.
+    pub maximized: bool,
+}
+
+/// A rectangle of the desktop, e.g. the usable area of a monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenArea {
+    /// Left edge.
+    pub x: i32,
+    /// Top edge.
+    pub y: i32,
+    /// Width.
+    pub width: u32,
+    /// Height.
+    pub height: u32,
+}
+
+impl ScreenArea {
+    fn right(&self) -> i64 {
+        i64::from(self.x) + i64::from(self.width)
+    }
+
+    fn bottom(&self) -> i64 {
+        i64::from(self.y) + i64::from(self.height)
+    }
+
+    fn contains(&self, x: i64, y: i64) -> bool {
+        x >= i64::from(self.x) && y >= i64::from(self.y) && x < self.right() && y < self.bottom()
+    }
+}
+
+/// Smallest main window kept, in screen pixels.
+const MIN_WIDTH: u32 = 200;
+/// Smallest main window kept, in screen pixels.
+const MIN_HEIGHT: u32 = 150;
+
+/// Width of the left part of the title bar that must lie on one screen for
+/// the saved position to be used.
+const VISIBLE_TITLE: u32 = 200;
+
+/// Where and how big the main window opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    /// The position; `None` leaves it to the desktop.
+    pub position: Option<(i32, i32)>,
+    /// Width.
+    pub width: u32,
+    /// Height.
+    pub height: u32,
+    /// Whether the window opens maximised.
+    pub maximized: bool,
+}
+
+impl WindowGeometry {
+    /// Reads the text of a window file; `None` if it is not valid.
+    pub fn parse(text: &str) -> Option<Self> {
+        let value = |key: &str| {
+            text.lines()
+                .filter_map(|line| line.split_once('='))
+                .find(|(name, _)| name.trim() == key)
+                .map(|(_, value)| value.trim())
+        };
+        let geometry = Self {
+            x: value("x")?.parse().ok()?,
+            y: value("y")?.parse().ok()?,
+            width: value("width")?.parse().ok()?,
+            height: value("height")?.parse().ok()?,
+            maximized: value("maximized")? == "1",
+        };
+        (geometry.width >= MIN_WIDTH && geometry.height >= MIN_HEIGHT).then_some(geometry)
+    }
+
+    /// The text of a window file.
+    pub fn to_text(self) -> String {
+        format!(
+            "x={}\ny={}\nwidth={}\nheight={}\nmaximized={}\n",
+            self.x,
+            self.y,
+            self.width,
+            self.height,
+            u8::from(self.maximized)
+        )
+    }
+
+    /// Where and how big the window opens on the `screens` connected now
+    /// (`primary` is the main one), so that it is fully visible:
+    ///
+    /// - The saved position is used only if the top left corner and the
+    ///   left 200 pixels of the top edge lie on one screen; the window is
+    ///   then made smaller if it does not fit on that screen.
+    /// - Otherwise (e.g. it was on a monitor that is unplugged now) the
+    ///   desktop places it, and it is made smaller if it is larger than the
+    ///   primary screen.
+    pub fn placement(&self, screens: &[ScreenArea], primary: Option<ScreenArea>) -> Placement {
+        let (x, y) = (i64::from(self.x), i64::from(self.y));
+        let title_end = x + i64::from(VISIBLE_TITLE.min(self.width)) - 1;
+        let here = screens
+            .iter()
+            .find(|screen| screen.contains(x, y) && screen.contains(title_end, y));
+        if let Some(screen) = here {
+            let width = (screen.right() - x).min(i64::from(self.width));
+            let height = (screen.bottom() - y).min(i64::from(self.height));
+            if width >= i64::from(MIN_WIDTH) && height >= i64::from(MIN_HEIGHT) {
+                return Placement {
+                    position: Some((self.x, self.y)),
+                    width: width as u32,
+                    height: height as u32,
+                    maximized: self.maximized,
+                };
+            }
+        }
+        let (width, height) = match primary.or_else(|| screens.first().copied()) {
+            Some(screen) => (self.width.min(screen.width), self.height.min(screen.height)),
+            None => (self.width, self.height),
+        };
+        Placement {
+            position: None,
+            width,
+            height,
+            maximized: self.maximized,
+        }
+    }
 }
 
 /// The 64-bit FNV-1a hash: simple and the same in every build, unlike the
@@ -94,6 +236,162 @@ mod tests {
             layout_file(home, Path::new("/src/emu/machines/Ex65C02SBC_G3.cfg")),
             "stable"
         );
+    }
+
+    #[test]
+    fn window_file_is_next_to_the_layout() {
+        let layout = Path::new("/home/user/.config/sbc-emu/layouts/g3-0123456789abcdef.ini");
+        assert_eq!(
+            window_file(layout),
+            Path::new("/home/user/.config/sbc-emu/layouts/g3-0123456789abcdef.window")
+        );
+    }
+
+    #[test]
+    fn window_geometry_round_trip() {
+        let geometry = WindowGeometry {
+            x: -1200,
+            y: 35,
+            width: 1280,
+            height: 800,
+            maximized: true,
+        };
+        let text = geometry.to_text();
+        assert_eq!(text, "x=-1200\ny=35\nwidth=1280\nheight=800\nmaximized=1\n");
+        assert_eq!(WindowGeometry::parse(&text), Some(geometry));
+        assert_eq!(
+            WindowGeometry::parse(" y = 5\nx=7\nheight=600\nwidth=900\nmaximized=0\n"),
+            Some(WindowGeometry {
+                x: 7,
+                y: 5,
+                width: 900,
+                height: 600,
+                maximized: false
+            }),
+            "any order, spaces"
+        );
+    }
+
+    #[test]
+    fn invalid_window_files_are_ignored() {
+        for text in [
+            "",
+            "x=1\ny=2\nwidth=800\n",
+            "x=a\ny=2\nwidth=800\nheight=600\nmaximized=0\n",
+            "x=1\ny=2\nwidth=10\nheight=600\nmaximized=0\n",
+        ] {
+            assert_eq!(WindowGeometry::parse(text), None, "{text:?}");
+        }
+    }
+
+    /// A laptop (1920 × 1050 usable) with an external monitor (2560 ×
+    /// 1410 usable) to its right.
+    const LAPTOP: ScreenArea = ScreenArea {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1050,
+    };
+    const EXTERNAL: ScreenArea = ScreenArea {
+        x: 1920,
+        y: 0,
+        width: 2560,
+        height: 1410,
+    };
+
+    fn window(x: i32, y: i32, width: u32, height: u32) -> WindowGeometry {
+        WindowGeometry {
+            x,
+            y,
+            width,
+            height,
+            maximized: false,
+        }
+    }
+
+    #[test]
+    fn window_on_the_external_monitor_stays_there_while_it_is_connected() {
+        let placement = window(2200, 100, 1600, 1000).placement(&[LAPTOP, EXTERNAL], Some(LAPTOP));
+        assert_eq!(
+            placement,
+            Placement {
+                position: Some((2200, 100)),
+                width: 1600,
+                height: 1000,
+                maximized: false
+            }
+        );
+    }
+
+    #[test]
+    fn window_of_the_unplugged_monitor_opens_on_the_laptop_and_fits() {
+        // Large on the external monitor, which is unplugged now.
+        let placement = window(2200, 100, 2400, 1300).placement(&[LAPTOP], Some(LAPTOP));
+        assert_eq!(
+            placement,
+            Placement {
+                position: None,
+                width: 1920,
+                height: 1050,
+                maximized: false
+            },
+            "placed by the desktop, as large as the laptop screen"
+        );
+    }
+
+    #[test]
+    fn window_is_made_smaller_to_fit_its_screen() {
+        let placement = window(1000, 300, 1600, 1000).placement(&[LAPTOP], Some(LAPTOP));
+        assert_eq!(placement.position, Some((1000, 300)));
+        assert_eq!((placement.width, placement.height), (920, 750));
+    }
+
+    #[test]
+    fn saved_position_needs_the_title_bar_on_one_screen() {
+        let screens = [LAPTOP];
+        let at = |x, y| {
+            window(x, y, 800, 600)
+                .placement(&screens, Some(LAPTOP))
+                .position
+        };
+        assert_eq!(at(100, 100), Some((100, 100)));
+        assert_eq!(
+            at(1800, 100),
+            None,
+            "only 120 pixels of the title bar on the screen"
+        );
+        assert_eq!(at(-10, 100), None, "the left edge off the screen");
+        assert_eq!(at(100, -40), None, "the top edge off the screen");
+        assert_eq!(at(100, 1000), None, "too little of it on the screen");
+        assert_eq!(at(i32::MAX, 0), None);
+        assert_eq!(at(i32::MIN, 0), None);
+        // Across the boundary of two screens side by side: the title bar
+        // starts on the laptop and continues on the external monitor.
+        assert_eq!(
+            window(1800, 100, 800, 600)
+                .placement(&[LAPTOP, EXTERNAL], Some(LAPTOP))
+                .position,
+            None
+        );
+    }
+
+    #[test]
+    fn without_screen_information_the_size_is_kept() {
+        let placement = window(100, 100, 1280, 800).placement(&[], None);
+        assert_eq!(
+            placement,
+            Placement {
+                position: None,
+                width: 1280,
+                height: 800,
+                maximized: false
+            }
+        );
+        let maximized = WindowGeometry {
+            maximized: true,
+            ..window(100, 100, 1280, 800)
+        };
+        assert!(maximized.placement(&[LAPTOP], Some(LAPTOP)).maximized);
     }
 
     #[test]

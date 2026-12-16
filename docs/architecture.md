@@ -101,7 +101,7 @@ SER-1).
 | `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts |
 | `status.rs` | Texts of the status bar: cycles, speed, address with label, command, reason of a stop |
 | `messages_panel.rs` | The messages panel and the settings of the automatic stops and warnings |
-| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` |
+| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui) and `….window` (position, size and maximised state of the main window, `WindowGeometry`, which Dear ImGui does not keep); whether a saved position lies on a screen |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
 
 The logic of the window lives in modules without drawing (`session`,
@@ -126,6 +126,16 @@ per second):
    controls are carried out after drawing. The IRQ button is held while
    the mouse button is down on it.
 
+The main window's geometry is read before the window is created and turned
+into a `Placement` against the usable areas of the screens connected now
+(SDL's usable display bounds), so that the window is fully visible: the
+saved position only if the top left corner and the left 200 pixels of the
+top edge lie on one screen, the size shrunk to fit that screen; otherwise no
+position (the desktop places the window) and the size shrunk to the primary
+screen; maximised if it was. `platform::run`
+returns the geometry when the window closes (none if minimised), and it is
+written back.
+
 Starting a command, changing the speed or a reset while running restarts
 the pacing, so the time spent paused is not caught up. The window opens
 with the machine running (the author's choice); `--frames n` closes it after
@@ -133,8 +143,14 @@ n frames and prints the state, for the smoke test.
 
 The dockspace lies in a host window covering the main viewport, between
 the toolbar and the status bar, with an explicit root ID. Its default
-layout (`DockLayout`, applied only when no saved layout exists, or on *View
-→ Reset layout*) puts the messages at the bottom and leaves the centre free.
+layout (`DockLayout`) puts the messages at the bottom and leaves the centre
+free. It is applied only when no layout file existed at start, or on *View
+→ Reset layout*. Whether a layout was saved cannot be told from the dock
+tree: at start Dear ImGui drops a saved dockspace that holds no window
+(`DockContextPruneUnusedSettingsNodes`), e.g. after its only panel was
+dragged out, and "apply if the dockspace is missing" would dock the panel
+again (found by the manual check UI-2; `tests/main_window.rs` repeats the
+case).
 Panels are created with a `WindowKey`, so their identity in the saved layout
 does not depend on their titles.
 

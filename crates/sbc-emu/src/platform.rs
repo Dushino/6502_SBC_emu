@@ -10,8 +10,11 @@ use std::path::PathBuf;
 use dear_imgui_rs::{BackendFlags, ConfigFlags, Context, Ui};
 use dear_imgui_sdl3::Sdl3OpenGl3Backend;
 use glow::HasContext;
+use sdl3::VideoSubsystem;
 use sdl3::event::{Event, WindowEvent};
 use sdl3::video::{GLProfile, SwapInterval};
+
+use crate::layout::{ScreenArea, WindowGeometry};
 
 /// How the window is opened.
 pub struct WindowSettings {
@@ -19,6 +22,9 @@ pub struct WindowSettings {
     pub title: String,
     /// Initial size of the main window in screen pixels.
     pub size: (u32, u32),
+    /// Position and size of the main window saved at the last start; its
+    /// position is used only if it lies on a screen.
+    pub geometry: Option<WindowGeometry>,
     /// Where Dear ImGui keeps the window layout; `None` keeps nothing.
     pub layout_file: Option<PathBuf>,
     /// Close the window after this many frames (for automated tests).
@@ -33,6 +39,43 @@ pub struct PlatformInfo {
     pub opengl: String,
     /// Whether windows can be dragged out as separate desktop windows.
     pub viewports: bool,
+}
+
+/// How the window ended.
+pub struct Finished {
+    /// Frames drawn.
+    pub frames: u64,
+    /// Position and size of the main window when it closed; `None` if it
+    /// was minimised.
+    pub geometry: Option<WindowGeometry>,
+}
+
+/// The usable area of a screen (without e.g. the desktop's panels).
+fn usable_area(display: &sdl3::video::Display) -> Option<ScreenArea> {
+    display.get_usable_bounds().ok().map(|bounds| ScreenArea {
+        x: bounds.x(),
+        y: bounds.y(),
+        width: bounds.width(),
+        height: bounds.height(),
+    })
+}
+
+/// The usable areas of all screens.
+fn screens(video: &VideoSubsystem) -> Vec<ScreenArea> {
+    video
+        .displays()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(usable_area)
+        .collect()
+}
+
+/// The usable area of the primary screen.
+fn primary_screen(video: &VideoSubsystem) -> Option<ScreenArea> {
+    video
+        .get_primary_display()
+        .ok()
+        .and_then(|display| usable_area(&display))
 }
 
 /// Something drawn in the window, frame by frame.
@@ -50,9 +93,8 @@ pub trait App {
 }
 
 /// Opens the window and runs `app` until the main window is closed, the
-/// app asks to close it or `max_frames` frames are drawn. Returns the
-/// number of frames drawn.
-pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<u64, Box<dyn Error>> {
+/// app asks to close it or `max_frames` frames are drawn.
+pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box<dyn Error>> {
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
     {
@@ -62,11 +104,23 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<u64, Box<dyn 
         gl_attr.set_depth_size(0);
     }
 
-    let window = video
-        .window(&settings.title, settings.size.0, settings.size.1)
-        .opengl()
-        .resizable()
-        .build()?;
+    let placement = settings
+        .geometry
+        .map(|geometry| geometry.placement(&screens(&video), primary_screen(&video)));
+    let (width, height) = placement.map_or(settings.size, |placement| {
+        (placement.width, placement.height)
+    });
+    let mut builder = video.window(&settings.title, width, height);
+    builder.opengl().resizable();
+    if let Some(placement) = placement {
+        if let Some((x, y)) = placement.position {
+            builder.position(x, y);
+        }
+        if placement.maximized {
+            builder.maximized();
+        }
+    }
+    let window = builder.build()?;
     let gl_context = window.gl_create_context()?;
     window.gl_make_current(&gl_context)?;
     // VSync limits the frame rate to the display; failing to set it is harmless.
@@ -155,8 +209,19 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<u64, Box<dyn 
         Ok(())
     })();
 
+    let geometry = (!window.is_minimized()).then(|| {
+        let (x, y) = window.position();
+        let (width, height) = window.size();
+        WindowGeometry {
+            x,
+            y,
+            width,
+            height,
+            maximized: window.is_maximized(),
+        }
+    });
     window.gl_make_current(&gl_context)?;
     app.stop(&gl);
     backend.shutdown(&mut imgui)?;
-    result.map(|()| frames)
+    result.map(|()| Finished { frames, geometry })
 }

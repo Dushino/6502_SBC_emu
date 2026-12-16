@@ -284,8 +284,20 @@ reserved opcode always stops. The defaults: messages for everything except
 ### 3.4 Window layout
 
 Panels can be docked inside the main window or dragged out as separate
-desktop windows (Dear ImGui docking and multi-viewport). The layout is saved
-for each configuration file in `~/.config/sbc-emu/layouts/` (or
-`$XDG_CONFIG_HOME/sbc-emu/layouts/`) and restored at the next start.
+desktop windows (Dear ImGui docking and multi-viewport). The layout and the
+position, size and maximised state of the main window are saved for each
+configuration file in `~/.config/sbc-emu/layouts/` (or
+`$XDG_CONFIG_HOME/sbc-emu/layouts/`) and restored at the next start, so that
+the window is always fully visible:
+
+- The saved position is used only if the top left part of the window's
+  title bar lies on one of the monitors connected now. If the window does
+  not fit on that monitor, it is made smaller.
+- Otherwise, e.g. when the window was on an external monitor that is not
+  connected now, the desktop places the window, made smaller if it is larger
+  than the main monitor.
 *View → Reset layout* puts the panels back to the default places; *View →
-Messages* shows or hides the messages panel.
+Messages* shows or hides the messages panel. The default places are used
+only when a configuration has no saved layout yet: a panel added by a newer
+version of the emulator first appears as a separate window; *View → Reset
+layout* docks it.

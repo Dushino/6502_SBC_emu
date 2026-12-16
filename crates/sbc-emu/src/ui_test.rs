@@ -62,6 +62,7 @@ pub fn run(options: UiTestOptions) -> Result<(), Box<dyn Error>> {
         title: "sbc-emu - user interface test".to_string(),
         size: (1100, 760),
         // The test window does not save its layout.
+        geometry: None,
         layout_file: None,
         max_frames: options.max_frames,
     };
@@ -74,8 +75,8 @@ pub fn run(options: UiTestOptions) -> Result<(), Box<dyn Error>> {
         },
         texture: None,
     };
-    let frames = platform::run(&settings, &mut app)?;
-    println!("Frames drawn: {frames}");
+    let finished = platform::run(&settings, &mut app)?;
+    println!("Frames drawn: {}", finished.frames);
     Ok(())
 }
 

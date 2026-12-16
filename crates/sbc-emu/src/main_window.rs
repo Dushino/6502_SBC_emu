@@ -11,7 +11,7 @@ use sbc_host::HostSerialPorts;
 
 use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
 use crate::controls::{Control, ShortcutKey, control_for_key};
-use crate::layout::{layout_file, settings_home};
+use crate::layout::{WindowGeometry, layout_file, settings_home, window_file};
 use crate::messages_panel::MessagesPanel;
 use crate::platform::{self, App, WindowSettings};
 use crate::session::Session;
@@ -31,20 +31,29 @@ pub struct MainWindow {
     /// The clock of the session: times are measured from here.
     started: Instant,
     messages: MessagesPanel,
-    /// View → Reset layout was chosen.
-    reset_layout: bool,
+    /// How the default layout is used in the next frame: `IfMissing` until
+    /// the first frame when no saved layout existed, `Replace` after *View
+    /// → Reset layout*, otherwise `None` (the saved layout is kept).
+    ///
+    /// Whether a layout was saved cannot be told from the dock tree: at
+    /// start Dear ImGui drops a saved dockspace that holds no window (e.g.
+    /// after its only panel was dragged out), and `IfMissing` would then
+    /// dock the panel again.
+    apply_layout: Option<DockLayoutApply>,
     /// Help → About was chosen.
     show_about: bool,
 }
 
 impl MainWindow {
-    /// The window of `session`, whose times count from `started`.
-    pub fn new(session: Session, started: Instant) -> Self {
+    /// The window of `session`, whose times count from `started`;
+    /// `saved_layout` tells whether a saved window layout exists (then the
+    /// default layout is not applied).
+    pub fn new(session: Session, started: Instant, saved_layout: bool) -> Self {
         Self {
             session,
             started,
             messages: MessagesPanel::default(),
-            reset_layout: false,
+            apply_layout: (!saved_layout).then_some(DockLayoutApply::IfMissing),
             show_about: false,
         }
     }
@@ -119,7 +128,7 @@ impl MainWindow {
                 ui.menu_item_toggle_no_shortcut("Messages", &mut self.messages.open, true);
                 ui.separator();
                 if ui.menu_item("Reset layout") {
-                    self.reset_layout = true;
+                    self.apply_layout = Some(DockLayoutApply::Replace);
                 }
             }
             if let Some(_menu) = ui.begin_menu("Help")
@@ -146,11 +155,7 @@ impl MainWindow {
             | WindowFlags::NO_SCROLLBAR
             | WindowFlags::NO_SCROLL_WITH_MOUSE;
         let layout = self.default_layout();
-        let apply = if std::mem::take(&mut self.reset_layout) {
-            DockLayoutApply::Replace
-        } else {
-            DockLayoutApply::IfMissing
-        };
+        let apply = self.apply_layout.take();
         let session = &self.session;
         ui.window("##main")
             .position(viewport.work_pos(), Condition::Always)
@@ -162,13 +167,15 @@ impl MainWindow {
                 let status_height = ui.frame_height_with_spacing() + 4.0;
                 let [width, height] = ui.content_region_avail();
                 let size = [width, (height - status_height).max(50.0)];
-                if let Err(error) = ui
+                let dockspace = ui
                     .dockspace()
                     .root_id(ui.get_id("panels"))
-                    .current_window(size)
-                    .layout(&layout, apply)
-                    .build()
-                {
+                    .current_window(size);
+                let result = match apply {
+                    Some(apply) => dockspace.layout(&layout, apply).build(),
+                    None => dockspace.build(),
+                };
+                if let Err(error) = result {
                     eprintln!("dockspace failed: {error}");
                 }
                 ui.separator();
@@ -299,16 +306,34 @@ pub fn run(options: &RunOptions) -> Outcome {
         || config.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
+    let geometry_file = layout.as_deref().map(window_file);
+    let geometry = geometry_file
+        .as_ref()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .and_then(|text| WindowGeometry::parse(&text));
     let settings = WindowSettings {
         title: format!("sbc-emu - {name}"),
         size: (1280, 800),
+        geometry,
         layout_file: layout,
         max_frames: options.max_frames,
     };
     let started = Instant::now();
-    let mut window = MainWindow::new(Session::new(setup, Duration::ZERO), started);
+    let saved_layout = settings
+        .layout_file
+        .as_ref()
+        .is_some_and(|file| file.exists());
+    let mut window = MainWindow::new(Session::new(setup, Duration::ZERO), started, saved_layout);
     match platform::run(&settings, &mut window) {
-        Ok(frames) => {
+        Ok(finished) => {
+            if let (Some(file), Some(geometry)) = (&geometry_file, finished.geometry)
+                && let Err(error) = std::fs::write(file, geometry.to_text())
+            {
+                stderr.push_str(&format!(
+                    "warning: the window position is not saved: {error}\n"
+                ));
+            }
+            let frames = finished.frames;
             let mut stdout = String::new();
             if options.max_frames.is_some() {
                 let status = window.session.status();

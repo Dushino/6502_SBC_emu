@@ -514,8 +514,9 @@ the cycle count.
   display and the ACIA terminal. Every window can be dragged out of the main
   window and becomes a separate desktop window, or docked back into it
   (Dear ImGui multi-viewport and docking).
-- **Layout** (window positions, sizes, docking) is saved per configuration
-  file and restored at the next start. The layout files are kept in the
+- **Layout** (window positions, sizes, docking, and the position, size and
+  maximised state of the main window) is saved per configuration file and
+  restored at the next start. The layout files are kept in the
   user's settings directory (`~/.config/sbc-emu/layouts/` on Linux), not
   next to the configuration.
 - **Start:** the machine runs as soon as the window opens, and again after

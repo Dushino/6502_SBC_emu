@@ -1,5 +1,5 @@
 #!/bin/bash
-sbc-emu machines/Ex65C02SBC_G3.cfg --check
+#sbc-emu machines/Ex65C02SBC_G3.cfg --check
 
 #Configuration: machines/g3.cfg
 #CPU:           WDC 65C02, 6.125 MHz
@@ -18,3 +18,7 @@ sbc-emu machines/Ex65C02SBC_G3.cfg --check
 #Labels:        53
 #Reset vector:  $8524
 
+#cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
+
+# cargo run -p sbc-emu machines/Ex65C02SBC_G3.cfg --check
+cargo run -p sbc-emu -- machines/Ex65C02SBC_G3.cfg

@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-2 (main window) by the author
+- [ ] Manual check UI-2, steps 13a and 13b (main window position and size) by the author
 - [ ] Step 17 of the plan: debugger panels
 - [ ] For step 17: editing memory in the memory panel must not leave bus events behind (they
       would be reported for the next instruction); write through a debugger path without events.
@@ -46,6 +46,18 @@ _None open._
         now 40 MHz
   - [x] Bug found by the smoke test: a dockspace in a window needs an explicit root ID; the
         smoke test now also requires an empty standard error
+  - [x] Bug found by the manual check UI-2, step 12: a panel dragged out of the main window was
+        docked again at the next start. Dear ImGui drops a saved dockspace without windows at
+        start, so "apply the default layout if the dockspace is missing" re-applied it. The
+        default layout is now applied only when no layout file existed (or on *View → Reset
+        layout*); regression test in `tests/main_window.rs`
+  - [x] Bug found by the author: the position and size of the main window were not saved
+        (only the Dear ImGui layout inside it). Now saved per configuration in a `.window` file
+        next to the layout
+  - [x] Requirement of the author: after moving from two monitors to one, the window must be
+        fully visible. The saved position is used only if the left 200 px of the title bar lie
+        on one screen, and the window is shrunk to fit that screen; otherwise the desktop places
+        it, shrunk to the primary screen
 - [x] Plan step 15: serial port (`sbc-host::serial`: `PortLink`, `HostSerialPorts` on the
       `serialport` crate), non-blocking send and receive, clear open errors; tested over pseudo
       terminals and with the real ESP32 peripheral (manual check SER-1)
