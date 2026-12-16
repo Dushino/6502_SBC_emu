@@ -238,7 +238,9 @@ To test the machine without the bank 0 mirror, the line
 - **Reset:** the Reset button resets the CPU and all peripherals, as the RES
   line of the real computer does. RAM, video RAM and ROM keep their content.
 - **Window:** every peripheral has its own window (section 11), titled with
-  its type and address range, e.g. `6522 VIA ($8000–$80FF)`.
+  its type and address range, e.g. `6522 VIA ($8000-$80FF)` (a plain hyphen:
+  the default font of the user interface has no en dash). The bank switch
+  `MBANK` has a window too: the selected bank.
 - **Port pins** (PIA, VIA, CIA): the window shows every pin with its
   direction (input/output) and level, as in the mockup
   `work/image_68132ea7.jpg`. Input pins can be switched by clicking.
@@ -323,7 +325,9 @@ decided much later (section 14).
     until a power cycle.
   - Without a serial device, a **terminal window** opens. It shows the
     transmitted bytes as text (printable ASCII, CR, LF, backspace; other bytes
-    as `<XX>` in hexadecimal) and sends typed keys to the receiver.
+    as `<XX>` in hexadecimal; the last 1000 lines) and sends typed keys to the
+    receiver at once, without waiting for Enter: Enter sends CR, Backspace
+    `$08`, Esc `$1B`, characters outside ASCII `?`.
 
 ### 7.7 PORT_IN — input port
 
@@ -466,11 +470,15 @@ the cycle count.
 
 ### 9.5 Views
 
-- **Registers and flags:** A, X, Y, S, PC, P; editable while paused.
+- **Registers and flags:** A, X, Y, S, PC, P; editable while paused (values
+  typed in hexadecimal).
 - **Disassembly** around the PC, with labels, breakpoint markers and the
   current instruction highlighted.
 - **Memory:** hex and ASCII dump, editable while paused. It shows either the
-  CPU view (with the currently selected bank) or a chosen bank.
+  CPU view (with the currently selected bank) or a chosen bank. Only RAM can
+  be changed (also banked and under the VGA areas, where the VGA gets the
+  byte too), like a loaded program: without bus events and without touching
+  the devices. Reading device registers in the view has no side effects.
 - **Stack:** page 1 around S.
 - **Cycle counter:** total cycles since power-on, and a resettable stopwatch
   for measuring the time between two points (in cycles and microseconds; the
@@ -523,7 +531,10 @@ the cycle count.
   a power cycle. To debug the start of the BIOS, set a breakpoint and press
   Reset.
 - **Keyboard shortcuts** as in common debuggers: F5 run, F6 pause, F11 step
-  into, F10 step over, Shift+F11 step out, Ctrl+Q quit.
+  into, F10 step over, Shift+F11 step out, Ctrl+F10 run to cursor, F9 toggle
+  breakpoint, Ctrl+Q quit. Run to cursor in the `MBANK` window stops in the
+  bank the disassembly shows (the selected one). The shortcuts work also
+  while typing into a field, e.g. the terminal.
 - **Power cycle** (*File → Power cycle*): reloads ROM files, labels and
   programs from the configuration and the command line, initialises RAM and
   video RAM as at power-on and resets the machine. Use it after rebuilding the

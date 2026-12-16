@@ -68,7 +68,81 @@ Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
-| 2026-12-16 | Xubuntu 26.04.1 LTS (author) | all passed except 12: the undocked panel was docked again after a restart; fixed, step 12 to be checked again |
+| 2026-12-16 | Xubuntu 26.04.1 LTS (author) | all passed except 12: the undocked panel was docked again after a restart; fixed |
+| 2026-12-16 | Xubuntu 26.04.1 LTS (author) | 12, 11a, 13a, 13b passed after the fixes (layout, main window geometry, frames of dragged-out panels) |
+
+## UI-3: Debugger panels (plan step 17)
+
+Start the test machine as for UI-2 and choose *View → Reset layout* first
+(a layout saved by an older version does not dock the new panels):
+
+```bash
+cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
+```
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Look at the window | *Registers* and *Stack* on the left, *Disassembly* in the middle, *Memory* on the right, *Breakpoints, Trace, Messages* as tabs at the bottom |
+| 2 | Look at *Disassembly* while running | The code around the PC with labels (`main:`, `check:`), the PC line marked `>` and highlighted |
+| 3 | Press F6, then F11 a few times | The `>` line moves; *Registers* and *Trace* follow each step |
+| 4 | Click a register value, type `55`, press Enter | The register shows `55` |
+| 5 | Click the flag `C` | It toggles |
+| 6 | In *Disassembly* click the left margin of a line | A red dot appears; click again: it goes away |
+| 7 | *Go to* `irq`, select the first line under `irq:`, press F9, then F5 | The program stops there within 10 ms (the timer interrupt); the status bar says `Paused: breakpoint at $852D irq`; press F9 again to remove it |
+| 8 | Right-click a line → *Run to cursor* | The program runs to that line |
+| 9 | *Memory*: type `RX_BUF` into *Go to*, press Enter | The view jumps to `$500E` |
+| 10 | While paused, click a byte in `$0300`, type `AB`, press Enter, type `CD`, Enter | `$0300` is `AB`, `$0301` is `CD`; the *Messages* panel stays empty |
+| 11 | Try to change a byte at `$8400` | It is grey and cannot be clicked |
+| 12 | *Memory*: choose `Bank 1`, go to `$0300` | `$0300` shows `B1` (the marker the test program wrote into bank 1); in the *CPU view* it shows bank 0 |
+| 13 | *Breakpoints*: add a watchpoint `TICKS`, kind *write*, press F5 | The program stops after the instruction that wrote the tick counter |
+| 14 | *Registers*: press *Reset* of the stopwatch, press F5, stop at the watchpoint again | The stopwatch shows about 61 250 cycles = 10 000 µs (one tick of the 100 Hz timer) |
+| 15 | Look at *Stack* | `S>` at the position of S; the bytes above it are white |
+| 16 | Scroll the disassembly with the mouse wheel; tick *Follow PC* | It scrolls; with *Follow PC* the PC comes back into view |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| 2026-12-16 | Xubuntu 26.04.1 LTS (author) | not all steps run; what was tried looks good |
+
+## UI-4: Peripheral windows (plan step 18)
+
+Start the test machine as for UI-2 and choose *View → Reset layout* first
+(a layout saved by an older version does not dock the new windows):
+
+```bash
+cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
+```
+
+The test program uses a computed font, not a readable one: its characters
+on the VGA picture are patterns.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Look at the window | *VGA4 (320 x 240)* in front of *Memory* on the right; at the bottom the tabs *Messages* (in front), *6551 ACIA ($8100-$81FF)*, *6522 VIA ($8000-$80FF)*, *MBANK ($8200-$82FF)*, *Trace*, *Breakpoints* |
+| 2 | Look at the VGA picture | Top left the title `G3 TEST` as yellow-on-blue patterns, the rest of the screen light patterns on dark teal; the pixels are sharp squares |
+| 3 | Move *Scale* to 1, then to 4 | The picture shrinks to 320 × 240 pixels, then grows to 1280 × 960 (scroll bars appear) |
+| 4 | Drag the VGA tab out of the main window and enlarge it | A separate desktop window with the picture, still updated |
+| 5 | Open the *6551 ACIA* tab | Registers, `Line 19200 baud, 8N1`, `Device terminal`, an empty text area and the input line |
+| 6 | Click the input line and type `Hello` | `Hello` appears in the text area (the echo of the test program), the input line stays empty; five new patterns appear in row 2 of the VGA picture |
+| 7 | Press Enter, type `ab` | `abllo`: CR returned to the start of the line |
+| 8 | With the input line still active, press F6, type `x`, press F5 | F6 pauses the program, `x` does not appear while paused; after F5 it appears |
+| 9 | Type `č` | `?` appears |
+| 10 | Press *Clear* | The text area is empty |
+| 11 | Open the *6522 VIA* tab | `IRQ: inactive`, ports A and B with eight `I` pins each, all dots green, `$FF` next to each port; `ACR $40`, `IER $C0` |
+| 12 | Click the dot under `PA0`; hover over it | The dot turns grey, port A shows `$FE`; the tooltip says `PA0: input, 0; click to switch` |
+| 13 | Click it again | Green again, `$FF` |
+| 14 | Make the window narrow | Port B moves under port A |
+| 15 | Set a breakpoint at `irq` (*Disassembly*: *Go to* `irq`, select the first line, F9), press F5 | The program stops at `irq`; the VIA window shows `IRQ: active` and `IFR $C0`. Press F11 five times: after `LDA VIA_T1CL` it shows `IRQ: inactive`. Remove the breakpoint (F9) |
+| 16 | Open the *MBANK* tab | `Selected bank 0 of 8`, `Register $8200-$82FF, window $0000-$3FFF`, `Banks [0] 1  2 ...` |
+| 17 | Press F6, then *Reset*, then F11 repeatedly | After the first `STX MBANK` the MBANK window shows bank 7, then 6, 5, … as the program writes its markers |
+| 18 | *View*: untick *6522 VIA*, then tick it again | The window disappears and comes back at its place |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 

@@ -3,8 +3,9 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use sbc_core::config::{FileSource, StartupOptions, power_on};
-use sbc_core::debugger::parse_location;
+use sbc_core::config::{FileSource, MapItem, StartupOptions, power_on};
+use sbc_core::debugger::{Location, WatchKind, parse_location};
+use sbc_core::devices::Via;
 use sbc_core::serial::NoSerialPorts;
 
 use super::*;
@@ -25,13 +26,19 @@ impl FileSource for Files {
 /// A machine with RAM and a 4 KiB ROM at `$F000` holding `code`, with the
 /// reset vector `$F000` and an `RTI` at `$F010` for NMI and IRQ.
 fn setup_with(clock: Option<&str>, code: &[u8]) -> MachineSetup {
+    setup_with_items(clock, code, "")
+}
+
+/// [`setup_with`] with more lines of configuration (`items`).
+fn setup_with_items(clock: Option<&str>, code: &[u8], items: &str) -> MachineSetup {
     let mut rom = vec![0xEA; 0x1000];
     rom[..code.len()].copy_from_slice(code);
     rom[0x010] = 0x40;
     rom[0xFFA..].copy_from_slice(&[0x10, 0xF0, 0x00, 0xF0, 0x10, 0xF0]);
     let clock = clock.map_or(String::new(), |clock| format!("CLOCK {clock}\n"));
-    let config =
-        format!("CPU 65C02\n{clock}$0000-$7FFF RAM\n$F000-$FFFF ROM rom.bin\nLABELS rom.lbl\n");
+    let config = format!(
+        "CPU 65C02\n{clock}$0000-$7FFF RAM\n$F000-$FFFF ROM rom.bin\nLABELS rom.lbl\n{items}"
+    );
     let files = Files(vec![
         (PathBuf::from("/m/machine.cfg"), config.into_bytes()),
         (PathBuf::from("/m/rom.bin"), rom),
@@ -258,4 +265,160 @@ fn invalid_opcode_and_stp_in_the_status() {
     let status = session.status();
     assert_eq!(status.state, "Running");
     assert_eq!(status.cpu, Some("stopped (STP)"));
+}
+
+// ---------------------------------------------------------------------------
+// What the panels change
+
+#[test]
+fn registers_change_only_while_paused() {
+    let mut session = session(Some("1MHz"));
+    let mut registers = session.setup.machine.cpu().registers();
+    registers.a = 0x42;
+    assert!(!session.set_registers(registers), "running");
+    session.apply(Control::Pause, ms(0));
+    assert!(session.set_registers(registers));
+    assert_eq!(session.machine().cpu().registers().a, 0x42);
+}
+
+#[test]
+fn memory_changes_only_in_ram_and_without_messages() {
+    let mut session = session(Some("1MHz"));
+    assert_eq!(
+        session.poke(0x0300, 0x55, None),
+        Err("memory can be changed only while paused".to_string())
+    );
+    session.apply(Control::Pause, ms(0));
+    session.poke(0x0300, 0x55, None).unwrap();
+    assert_eq!(session.machine().bus().peek(0x0300), 0x55);
+    assert_eq!(
+        session.poke(0xF000, 0x00, None),
+        Err("$F000 is ROM; only RAM can be changed".to_string())
+    );
+    assert_eq!(
+        session.poke(0x9000, 0x00, None),
+        Err("$9000 is unmapped; only RAM can be changed".to_string())
+    );
+    frame_at(&mut session, ms(10));
+    assert!(session.debugger().messages().is_empty(), "no bus events");
+}
+
+#[test]
+fn breakpoint_toggles_and_run_to_cursor() {
+    let mut session = session(Some("1MHz"));
+    session.toggle_breakpoint(0xF004);
+    assert_eq!(session.debugger().breakpoints().len(), 1);
+    session.toggle_breakpoint(0xF004);
+    assert!(session.debugger().breakpoints().is_empty());
+
+    session.run_to(0xF004, ms(0));
+    assert_eq!(
+        session.debugger.command(),
+        Some(Command::Run),
+        "only while paused"
+    );
+    session.apply(Control::Pause, ms(0));
+    session.run_to(0xF004, ms(0));
+    frame_at(&mut session, ms(1));
+    assert!(!session.is_running());
+    assert_eq!(session.machine().cpu().registers().pc, 0xF004);
+    assert_eq!(session.status().state, "Paused");
+}
+
+#[test]
+fn breakpoints_and_watchpoints_with_labels() {
+    let mut session = session(Some("1MHz"));
+    session
+        .add_breakpoint(parse_location("loop").unwrap(), None)
+        .unwrap();
+    let error = session
+        .add_breakpoint(parse_location("nowhere").unwrap(), None)
+        .unwrap_err();
+    assert_eq!(error.to_string(), "unknown label `nowhere`");
+    session
+        .add_watchpoint(Location::Address(0x0010), None, WatchKind::Write, None)
+        .unwrap();
+    assert_eq!(session.debugger().watchpoints().len(), 1);
+    frame_at(&mut session, ms(1));
+    assert!(!session.is_running(), "stopped by one of them");
+}
+
+#[test]
+fn clock_for_microseconds() {
+    assert_eq!(session(Some("6.125MHz")).clock_hz(), 6_125_000);
+    assert_eq!(session(None).clock_hz(), 1_000_000, "nominal without CLOCK");
+}
+
+#[test]
+fn banks_in_the_cpu_view() {
+    // RAM banked at $0000-$3FFF, bank 2 selected by the program.
+    // F000 LDA #2; STA $8200; BRA *
+    let code = [0xA9, 0x02, 0x8D, 0x00, 0x82, 0x80, 0xFE];
+    let mut rom = vec![0xEA; 0x1000];
+    rom[..code.len()].copy_from_slice(&code);
+    rom[0xFFA..].copy_from_slice(&[0x00, 0xF0, 0x00, 0xF0, 0x00, 0xF0]);
+    let files = Files(vec![
+        (
+            PathBuf::from("/m/machine.cfg"),
+            b"CPU 65C02\nCLOCK 1MHz\n$8200-$82FF MBANK $03 $0000-$3FFF\n\
+              $4000-$7FFF RAM\n$F000-$FFFF ROM rom.bin\n"
+                .to_vec(),
+        ),
+        (PathBuf::from("/m/rom.bin"), rom),
+    ]);
+    let options = StartupOptions {
+        config: PathBuf::from("/m/machine.cfg"),
+        loads: Vec::new(),
+        labels: Vec::new(),
+    };
+    let setup = power_on(&options, &files, &NoSerialPorts).unwrap();
+    let mut session = Session::new(setup, Duration::ZERO);
+    frame_at(&mut session, ms(1));
+    session.apply(Control::Pause, ms(1));
+    assert_eq!(session.bank_shown_at(0x0300), Some(2));
+    assert_eq!(session.bank_shown_at(0x4000), None, "outside the window");
+    session
+        .poke(0x0300, 0x77, session.bank_shown_at(0x0300))
+        .unwrap();
+    let bus = session.machine().bus();
+    assert_eq!(bus.peek_in_bank(0x0300, 2), Some(0x77));
+    assert_eq!(bus.peek_in_bank(0x0300, 0), Some(0x00));
+}
+
+#[test]
+fn a_device_is_changed_from_its_window() {
+    let setup = setup_with_items(None, &LOOP, "$8000-$800F VIA\n");
+    let mut session = Session::new(setup, Duration::ZERO);
+    assert!(
+        session
+            .config()
+            .items
+            .iter()
+            .any(|item| matches!(item.value, MapItem::Device { .. })),
+        "the configuration of the machine"
+    );
+    let via_of = |session: &Session| {
+        session
+            .machine()
+            .bus()
+            .devices()
+            .find_map(|entry| entry.device.as_any().downcast_ref::<Via>())
+            .map(|via| (via.port_a_input(), via.port_a_pins()))
+    };
+    let item = session
+        .machine()
+        .bus()
+        .devices()
+        .find(|entry| entry.device.as_any().is::<Via>())
+        .map(|entry| entry.item)
+        .expect("the VIA");
+    assert_eq!(via_of(&session), Some((0xFF, 0xFF)), "inputs high at first");
+    // Also while running: the pins are outside hardware.
+    assert!(session.is_running());
+    session
+        .device_mut(item)
+        .and_then(|device| device.as_any_mut().downcast_mut::<Via>())
+        .expect("the VIA by its item")
+        .set_port_a_input(0x5A);
+    assert_eq!(via_of(&session), Some((0x5A, 0x5A)));
 }

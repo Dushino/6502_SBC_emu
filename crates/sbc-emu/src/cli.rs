@@ -62,6 +62,9 @@ pub struct RunOptions {
     /// Close the window after this many frames (`--frames`, for automated
     /// tests).
     pub max_frames: Option<u64>,
+    /// Save the picture of the last frame (`--screenshot`, with
+    /// `--frames`).
+    pub screenshot: Option<PathBuf>,
 }
 
 /// What the program does after the command line has been handled.
@@ -102,6 +105,7 @@ Options:
 
 Diagnostics:
   --frames <n>                Close the emulator window after n frames
+  --screenshot <file.ppm>     With --frames: save the picture of the last frame
   --ui-test [--frames <n>]    Open a window that checks the graphics libraries;
                               with --frames, close it after n frames
 ",
@@ -146,6 +150,7 @@ fn parse_startup(args: &[String]) -> Action {
     let mut labels = Vec::new();
     let mut check = false;
     let mut max_frames = None;
+    let mut screenshot = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -167,6 +172,10 @@ fn parse_startup(args: &[String]) -> Action {
                 }
             }
             "--check" => check = true,
+            "--screenshot" => match rest.next() {
+                Some(file) => screenshot = Some(PathBuf::from(file)),
+                None => return usage_error("--screenshot needs a file"),
+            },
             "--frames" => match rest.next().map(|value| value.parse::<u64>()) {
                 Some(Ok(frames)) if frames > 0 => max_frames = Some(frames),
                 Some(_) => return usage_error("invalid number of frames"),
@@ -186,6 +195,9 @@ fn parse_startup(args: &[String]) -> Action {
     let Some(config) = config else {
         return usage_error("missing configuration file");
     };
+    if screenshot.is_some() && max_frames.is_none() {
+        return usage_error("--screenshot needs --frames");
+    }
     let options = StartupOptions {
         config,
         loads,
@@ -197,6 +209,7 @@ fn parse_startup(args: &[String]) -> Action {
         Action::Run(RunOptions {
             startup: options,
             max_frames,
+            screenshot,
         })
     }
 }
@@ -398,10 +411,24 @@ mod tests {
             Action::Run(options) => assert_eq!(options.max_frames, None),
             other => panic!("expected run, got {other:?}"),
         }
+        match parse(&args(&[
+            "machine.cfg",
+            "--frames",
+            "3",
+            "--screenshot",
+            "a.ppm",
+        ])) {
+            Action::Run(options) => {
+                assert_eq!(options.screenshot, Some(PathBuf::from("a.ppm")));
+            }
+            other => panic!("expected run, got {other:?}"),
+        }
         for list in [
             &["machine.cfg", "--frames"][..],
             &["machine.cfg", "--frames", "0"][..],
             &["machine.cfg", "--frames", "x"][..],
+            &["machine.cfg", "--screenshot", "a.ppm"][..],
+            &["machine.cfg", "--frames", "3", "--screenshot"][..],
         ] {
             assert_eq!(run(list).exit_code, EXIT_USAGE, "{list:?}");
         }

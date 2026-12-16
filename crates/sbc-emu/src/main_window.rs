@@ -4,33 +4,56 @@
 
 use std::time::{Duration, Instant};
 
-use dear_imgui_rs::{Condition, DockLayout, DockLayoutApply, DockSplit, Key, Ui, WindowFlags};
+use dear_imgui_rs::{
+    Condition, DockLayout, DockLayoutApply, DockSplit, Key, Ui, WindowFlags, WindowKey,
+};
 use sbc_core::config::DiskFiles;
 use sbc_core::config::power_on;
 use sbc_host::HostSerialPorts;
 
 use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
 use crate::controls::{Control, ShortcutKey, control_for_key};
+use crate::disassembly_panel::{DisassemblyPanel, Request};
 use crate::layout::{WindowGeometry, layout_file, settings_home, window_file};
+use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
-use crate::platform::{self, App, WindowSettings};
+use crate::peripherals::Peripherals;
+use crate::platform::{self, App, PlatformInfo, WindowSettings};
+use crate::points_panel::PointsPanel;
+use crate::registers_panel::RegistersPanel;
 use crate::session::Session;
+use crate::stack_panel::StackPanel;
+use crate::trace_panel::TracePanel;
 
 /// The keys of the shortcuts.
-const SHORTCUT_KEYS: [(Key, ShortcutKey); 5] = [
+const SHORTCUT_KEYS: [(Key, ShortcutKey); 6] = [
     (Key::F5, ShortcutKey::F5),
     (Key::F6, ShortcutKey::F6),
+    (Key::F9, ShortcutKey::F9),
     (Key::F10, ShortcutKey::F10),
     (Key::F11, ShortcutKey::F11),
     (Key::Q, ShortcutKey::Q),
 ];
+
+/// The panels of the debugger.
+#[derive(Default)]
+struct Panels {
+    registers: RegistersPanel,
+    disassembly: DisassemblyPanel,
+    memory: MemoryPanel,
+    stack: StackPanel,
+    points: PointsPanel,
+    trace: TracePanel,
+    messages: MessagesPanel,
+}
 
 /// The main window and its state between frames.
 pub struct MainWindow {
     session: Session,
     /// The clock of the session: times are measured from here.
     started: Instant,
-    messages: MessagesPanel,
+    panels: Panels,
+    peripherals: Peripherals,
     /// How the default layout is used in the next frame: `IfMissing` until
     /// the first frame when no saved layout existed, `Replace` after *View
     /// → Reset layout*, otherwise `None` (the saved layout is kept).
@@ -42,6 +65,8 @@ pub struct MainWindow {
     apply_layout: Option<DockLayoutApply>,
     /// Help → About was chosen.
     show_about: bool,
+    /// No frame was drawn yet.
+    first_frame: bool,
 }
 
 impl MainWindow {
@@ -50,11 +75,13 @@ impl MainWindow {
     /// default layout is not applied).
     pub fn new(session: Session, started: Instant, saved_layout: bool) -> Self {
         Self {
-            session,
             started,
-            messages: MessagesPanel::default(),
+            peripherals: Peripherals::new(&session),
+            panels: Panels::default(),
             apply_layout: (!saved_layout).then_some(DockLayoutApply::IfMissing),
             show_about: false,
+            first_frame: true,
+            session,
         }
     }
 
@@ -65,23 +92,58 @@ impl MainWindow {
     /// Carries out controls; returns false when the window must close.
     fn apply(&mut self, controls: &[Control]) -> bool {
         for &control in controls {
-            if control == Control::Quit {
-                return false;
-            }
             let now = self.now();
-            self.session.apply(control, now);
+            let cursor = self.panels.disassembly.cursor();
+            match control {
+                Control::Quit => return false,
+                Control::RunToCursor => {
+                    if let Some(address) = cursor {
+                        self.session.run_to(address, now);
+                    }
+                }
+                Control::ToggleBreakpoint => {
+                    if let Some(address) = cursor {
+                        self.session.toggle_breakpoint(address);
+                    }
+                }
+                _ => self.session.apply(control, now),
+            }
         }
         true
     }
 
-    /// The default arrangement of the panels: messages at the bottom, the
-    /// rest free for the panels of later steps.
+    /// The default arrangement of the panels: registers and stack on the
+    /// left, the disassembly in the middle, the VGA display and the memory
+    /// on the right, the messages, the other peripherals, trace and
+    /// breakpoints at the bottom.
     fn default_layout(&self) -> DockLayout {
+        let panels = &self.panels;
+        let tabs = |keys: &[&WindowKey]| DockLayout::tabs(keys.iter().copied());
+        let mut bottom = vec![panels.messages.key()];
+        bottom.extend(self.peripherals.other_keys());
+        bottom.extend([panels.trace.key(), panels.points.key()]);
+        let mut right: Vec<&WindowKey> = self.peripherals.vga_key().into_iter().collect();
+        right.push(panels.memory.key());
         DockLayout::split(
             DockSplit::Down,
             0.3,
-            DockLayout::tabs([self.messages.key()]),
-            DockLayout::tabs(std::iter::empty::<&dear_imgui_rs::WindowKey>()),
+            tabs(&bottom),
+            DockLayout::split(
+                DockSplit::Left,
+                0.22,
+                DockLayout::split(
+                    DockSplit::Down,
+                    0.45,
+                    tabs(&[panels.stack.key()]),
+                    tabs(&[panels.registers.key()]),
+                ),
+                DockLayout::split(
+                    DockSplit::Right,
+                    0.5,
+                    tabs(&right),
+                    tabs(&[panels.disassembly.key()]),
+                ),
+            ),
         )
     }
 
@@ -108,7 +170,13 @@ impl MainWindow {
                     }
                 }
                 ui.separator();
-                for control in [Control::StepInto, Control::StepOver, Control::StepOut] {
+                for control in [
+                    Control::StepInto,
+                    Control::StepOver,
+                    Control::StepOut,
+                    Control::RunToCursor,
+                    Control::ToggleBreakpoint,
+                ] {
                     if item(ui, control, false) {
                         controls.push(control);
                     }
@@ -125,7 +193,20 @@ impl MainWindow {
                 }
             }
             if let Some(_menu) = ui.begin_menu("View") {
-                ui.menu_item_toggle_no_shortcut("Messages", &mut self.messages.open, true);
+                let panels = &mut self.panels;
+                for (name, open) in [
+                    ("Registers", &mut panels.registers.open),
+                    ("Disassembly", &mut panels.disassembly.open),
+                    ("Memory", &mut panels.memory.open),
+                    ("Stack", &mut panels.stack.open),
+                    ("Breakpoints", &mut panels.points.open),
+                    ("Trace", &mut panels.trace.open),
+                    ("Messages", &mut panels.messages.open),
+                ] {
+                    ui.menu_item_toggle_no_shortcut(name, open, true);
+                }
+                ui.separator();
+                self.peripherals.menu(ui);
                 ui.separator();
                 if ui.menu_item("Reset layout") {
                     self.apply_layout = Some(DockLayoutApply::Replace);
@@ -251,12 +332,10 @@ fn status_bar(ui: &Ui, session: &Session) {
     }
 }
 
-/// The controls of the keys pressed in this frame.
+/// The controls of the keys pressed in this frame. They work also while
+/// typing (e.g. into the terminal): no shortcut types a character.
 fn shortcuts(ui: &Ui) -> Vec<Control> {
     let io = ui.io();
-    if io.want_text_input() {
-        return Vec::new();
-    }
     SHORTCUT_KEYS
         .iter()
         .filter(|(key, _)| ui.is_key_pressed(*key))
@@ -265,7 +344,27 @@ fn shortcuts(ui: &Ui) -> Vec<Control> {
 }
 
 impl App for MainWindow {
-    fn frame(&mut self, ui: &Ui, _gl: &glow::Context) -> bool {
+    fn start(
+        &mut self,
+        gl: &glow::Context,
+        _info: &PlatformInfo,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        // SAFETY: the platform calls `start` with the main OpenGL context current.
+        unsafe { self.peripherals.start(gl) }
+    }
+
+    fn stop(&mut self, gl: &glow::Context) {
+        // SAFETY: the platform calls `stop` with the main OpenGL context current.
+        unsafe { self.peripherals.stop(gl) };
+    }
+
+    fn frame(&mut self, ui: &Ui, gl: &glow::Context) -> bool {
+        // Opening the window takes a while: the emulation starts its clock
+        // only now, instead of catching up that time in the first frame.
+        if std::mem::take(&mut self.first_frame) {
+            self.started = Instant::now();
+            self.session.restart_timing(Duration::ZERO);
+        }
         // Keys first, so that a step starts in this frame.
         if !self.apply(&shortcuts(ui)) {
             return false;
@@ -277,8 +376,29 @@ impl App for MainWindow {
         self.menu(ui, &mut controls);
         let irq = self.host(ui, &mut controls);
         self.session.set_irq_button(irq);
-        let (debugger, labels) = self.session.debugger_and_labels();
-        self.messages.draw(ui, debugger, labels);
+        let now = self.now();
+        let panels = &mut self.panels;
+        let session = &mut self.session;
+        // The order matters when the default layout is applied: Dear ImGui
+        // orders the tabs of a dock node by the first frame drawn in, and
+        // shows the first window drawn (VGA, Messages), unless the window
+        // with the keyboard focus is there; new windows take the focus, so
+        // the last one drawn (Disassembly) is alone in its node.
+        let (debugger, labels) = session.debugger_and_labels();
+        panels.messages.draw(ui, debugger, labels);
+        self.peripherals.draw_others(ui, session);
+        panels.trace.draw(ui, session);
+        panels.points.draw(ui, session);
+        panels.registers.draw(ui, session);
+        panels.stack.draw(ui, session);
+        // SAFETY: the platform calls `frame` with the main OpenGL context current.
+        unsafe { self.peripherals.draw_vga(ui, gl, session) };
+        panels.memory.draw(ui, session);
+        match panels.disassembly.draw(ui, session, now) {
+            Some(Request::RunToCursor) => controls.push(Control::RunToCursor),
+            Some(Request::ToggleBreakpoint) => controls.push(Control::ToggleBreakpoint),
+            None => {}
+        }
         self.about(ui);
         self.apply(&controls)
     }
@@ -317,6 +437,7 @@ pub fn run(options: &RunOptions) -> Outcome {
         geometry,
         layout_file: layout,
         max_frames: options.max_frames,
+        screenshot: options.screenshot.clone(),
     };
     let started = Instant::now();
     let saved_layout = settings

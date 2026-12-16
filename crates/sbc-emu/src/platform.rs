@@ -7,7 +7,7 @@ use std::error::Error;
 use std::ffi::c_void;
 use std::path::PathBuf;
 
-use dear_imgui_rs::{BackendFlags, ConfigFlags, Context, Ui};
+use dear_imgui_rs::{BackendFlags, ConfigFlags, Context, TextureId, Ui};
 use dear_imgui_sdl3::Sdl3OpenGl3Backend;
 use glow::HasContext;
 use sdl3::VideoSubsystem;
@@ -33,6 +33,135 @@ pub struct WindowSettings {
     pub layout_file: Option<PathBuf>,
     /// Close the window after this many frames (for automated tests).
     pub max_frames: Option<u64>,
+    /// Save the main window's picture of the last frame of `max_frames`
+    /// into this file (PPM), for checking the drawing without a screen.
+    pub screenshot: Option<PathBuf>,
+}
+
+/// Creates an RGBA texture of `width` × `height` pixels with sharp
+/// (nearest) scaling, for pictures such as the VGA display.
+///
+/// # Safety
+///
+/// The OpenGL context behind `gl` must be current on this thread.
+pub unsafe fn create_texture(
+    gl: &glow::Context,
+    width: usize,
+    height: usize,
+) -> Result<glow::Texture, Box<dyn Error>> {
+    let pixels = vec![0u8; width * height * 4];
+    // SAFETY: guaranteed by the caller; all arguments describe `pixels` exactly.
+    unsafe {
+        let texture = gl.create_texture()?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        // Nearest filtering keeps the pixels sharp when the picture is scaled.
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_MIN_FILTER,
+            glow::NEAREST as i32,
+        );
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_MAG_FILTER,
+            glow::NEAREST as i32,
+        );
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            width as i32,
+            height as i32,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(Some(&pixels)),
+        );
+        gl.bind_texture(glow::TEXTURE_2D, None);
+        Ok(texture)
+    }
+}
+
+/// Draws a texture made by [`create_texture`] at `size`, with sharp
+/// pixels: the OpenGL renderer samples textures through a sampler object
+/// of its own (linear), which overrides the texture's filter, so the
+/// nearest sampler is chosen for the picture and the linear one again
+/// after it.
+pub fn sharp_image(ui: &Ui, texture: glow::Texture, size: [f32; 2]) {
+    ui.with_window_draw_list(|draw| draw.set_sampler_nearest());
+    ui.image(TextureId::from(texture.0.get()), size);
+    ui.with_window_draw_list(|draw| draw.set_sampler_linear());
+}
+
+/// Replaces the content of a texture made by [`create_texture`] with RGBA
+/// pixels, row by row from the top.
+///
+/// # Safety
+///
+/// The OpenGL context behind `gl` must be current on this thread and own
+/// `texture`; `rgba` must have `width × height × 4` bytes.
+pub unsafe fn update_texture(
+    gl: &glow::Context,
+    texture: glow::Texture,
+    width: usize,
+    height: usize,
+    rgba: &[u8],
+) {
+    // SAFETY: guaranteed by the caller; all arguments describe `rgba` exactly.
+    unsafe {
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        gl.tex_sub_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            0,
+            0,
+            width as i32,
+            height as i32,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(Some(rgba)),
+        );
+        gl.bind_texture(glow::TEXTURE_2D, None);
+    }
+}
+
+/// A picture as a binary PPM file (`P6`), from RGB rows stored bottom row
+/// first as OpenGL reads them.
+pub fn ppm(width: usize, height: usize, rgb_bottom_up: &[u8]) -> Vec<u8> {
+    let mut file = format!("P6\n{width} {height}\n255\n").into_bytes();
+    for row in rgb_bottom_up.chunks_exact(width * 3).rev() {
+        file.extend_from_slice(row);
+    }
+    file
+}
+
+/// Reads the main window's picture and saves it as PPM.
+///
+/// # Safety
+///
+/// The OpenGL context of the main window must be current.
+unsafe fn save_screenshot(
+    gl: &glow::Context,
+    width: u32,
+    height: u32,
+    file: &std::path::Path,
+) -> Result<(), Box<dyn Error>> {
+    let (width, height) = (width as usize, height as usize);
+    let mut pixels = vec![0; width * height * 3];
+    // SAFETY: guaranteed by the caller; `pixels` holds exactly the area read.
+    unsafe {
+        gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
+        gl.read_pixels(
+            0,
+            0,
+            width as i32,
+            height as i32,
+            glow::RGB,
+            glow::UNSIGNED_BYTE,
+            glow::PixelPackData::Slice(Some(&mut pixels)),
+        );
+    }
+    std::fs::write(file, ppm(width, height, &pixels))?;
+    Ok(())
 }
 
 /// What the platform offers, for diagnostics.
@@ -208,6 +337,11 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
                 gl.clear(glow::COLOR_BUFFER_BIT);
             }
             backend.render_main(prepared)?;
+            let last = settings.max_frames.is_some_and(|max| frames + 1 >= max);
+            if let (true, Some(file)) = (last, &settings.screenshot) {
+                // SAFETY: the main OpenGL context is current.
+                unsafe { save_screenshot(&gl, width, height, file)? };
+            }
             window.gl_swap_window();
 
             frames += 1;
@@ -233,4 +367,23 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
     app.stop(&gl);
     backend.shutdown(&mut imgui)?;
     result.map(|()| Finished { frames, geometry })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ppm_turns_the_rows_upside_down() {
+        // 2 x 2 pixels, bottom row first: red green / blue white.
+        let rgb = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+        let file = ppm(2, 2, &rgb);
+        let header = b"P6\n2 2\n255\n";
+        assert_eq!(&file[..header.len()], header);
+        assert_eq!(
+            &file[header.len()..],
+            [0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0],
+            "the top row first"
+        );
+    }
 }

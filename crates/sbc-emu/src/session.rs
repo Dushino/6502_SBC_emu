@@ -4,11 +4,14 @@
 
 use std::time::Duration;
 
-use sbc_core::config::MachineSetup;
-use sbc_core::cpu::Halt;
-use sbc_core::debugger::{Command, Debugger, Stop};
-use sbc_core::formats::Labels;
-use sbc_core::machine::{Pacer, SpeedMeter};
+use sbc_core::bus::{Device, ItemId, LoadError};
+use sbc_core::config::{Config, MachineSetup, NOMINAL_CLOCK_HZ};
+use sbc_core::cpu::{Halt, Registers};
+use sbc_core::debugger::{
+    BreakpointId, Command, Debugger, Location, PointError, Stop, WatchKind, WatchpointId,
+};
+use sbc_core::formats::{Labels, Segment};
+use sbc_core::machine::{Machine, Pacer, SpeedMeter};
 
 use crate::controls::Control;
 use crate::status::{describe_command, describe_stop, format_address, format_cycles, format_speed};
@@ -72,6 +75,142 @@ impl Session {
     /// The debugger to change, with the labels to show.
     pub fn debugger_and_labels(&mut self) -> (&mut Debugger, &Labels) {
         (&mut self.debugger, &self.setup.labels)
+    }
+
+    /// The machine.
+    pub fn machine(&self) -> &Machine {
+        &self.setup.machine
+    }
+
+    /// The labels of all label files.
+    pub fn labels(&self) -> &Labels {
+        &self.setup.labels
+    }
+
+    /// The configuration the machine was built from.
+    pub fn config(&self) -> &Config {
+        &self.setup.config
+    }
+
+    /// The device added as `item`, e.g. for switching input pins from its
+    /// window (possible also while running: it is outside hardware).
+    pub fn device_mut(&mut self, item: ItemId) -> Option<&mut dyn Device> {
+        self.setup.machine.bus_mut().device_mut(item)
+    }
+
+    /// The debugger.
+    pub fn debugger(&self) -> &Debugger {
+        &self.debugger
+    }
+
+    /// The debugger, e.g. for removing breakpoints or resetting the
+    /// stopwatch.
+    pub fn debugger_mut(&mut self) -> &mut Debugger {
+        &mut self.debugger
+    }
+
+    /// The clock for converting cycles to time: `CLOCK`, or 1 MHz without
+    /// it (as for the peripherals).
+    pub fn clock_hz(&self) -> u64 {
+        self.setup.config.clock_hz.unwrap_or(NOMINAL_CLOCK_HZ)
+    }
+
+    /// Changes the CPU registers; only while paused. Returns whether they
+    /// were changed.
+    pub fn set_registers(&mut self, registers: Registers) -> bool {
+        if self.is_running() {
+            return false;
+        }
+        self.setup.machine.cpu_mut().set_registers(registers);
+        true
+    }
+
+    /// Changes a byte of RAM; only while paused. `bank` is the bank the
+    /// `MBANK` window shows for this change (`None` without `MBANK`). The
+    /// byte is written like a loaded program: no bus events, the VGA video
+    /// RAM gets it too; ROM, device registers and unmapped addresses cannot
+    /// be changed.
+    pub fn poke(&mut self, address: u16, value: u8, bank: Option<u8>) -> Result<(), String> {
+        if self.is_running() {
+            return Err("memory can be changed only while paused".to_string());
+        }
+        let segment = Segment {
+            start: address,
+            data: vec![value],
+        };
+        self.setup
+            .machine
+            .bus_mut()
+            .load(&[segment], bank)
+            .map_err(|error| match error {
+                LoadError::NotRam { what, .. } => {
+                    format!("${address:04X} is {what}; only RAM can be changed")
+                }
+                other => other.to_string(),
+            })
+    }
+
+    /// Adds a breakpoint at `location`, limited to `bank` if given.
+    pub fn add_breakpoint(
+        &mut self,
+        location: Location,
+        bank: Option<u8>,
+    ) -> Result<BreakpointId, PointError> {
+        let (setup, debugger) = (&self.setup, &mut self.debugger);
+        debugger
+            .breakpoints_mut()
+            .add(location, bank, &setup.labels, setup.machine.bus())
+    }
+
+    /// Removes the breakpoints at `address` if there are any, otherwise
+    /// adds one for any bank (a click on the marker in the disassembly).
+    pub fn toggle_breakpoint(&mut self, address: u16) {
+        let existing: Vec<BreakpointId> = self
+            .debugger
+            .breakpoints()
+            .at(address)
+            .map(|breakpoint| breakpoint.id)
+            .collect();
+        if existing.is_empty() {
+            // An address always resolves and is never a duplicate here.
+            let _ = self.add_breakpoint(Location::Address(address), None);
+        } else {
+            for id in existing {
+                self.debugger.breakpoints_mut().remove(id);
+            }
+        }
+    }
+
+    /// Adds a watchpoint for `start` to `end` (or `start` alone).
+    pub fn add_watchpoint(
+        &mut self,
+        start: Location,
+        end: Option<Location>,
+        kind: WatchKind,
+        bank: Option<u8>,
+    ) -> Result<WatchpointId, PointError> {
+        let (setup, debugger) = (&self.setup, &mut self.debugger);
+        debugger
+            .watchpoints_mut()
+            .add(start, end, kind, bank, &setup.labels, setup.machine.bus())
+    }
+
+    /// The bank a view of `address` shows in the CPU view: the selected one
+    /// if the address lies in the `MBANK` window, otherwise none.
+    pub fn bank_shown_at(&self, address: u16) -> Option<u8> {
+        let bus = self.setup.machine.bus();
+        bus.bank_window()
+            .filter(|window| window.contains(address))
+            .and_then(|_| bus.selected_bank())
+    }
+
+    /// Runs to `address` (run to cursor); only while paused. In the `MBANK`
+    /// window it stops in the bank shown now.
+    pub fn run_to(&mut self, address: u16, now: Duration) {
+        if !self.is_running() {
+            let bank = self.bank_shown_at(address);
+            self.start(Command::RunTo { address, bank }, now);
+        }
     }
 
     /// Whether the configuration has a `CLOCK`, i.e. real time is possible.
@@ -143,11 +282,14 @@ impl Session {
             Control::Reset => self.reset(now),
             Control::Nmi => self.setup.machine.trigger_nmi(),
             Control::MaxSpeed => self.set_max_speed(!self.max_speed, now),
-            Control::Quit => {}
+            // They need the cursor of the disassembly: the window does them.
+            Control::RunToCursor | Control::ToggleBreakpoint | Control::Quit => {}
         }
     }
 
-    fn restart_timing(&mut self, now: Duration) {
+    /// Starts the pacing and the speed measurement again from `now`, e.g.
+    /// at the first frame, when opening the window took a while.
+    pub fn restart_timing(&mut self, now: Duration) {
         if let Some(pacer) = &mut self.pacer {
             pacer.restart(now, self.setup.machine.cycles());
         }

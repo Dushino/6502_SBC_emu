@@ -7,6 +7,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use sbc_core::devices::vga::rgba;
+
 const G3: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../sbc-core/tests/data/g3/g3.cfg"
@@ -73,6 +75,38 @@ fn the_machine_runs_in_the_window_and_the_layout_is_saved() {
     assert!(
         layout.contains("[Docking][Data]") && layout.contains("DockSpace"),
         "the panels are docked:\n{layout}"
+    );
+    for window in ["vga", "acia 8100", "via 8000", "mbank"] {
+        assert!(
+            layout.contains(&format!("[Window][{window}]")),
+            "the peripheral window {window} is in the layout:\n{layout}"
+        );
+    }
+    let dock = |window: &str| {
+        layout
+            .split("\n\n")
+            .find(|section| section.starts_with(&format!("[Window][{window}]\n")))
+            .and_then(|section| {
+                section
+                    .lines()
+                    .find_map(|line| line.strip_prefix("DockId="))
+            })
+            .map(str::to_string)
+            .unwrap_or_else(|| panic!("{window} is docked:\n{layout}"))
+    };
+    let (vga, memory) = (dock("vga"), dock("memory"));
+    assert_eq!(
+        vga.split(',').next(),
+        memory.split(',').next(),
+        "VGA and memory share a node"
+    );
+    assert!(
+        vga.ends_with(",0") && memory.ends_with(",1"),
+        "VGA is the first tab"
+    );
+    assert!(
+        dock("messages").ends_with(",0"),
+        "messages first at the bottom"
     );
 }
 
@@ -182,4 +216,48 @@ fn a_tiny_saved_panel_gets_its_minimum_size_back() {
     .unwrap();
     let layout = run_and_read_layout(&settings);
     assert!(layout.contains("Size=320,120"), "{layout}");
+}
+
+#[test]
+fn a_screenshot_of_the_last_frame_is_saved() {
+    let settings = SettingsDir(
+        std::env::temp_dir().join(format!("sbc-emu-screenshot-{}", std::process::id())),
+    );
+    std::fs::create_dir_all(&settings.0).unwrap();
+    let file = settings.0.join("shot.ppm");
+    let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
+        .args([G3, "--frames", "30", "--screenshot"])
+        .arg(&file)
+        .env("SDL_VIDEO_DRIVER", "offscreen")
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .output()
+        .expect("sbc-emu must start");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let picture = std::fs::read(&file).unwrap();
+    let header = b"P6\n1280 800\n255\n";
+    assert_eq!(&picture[..header.len()], header, "the default window size");
+    assert_eq!(picture.len(), header.len() + 1280 * 800 * 3);
+    let (pixels, _) = picture[header.len()..].as_chunks::<3>();
+    assert!(
+        pixels
+            .iter()
+            .any(|pixel| pixel.iter().any(|&byte| byte > 100)),
+        "something was drawn"
+    );
+    // The VGA window is shown: the test ROM clears the screen to
+    // background $51 and writes a title on background $C0 (pure blue,
+    // which the user interface itself does not use).
+    let count = |color: u8| {
+        let [red, green, blue, _] = rgba(color);
+        pixels
+            .iter()
+            .filter(|&&pixel| pixel == [red, green, blue])
+            .count()
+    };
+    assert!(count(0xC0) > 1000, "the title: {} pixels", count(0xC0));
+    assert!(count(0x51) > 20_000, "the screen: {} pixels", count(0x51));
 }

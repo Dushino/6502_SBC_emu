@@ -21,11 +21,11 @@ file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
 (the ESP32 peripheral through a USB serial adapter). The emulator can check a
 machine configuration (`--check`). The debugger core (disassembler, execution
-control, breakpoints, watchpoints, warnings, trace) works. The main window runs
-the machine with execution control, status bar and messages; the debugger
-panels and the peripheral windows follow. How to
-use it: [docs/manual.md](docs/manual.md). Current tasks are in
-[todo.md](todo.md).
+control, breakpoints, watchpoints, warnings, trace) works, and the main window
+runs the machine with the debugger panels and the peripheral windows (VGA
+display, ACIA terminal, VIA pins, bank switch). The *Load program* dialog and
+the power cycle follow. How to use it: [docs/manual.md](docs/manual.md).
+Current tasks are in [todo.md](todo.md).
 
 ## Repository layout
 

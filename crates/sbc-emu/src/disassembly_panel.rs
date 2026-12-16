@@ -1,0 +1,445 @@
+//! The disassembly panel (specification, section 9.5): the code around the
+//! PC with labels, breakpoint markers and the current instruction; the
+//! cursor for run to cursor and breakpoints (F9, Ctrl+F10, context menu).
+
+use std::time::Duration;
+
+use dear_imgui_rs::{
+    ImColor32, MouseButton, SelectableFlags, StyleColor, Ui, WindowFlags, WindowKey,
+};
+use sbc_core::cpu::CpuKind;
+use sbc_core::debugger::{
+    Location, disassemble, disassemble_around, disassemble_from, parse_location,
+};
+use sbc_core::formats::Labels;
+
+use crate::panel;
+use crate::session::Session;
+
+/// The breakpoint marker of a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Marker {
+    /// No breakpoint.
+    None,
+    /// An enabled breakpoint.
+    Enabled,
+    /// Only disabled breakpoints.
+    Disabled,
+}
+
+/// One instruction of the disassembly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    /// Address of the instruction.
+    pub address: u16,
+    /// Labels at the address, shown above it.
+    pub labels: Vec<String>,
+    /// The bytes in hexadecimal, e.g. `20 A5 84`.
+    pub bytes: String,
+    /// The instruction, e.g. `JSR _VGA_INIT`.
+    pub text: String,
+    /// Whether the PC points here.
+    pub is_pc: bool,
+    /// The breakpoint marker.
+    pub marker: Marker,
+}
+
+/// `count` lines of disassembly from `top`; `marker` tells the breakpoint
+/// marker of an address.
+pub fn lines(
+    kind: CpuKind,
+    read: &dyn Fn(u16) -> u8,
+    labels: &Labels,
+    marker: &dyn Fn(u16) -> Marker,
+    pc: u16,
+    top: u16,
+    count: usize,
+) -> Vec<Line> {
+    disassemble_from(kind, top, count, read)
+        .into_iter()
+        .map(|instruction| Line {
+            address: instruction.address,
+            labels: labels.names_at(instruction.address).to_vec(),
+            bytes: instruction
+                .bytes()
+                .iter()
+                .map(|byte| format!("{byte:02X}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+            text: instruction.text(labels),
+            is_pc: instruction.address == pc,
+            marker: marker(instruction.address),
+        })
+        .collect()
+}
+
+/// The first address of a view showing `address` as its line number
+/// `before` (counted from 0).
+pub fn top_with(kind: CpuKind, read: &dyn Fn(u16) -> u8, address: u16, before: usize) -> u16 {
+    disassemble_around(kind, address, before, 1, read)
+        .first()
+        .map_or(address, |instruction| instruction.address)
+}
+
+/// The first address of the view after scrolling `delta` instructions
+/// (negative: up).
+pub fn scroll(kind: CpuKind, read: &dyn Fn(u16) -> u8, top: u16, delta: i32) -> u16 {
+    if delta >= 0 {
+        (0..delta).fold(top, |address, _| {
+            disassemble(kind, address, read).next_address()
+        })
+    } else {
+        top_with(kind, read, top, delta.unsigned_abs() as usize)
+    }
+}
+
+/// How many of the `lines` fit into `rows` rows of text: every label takes
+/// a row of its own above its instruction.
+pub fn fitting(lines: &[Line], rows: usize) -> usize {
+    let mut used = 0;
+    lines
+        .iter()
+        .take_while(|line| {
+            used += line.labels.len() + 1;
+            used <= rows
+        })
+        .count()
+}
+
+/// Whether `address` is the start of one of the lines, the last one
+/// excepted (so the PC is never on the very last line).
+pub fn shows(lines: &[Line], address: u16) -> bool {
+    let shown = lines.len().saturating_sub(1);
+    lines[..shown].iter().any(|line| line.address == address)
+}
+
+/// What the user chose in the panel, for the main window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// Run to the cursor.
+    RunToCursor,
+    /// Toggle the breakpoint at the cursor.
+    ToggleBreakpoint,
+}
+
+/// The panel and what it remembers between frames.
+pub struct DisassemblyPanel {
+    /// Whether the panel is shown.
+    pub open: bool,
+    key: WindowKey,
+    /// The view keeps the PC visible.
+    follow_pc: bool,
+    /// First address of the view.
+    top: u16,
+    /// The selected line.
+    cursor: Option<u16>,
+    goto: String,
+    error: Option<String>,
+}
+
+impl Default for DisassemblyPanel {
+    fn default() -> Self {
+        Self {
+            open: true,
+            key: panel::key("disassembly", "Disassembly"),
+            follow_pc: true,
+            top: 0,
+            cursor: None,
+            goto: String::new(),
+            error: None,
+        }
+    }
+}
+
+const BREAKPOINT_COLOR: ImColor32 = ImColor32::from_rgba(230, 60, 60, 255);
+const DISABLED_COLOR: ImColor32 = ImColor32::from_rgba(150, 110, 110, 255);
+const PC_COLOR: [f32; 4] = [1.0, 0.85, 0.3, 1.0];
+const LABEL_COLOR: [f32; 4] = [0.5, 0.8, 1.0, 1.0];
+
+impl DisassemblyPanel {
+    /// Its identity in the layout.
+    pub fn key(&self) -> &WindowKey {
+        &self.key
+    }
+
+    /// The selected line, for run to cursor and F9.
+    pub fn cursor(&self) -> Option<u16> {
+        self.cursor
+    }
+
+    /// Draws the panel; returns what the user chose in its context menu.
+    pub fn draw(&mut self, ui: &Ui, session: &mut Session, now: Duration) -> Option<Request> {
+        if !self.open {
+            return None;
+        }
+        let mut request = None;
+        let Self {
+            open,
+            key,
+            follow_pc,
+            top,
+            cursor,
+            goto,
+            error,
+        } = self;
+        let window = panel::window(ui, key, open)
+            .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+        window.build(|| {
+            let kind = session.machine().cpu().kind();
+            let pc = session.machine().cpu().registers().pc;
+
+            ui.set_next_item_width(160.0);
+            let entered = ui
+                .input_text("##goto", goto)
+                .hint("Go to address or label")
+                .enter_returns_true(true)
+                .build();
+            ui.same_line();
+            ui.checkbox("Follow PC", follow_pc);
+            if entered {
+                match parse_location(goto).and_then(|location| {
+                    location
+                        .resolve(session.labels())
+                        .ok_or_else(|| format!("unknown label in `{goto}`"))
+                }) {
+                    Ok(address) => {
+                        let bus = session.machine().bus();
+                        *top = top_with(kind, &|a| bus.peek(a), address, 4);
+                        *cursor = Some(address);
+                        *follow_pc = false;
+                        *error = None;
+                    }
+                    Err(message) => *error = Some(message),
+                }
+            }
+            if let Some(message) = error {
+                ui.text_colored([1.0, 0.4, 0.4, 1.0], message.as_str());
+            }
+
+            let line_height = ui.text_line_height_with_spacing();
+            let count = ((ui.content_region_avail()[1] / line_height) as usize).max(4);
+            let bus = session.machine().bus();
+            let read = |address: u16| bus.peek(address);
+            if ui.is_window_hovered() {
+                let wheel = ui.io().mouse_wheel();
+                if wheel != 0.0 {
+                    *top = scroll(kind, &read, *top, -(wheel * 3.0) as i32);
+                    *follow_pc = false;
+                }
+            }
+            let breakpoints = session.debugger().breakpoints();
+            let marker = |address: u16| {
+                let (mut any, mut enabled) = (false, false);
+                for breakpoint in breakpoints.at(address) {
+                    any = true;
+                    enabled |= breakpoint.enabled;
+                }
+                match (any, enabled) {
+                    (_, true) => Marker::Enabled,
+                    (true, false) => Marker::Disabled,
+                    (false, false) => Marker::None,
+                }
+            };
+            let labels = session.labels();
+            let view_at = |top: u16| {
+                let mut view = lines(kind, &read, labels, &marker, pc, top, count);
+                view.truncate(fitting(&view, count));
+                view
+            };
+            let mut view = view_at(*top);
+            if *follow_pc && !shows(&view, pc) {
+                *top = top_with(kind, &read, pc, count / 4);
+                view = view_at(*top);
+            }
+
+            let mut toggle = None;
+            let mut menu_request = None;
+            for line in &view {
+                for label in &line.labels {
+                    ui.text_colored(LABEL_COLOR, format!("     {label}:"));
+                }
+                let pc_mark = if line.is_pc { '>' } else { ' ' };
+                let text = format!(
+                    "  {pc_mark} {:04X}  {:<8}  {}",
+                    line.address, line.bytes, line.text
+                );
+                let color = line
+                    .is_pc
+                    .then(|| ui.push_style_color(StyleColor::Text, PC_COLOR));
+                let clicked = ui
+                    .selectable_config(format!("{text}##{:04X}", line.address))
+                    .selected(*cursor == Some(line.address))
+                    .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
+                    .build();
+                drop(color);
+                let [left, top_edge] = ui.item_rect_min();
+                let marker_width = ui.calc_text_size("  ")[0];
+                if clicked {
+                    *cursor = Some(line.address);
+                    let on_marker = ui.io().mouse_pos()[0] < left + marker_width;
+                    if on_marker || ui.is_mouse_double_clicked(MouseButton::Left) {
+                        toggle = Some(line.address);
+                    }
+                }
+                if line.marker != Marker::None {
+                    let color = if line.marker == Marker::Enabled {
+                        BREAKPOINT_COLOR
+                    } else {
+                        DISABLED_COLOR
+                    };
+                    let radius = line_height * 0.3;
+                    let center = [
+                        left + marker_width / 2.0,
+                        top_edge + line_height / 2.0 - 1.0,
+                    ];
+                    ui.with_window_draw_list(|draw| {
+                        draw.add_circle(center, radius, color).filled(true).build();
+                    });
+                }
+                if let Some(_popup) = ui.begin_popup_context_item() {
+                    *cursor = Some(line.address);
+                    if ui.menu_item_with_shortcut("Run to cursor", "Ctrl+F10") {
+                        menu_request = Some(Request::RunToCursor);
+                    }
+                    if ui.menu_item_with_shortcut("Toggle breakpoint", "F9") {
+                        menu_request = Some(Request::ToggleBreakpoint);
+                    }
+                    if let Some(bank) = session.bank_shown_at(line.address)
+                        && ui.menu_item(format!("Breakpoint only in bank {bank}"))
+                    {
+                        let _ = session.add_breakpoint(Location::Address(line.address), Some(bank));
+                    }
+                    let paused = !session.is_running();
+                    if ui.menu_item_enabled_selected("Set PC here", None::<&str>, false, paused) {
+                        let mut registers = session.machine().cpu().registers();
+                        registers.pc = line.address;
+                        session.set_registers(registers);
+                    }
+                }
+            }
+            if let Some(address) = toggle {
+                session.toggle_breakpoint(address);
+            }
+            if let (Some(Request::RunToCursor), Some(address)) = (menu_request, *cursor) {
+                session.run_to(address, now);
+            } else {
+                request = menu_request;
+            }
+        });
+        request
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `code` at `origin`; `NOP` everywhere else.
+    fn memory(origin: u16, code: &'static [u8]) -> impl Fn(u16) -> u8 {
+        move |address| {
+            code.get(usize::from(address.wrapping_sub(origin)))
+                .copied()
+                .unwrap_or(0xEA)
+        }
+    }
+
+    // 8400 LDX #$FF; 8402 TXS; 8403 JSR $84A5; 8406 BRA $8406
+    const CODE: &[u8] = &[0xA2, 0xFF, 0x9A, 0x20, 0xA5, 0x84, 0x80, 0xFE];
+
+    #[test]
+    fn lines_with_labels_markers_and_the_pc() {
+        let read = memory(0x8400, CODE);
+        let mut labels = Labels::new();
+        labels.add("_RESET_HANDLER", 0x8400);
+        labels.add("_VGA_INIT", 0x84A5);
+        let marker = |address: u16| match address {
+            0x8402 => Marker::Enabled,
+            0x8403 => Marker::Disabled,
+            _ => Marker::None,
+        };
+        let view = lines(
+            CpuKind::Wdc65c02,
+            &read,
+            &labels,
+            &marker,
+            0x8403,
+            0x8400,
+            4,
+        );
+        assert_eq!(
+            view[0],
+            Line {
+                address: 0x8400,
+                labels: vec!["_RESET_HANDLER".to_string()],
+                bytes: "A2 FF".to_string(),
+                text: "LDX #$FF".to_string(),
+                is_pc: false,
+                marker: Marker::None,
+            }
+        );
+        assert_eq!(view[1].marker, Marker::Enabled);
+        assert_eq!(view[2].text, "JSR _VGA_INIT");
+        assert_eq!(view[2].bytes, "20 A5 84");
+        assert!(view[2].is_pc);
+        assert_eq!(view[2].marker, Marker::Disabled);
+        assert_eq!(view[3].text, "BRA $8406");
+    }
+
+    #[test]
+    fn top_with_puts_the_address_on_the_given_line() {
+        let read = memory(0x8400, CODE);
+        assert_eq!(top_with(CpuKind::Wdc65c02, &read, 0x8406, 2), 0x8402);
+        assert_eq!(top_with(CpuKind::Wdc65c02, &read, 0x8406, 0), 0x8406);
+    }
+
+    #[test]
+    fn scrolling_by_instructions() {
+        let read = memory(0x8400, CODE);
+        let kind = CpuKind::Wdc65c02;
+        assert_eq!(scroll(kind, &read, 0x8400, 2), 0x8403);
+        assert_eq!(scroll(kind, &read, 0x8403, -2), 0x8400);
+        assert_eq!(scroll(kind, &read, 0x8403, 0), 0x8403);
+    }
+
+    #[test]
+    fn labels_take_rows_of_their_own() {
+        let read = memory(0x8400, CODE);
+        let mut labels = Labels::new();
+        labels.add("_RESET_HANDLER", 0x8400);
+        labels.add("start", 0x8400);
+        labels.add("loop", 0x8406);
+        let view = lines(
+            CpuKind::Wdc65c02,
+            &read,
+            &labels,
+            &|_| Marker::None,
+            0,
+            0x8400,
+            4,
+        );
+        // Rows: 2 labels + LDX, TXS, JSR, 1 label + BRA = 7.
+        assert_eq!(fitting(&view, 7), 4);
+        assert_eq!(fitting(&view, 6), 3);
+        assert_eq!(fitting(&view, 3), 1);
+        assert_eq!(fitting(&view, 2), 0);
+    }
+
+    #[test]
+    fn the_pc_must_not_be_on_the_last_line() {
+        let read = memory(0x8400, CODE);
+        let labels = Labels::new();
+        let view = lines(
+            CpuKind::Wdc65c02,
+            &read,
+            &labels,
+            &|_| Marker::None,
+            0,
+            0x8400,
+            3,
+        );
+        assert!(shows(&view, 0x8400));
+        assert!(shows(&view, 0x8402));
+        assert!(!shows(&view, 0x8403), "the last line");
+        assert!(!shows(&view, 0x9000));
+    }
+}

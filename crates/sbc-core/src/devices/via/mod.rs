@@ -227,6 +227,16 @@ impl Via {
         self.ddra
     }
 
+    /// The levels driven from outside on port A (1 until set).
+    pub fn port_a_input(&self) -> u8 {
+        self.input_a
+    }
+
+    /// The levels driven from outside on port B (1 until set).
+    pub fn port_b_input(&self) -> u8 {
+        self.input_b
+    }
+
     /// Sets the levels driven from outside on port A; they matter for the
     /// pins programmed as inputs.
     pub fn set_port_a_input(&mut self, levels: u8) {

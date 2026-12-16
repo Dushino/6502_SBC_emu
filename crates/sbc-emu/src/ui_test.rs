@@ -7,7 +7,7 @@
 
 use std::error::Error;
 
-use dear_imgui_rs::{Condition, TextureId};
+use dear_imgui_rs::Condition;
 use glow::HasContext;
 use sbc_core::devices::vga;
 
@@ -65,6 +65,7 @@ pub fn run(options: UiTestOptions) -> Result<(), Box<dyn Error>> {
         geometry: None,
         layout_file: None,
         max_frames: options.max_frames,
+        screenshot: None,
     };
     let mut app = UiTestApp {
         state: FrameState {
@@ -96,7 +97,8 @@ impl App for UiTestApp {
         );
         self.state.viewports = info.viewports;
         // SAFETY: the platform calls `start` with the main OpenGL context current.
-        self.texture = Some(unsafe { create_pattern_texture(gl)? });
+        self.texture =
+            Some(unsafe { platform::create_texture(gl, PATTERN_WIDTH, PATTERN_HEIGHT)? });
         Ok(())
     }
 
@@ -104,7 +106,15 @@ impl App for UiTestApp {
         let texture = self.texture.expect("created in start");
         // SAFETY: the platform calls `frame` with the main OpenGL context
         // current, and `texture` belongs to it.
-        unsafe { upload_pattern(gl, texture, self.state.frame) };
+        unsafe {
+            platform::update_texture(
+                gl,
+                texture,
+                PATTERN_WIDTH,
+                PATTERN_HEIGHT,
+                &test_pattern(self.state.frame),
+            );
+        }
         build_ui(ui, &mut self.state, texture);
         self.state.frame += 1;
         true
@@ -167,78 +177,15 @@ fn build_ui(ui: &dear_imgui_rs::Ui, state: &mut FrameState, texture: glow::Textu
         .build(|| {
             ui.slider("Scale", &mut state.scale, 1, 4);
             let scale = state.scale as f32;
-            ui.image(
-                TextureId::from(texture.0.get()),
+            platform::sharp_image(
+                ui,
+                texture,
                 [PATTERN_WIDTH as f32 * scale, PATTERN_HEIGHT as f32 * scale],
             );
         });
 
     if state.show_demo {
         ui.show_demo_window(&mut state.show_demo);
-    }
-}
-
-/// Creates the texture for the test pattern.
-///
-/// # Safety
-///
-/// The OpenGL context behind `gl` must be current on this thread.
-unsafe fn create_pattern_texture(gl: &glow::Context) -> Result<glow::Texture, Box<dyn Error>> {
-    let pixels = test_pattern(0);
-    // SAFETY: guaranteed by the caller; all arguments describe `pixels` exactly.
-    unsafe {
-        let texture = gl.create_texture()?;
-        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-        // Nearest filtering keeps the pixels sharp when the picture is scaled.
-        gl.tex_parameter_i32(
-            glow::TEXTURE_2D,
-            glow::TEXTURE_MIN_FILTER,
-            glow::NEAREST as i32,
-        );
-        gl.tex_parameter_i32(
-            glow::TEXTURE_2D,
-            glow::TEXTURE_MAG_FILTER,
-            glow::NEAREST as i32,
-        );
-        gl.tex_image_2d(
-            glow::TEXTURE_2D,
-            0,
-            glow::RGBA8 as i32,
-            PATTERN_WIDTH as i32,
-            PATTERN_HEIGHT as i32,
-            0,
-            glow::RGBA,
-            glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(Some(&pixels)),
-        );
-        gl.bind_texture(glow::TEXTURE_2D, None);
-        Ok(texture)
-    }
-}
-
-/// Replaces the content of the texture with the test pattern of `frame`.
-///
-/// # Safety
-///
-/// The OpenGL context behind `gl` must be current on this thread and own
-/// `texture`.
-unsafe fn upload_pattern(gl: &glow::Context, texture: glow::Texture, frame: u64) {
-    let pixels = test_pattern(frame);
-    // SAFETY: guaranteed by the caller; all arguments describe `pixels` exactly.
-    unsafe {
-        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-        gl.tex_sub_image_2d(
-            glow::TEXTURE_2D,
-            0,
-            0,
-            0,
-            PATTERN_WIDTH as i32,
-            PATTERN_HEIGHT as i32,
-            glow::RGBA,
-            glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(Some(&pixels)),
-        );
-        gl.bind_texture(glow::TEXTURE_2D, None);
     }
 }
 

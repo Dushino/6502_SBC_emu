@@ -1,14 +1,26 @@
 //! `sbc-emu`: emulator of a 6502 single-board computer.
 
+mod acia_window;
 mod cli;
 mod controls;
+mod disassembly_panel;
 mod layout;
 mod main_window;
+mod mbank_window;
+mod memory_panel;
 mod messages_panel;
+mod panel;
+mod peripherals;
 mod platform;
+mod points_panel;
+mod registers_panel;
 mod session;
+mod stack_panel;
 mod status;
+mod trace_panel;
 mod ui_test;
+mod vga_window;
+mod via_window;
 
 use std::io::Write;
 use std::process::ExitCode;

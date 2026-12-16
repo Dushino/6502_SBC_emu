@@ -5,10 +5,20 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-2, steps 11a, 13a and 13b by the author
-- [ ] Step 17 of the plan: debugger panels
-- [ ] For step 17: editing memory in the memory panel must not leave bus events behind (they
-      would be reported for the next instruction); write through a debugger path without events.
+- [ ] Manual check UI-4 (peripheral windows) by the author
+- [ ] Step 19 of the plan: *Load program* dialog and power cycle
+
+## Requirements
+
+- [ ] Options of the program: choose the font and its size; some monitors show the current font
+      badly. The windows and panels must then grow or shrink with it. The choice may be limited
+      to monospaced fonts. (Author, 2026-12-16.)
+- [ ] Consider limiting how often the window contents are refreshed: mainly the status bar
+      flickers, texts appear for so short a time that they cannot be read. (Author, 2026-12-16.)
+      Likely causes: `CPU waiting (WAI)` shows only in the frames that end while the CPU waits
+      (the BIOS and the test ROM wait with WAI between interrupts), and the speed changes every
+      frame. Possible remedies: refresh the status texts a few times per second, show the WAI
+      state as the share of time spent waiting.
 
 ## Environment
 
@@ -38,6 +48,25 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 18: peripheral windows of the G3 machine: VGA display with its scale, ACIA
+      registers and terminal, VIA pins as in the mockup (clickable inputs, `Via::port_a_input`,
+      `port_b_input`), registers and IRQ, `MBANK` window; *View* menu; shortcuts also while
+      typing
+  - [x] Bug found by the screenshot in the smoke test: the VGA picture was blurred. Dear
+        ImGui's OpenGL renderer samples through a linear sampler object of its own, which
+        overrides the texture's `NEAREST` filter; `platform::sharp_image` selects the nearest
+        sampler for the picture. The smoke test now checks the exact VGA colours
+  - [x] Found while writing the terminal: emptying the input text every frame does not work,
+        Dear ImGui keeps its own copy while the field is active and would send the text again;
+        the keys are taken by a character filter instead
+  - [x] Tabs of the default layout: Dear ImGui orders them by drawing order, so the windows
+        are drawn in the order of their tabs; VGA in front of Memory
+- [x] Plan step 17: debugger panels (registers with cycles and stopwatch, disassembly with
+      breakpoint markers and run to cursor, memory of the CPU view or a bank, stack, breakpoints
+      and watchpoints, trace); F9 and Ctrl+F10; `Bus::is_ram`; `--screenshot` diagnostic
+  - [x] Editing memory leaves no bus events: it writes through `Bus::load`
+  - [x] The emulation clock starts at the first frame (opening the window no longer shows as a
+        burst of more than 100 % speed)
 - [x] Plan step 16: main window and run loop (`sbc-emu`: `platform`, `main_window`, `session`,
       `controls`, `status`, `messages_panel`, `layout`); the machine runs at once (author's
       choice); layout per configuration in `~/.config/sbc-emu/layouts/` (author's choice);

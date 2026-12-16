@@ -4,10 +4,10 @@ How to use the 6502 SBC emulator. The manual grows with the implementation;
 it describes what works now. What is planned is described in the
 [specification](specification.md).
 
-**Current state:** the emulator runs a machine in its window with execution
-control, the status bar and the messages (section 3), and checks a machine
-configuration (`--check`). The debugger panels and the peripheral windows
-come in the next steps of the implementation plan (17 and 18).
+**Current state:** the emulator runs a machine in its window with the
+debugger (section 3) and checks a machine configuration (`--check`). The
+peripheral windows (VGA, terminal, VIA, `MBANK`) come in the next step of the
+implementation plan (18).
 
 ## 1. Starting the emulator
 
@@ -35,6 +35,7 @@ once.
 | `-h`, `--help` | Print the usage. |
 | `-V`, `--version` | Print the version. |
 | `--frames <n>` | Close the emulator window after n frames and print the state (for automated tests). |
+| `--screenshot <file.ppm>` | With `--frames`: save the picture of the last frame (for checking the drawing without a screen). |
 | `--ui-test [--frames <n>]` | Open a test window to check the graphics (see the [setup guide](development-setup.md), section 6). |
 
 Options may be given in any order. Paths on the command line are relative
@@ -252,6 +253,8 @@ maximum speed without it.
 | Step into | F11 | Executes one instruction; an interrupt that comes first is entered. |
 | Step over | F10 | Like step into, but `JSR` and `BRK` are executed as a whole, and so are interrupts. |
 | Step out | Shift+F11 | Runs until the current subroutine or interrupt handler returns. |
+| Run to cursor | Ctrl+F10 | Runs until the instruction selected in the disassembly. In the `MBANK` window it stops in the bank shown now. |
+| Toggle breakpoint | F9 | Sets or removes a breakpoint at the instruction selected in the disassembly. |
 | Reset | | The RES line: the program starts again at the reset vector; memory stays. A running program keeps running, a step still in progress is abandoned. |
 | NMI | | One NMI. |
 | IRQ | | The IRQ line is active while the button is held. |
@@ -260,6 +263,9 @@ maximum speed without it.
 
 The buttons that make no sense at the moment are greyed out: while the
 program runs only Pause, Reset, NMI, IRQ and the speed switch work.
+
+The shortcuts work also while typing into a field, e.g. into the terminal
+(section 3.6): none of them types a character.
 
 ### 3.2 Status bar
 
@@ -281,7 +287,52 @@ stop the program after the instruction that caused it. An undocumented or
 reserved opcode always stops. The defaults: messages for everything except
 `BRK`, no stops.
 
-### 3.4 Window layout
+### 3.4 Debugger panels
+
+**Registers.** A, X, Y, S, PC and P in hexadecimal, the PC with its label,
+and the flags as letters (`N V - B D I Z C`; a set flag is highlighted).
+While paused, click a value, type the new one in hexadecimal and press
+Enter (Esc or a click elsewhere cancels); click a flag to toggle it (B and
+the unused bit cannot be set). Below: the cycles since power-on and the
+**stopwatch**, which counts cycles from its *Reset* and shows them also in
+microseconds (at `CLOCK`, or at 1 MHz without it).
+
+**Disassembly.** The code around the PC: address, bytes, instruction, labels
+as lines above their instructions; the PC is marked `>` and highlighted. With
+*Follow PC* the view keeps the PC visible; the mouse wheel scrolls and *Go
+to* jumps to an address or label (both switch *Follow PC* off). Click a line
+to select it (the cursor for Ctrl+F10 and F9); click the left margin or
+double-click a line to set or remove a breakpoint (a red dot; grey if
+disabled). The right mouse button offers *Run to cursor*, *Toggle
+breakpoint*, *Breakpoint only in bank n* (in the `MBANK` window) and *Set PC
+here* (while paused).
+
+**Memory.** A hexadecimal and ASCII dump of the whole address space, 16 bytes
+per row. *Go to* jumps to an address or label. With `MBANK` the view is the
+*CPU view* (the window shows the selected bank) or a chosen bank. While
+paused, click a byte, type the new value in hexadecimal and press Enter; the
+next byte is then ready for typing. Only RAM can be changed (also banked RAM
+and RAM under the VGA areas, where the VGA gets the byte too); ROM, device
+registers and unused addresses are shown grey and cannot be changed — the
+memory view never touches the devices, so reading their registers here has
+no side effects.
+
+**Stack.** Page 1 from a few free bytes below S up to `$01FF`; `S>` marks
+where S points, the bytes above it are on the stack.
+
+**Breakpoints.** The breakpoints and watchpoints, each with a switch to
+enable it and *Delete*. New ones are entered by address or label (`$8400`,
+`_VGA_INIT`, `_CH_PTR+1`), with *any bank* or one bank of `MBANK`;
+watchpoints also with an optional end of the range and the kind (write, read
+or access). A breakpoint or watchpoint at a label finds its address again
+after a power cycle; one whose label is gone shows *label unknown* and does
+not stop.
+
+**Trace.** The last 1000 executed instructions and interrupts, newest at the
+bottom: cycle, bank, PC with label, A X Y S and the flags before the step,
+and the instruction as it was executed. *Clear* empties it.
+
+### 3.5 Window layout
 
 Panels can be docked inside the main window or dragged out as separate
 desktop windows (Dear ImGui docking and multi-viewport). A dragged-out panel
@@ -299,8 +350,58 @@ the window is always fully visible:
 - Otherwise, e.g. when the window was on an external monitor that is not
   connected now, the desktop places the window, made smaller if it is larger
   than the main monitor.
+
 *View → Reset layout* puts the panels back to the default places; *View →
-Messages* shows or hides the messages panel. The default places are used
-only when a configuration has no saved layout yet: a panel added by a newer
-version of the emulator first appears as a separate window; *View → Reset
-layout* docks it.
+Messages* (and the other items, also the peripheral windows) shows or hides
+a panel.
+
+By default the registers and the stack are on the left, the disassembly in
+the middle, the VGA display (in front) and the memory as tabs on the right,
+and at the bottom as tabs the messages (in front), the windows of the other
+peripherals, the trace and the breakpoints. The default places are used only
+when a configuration has no saved layout yet: a panel added by a newer
+version of the emulator, or the window of a peripheral added to the
+configuration, first appears as a separate window; *View → Reset layout*
+docks it.
+
+### 3.6 Peripheral windows
+
+Every peripheral of the configuration has its own window (*View* menu),
+titled with its type and address range, e.g. `6522 VIA ($8000-$80FF)`.
+
+**VGA4 (320 x 240).** The picture of the VGA adapter, made anew in every
+frame from its video RAM. *Scale* enlarges it by a whole factor (1 to 8;
+the default is `VGA_SCALE`); the pixels stay sharp. A picture larger than
+the window can be scrolled, or drag the window out of the main window and
+enlarge it.
+
+**6551 ACIA.** The registers (status, command, control, the receiver data
+register), the line settings the program chose (e.g. `19200 baud, 8N1`) and
+the device:
+
+- With a serial device: its name and whether it is connected (after an error
+  it stays disconnected until a power cycle).
+- Without one, the window is the **terminal**. Above: the bytes the ACIA sent,
+  as text: printable ASCII as it is, CR returns to the start of the line, LF
+  starts a new line, backspace moves one character back, any other byte is
+  shown as `<XX>` in hexadecimal; the last 1000 lines are kept. Below: the
+  input line. Click it (or the text) and type: every key goes to the ACIA's
+  receiver at once (the input line stays empty; the program's echo shows in
+  the text above). Enter sends CR (`$0D`), Backspace `$08`, Esc `$1B`;
+  characters outside ASCII are sent as `?`. Pasted text is sent too. *Clear*
+  empties the text. The bytes are received at the pace of the baud rate and
+  only while the program runs.
+
+**6522 VIA.** The IRQ state, then the pins of ports A and B (side by side
+when the window is wide enough), bit 7 first, as in the mockup: the
+direction (`I` input, `O` output, set by the data direction registers), the
+name, and the level as a dot: a high input green, a high output amber, a low
+pin grey. Next to the port name is the value of its pins in hexadecimal.
+Click the dot of an input to switch its level (inputs are high until
+switched); outputs follow the program. Hovering over a dot shows the pin and
+its level. Below: the registers (ORB, ORA, DDRB, DDRA, timer 1 counter and
+latch, timer 2 counter, SR, ACR, PCR, IFR, IER).
+
+**MBANK.** The selected bank and the number of banks, the address of the
+register and of the window, and the banks in a row with the selected one in
+brackets.

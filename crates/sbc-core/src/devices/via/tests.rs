@@ -318,3 +318,16 @@ fn peek_does_not_clear_flags() {
     assert_ne!(via.registers().ifr & irq::T1, 0);
     assert_eq!(via.peek(reg::IER), 0x80);
 }
+
+#[test]
+fn outside_levels_can_be_read_back() {
+    let mut via = Via::new();
+    assert_eq!(
+        (via.port_a_input(), via.port_b_input()),
+        (0xFF, 0xFF),
+        "1 until set"
+    );
+    via.set_port_a_input(0x5A);
+    via.set_port_b_input(0x0F);
+    assert_eq!((via.port_a_input(), via.port_b_input()), (0x5A, 0x0F));
+}

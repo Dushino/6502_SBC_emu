@@ -62,6 +62,13 @@ impl fmt::Display for LoadError {
 impl std::error::Error for LoadError {}
 
 impl Bus {
+    /// Whether `address` is RAM (also banked or a `RAM BANK` area, also
+    /// under a VGA area): the memory that [`Bus::load`] and the debugger's
+    /// memory editing may change.
+    pub fn is_ram(&self, address: u16) -> bool {
+        self.non_ram(address).is_none()
+    }
+
     /// What lies at `address`, if it is not writable memory.
     fn non_ram(&self, address: u16) -> Option<String> {
         let (index, _) = self.locate(address);
@@ -297,6 +304,17 @@ mod tests {
             "segment $F000-$F000: address $F000 is ROM, not RAM"
         );
         assert_eq!(bus.vga().unwrap().area(VgaArea::Font)[0], 0x00);
+    }
+
+    #[test]
+    fn ram_is_told_apart() {
+        let bus = g3_vga_bus();
+        assert!(bus.is_ram(0x0000), "the banked window");
+        assert!(bus.is_ram(0x6800), "RAM BANK 0 under VGA_TEXT");
+        assert!(!bus.is_ram(0x8000), "a device");
+        assert!(!bus.is_ram(0x8200), "the MBANK register");
+        assert!(!bus.is_ram(0x8300), "unmapped");
+        assert!(!bus.is_ram(0xF000), "ROM under VGA_FONT");
     }
 
     #[test]

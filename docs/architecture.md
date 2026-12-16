@@ -95,19 +95,56 @@ SER-1).
 | --- | --- |
 | `main.rs` | Entry point: gets an `Action` from `cli::parse` and carries it out, sets the exit code |
 | `cli.rs` | Command-line handling as a pure function `parse(args) -> Action`, so it can be tested without a process; `check` (`--check`) |
-| `platform.rs` | SDL3 window, OpenGL, Dear ImGui with docking and multi-viewport, the frame loop; runs an `App` (`start`, `frame`, `stop`) |
+| `platform.rs` | SDL3 window, OpenGL, Dear ImGui with docking and multi-viewport, the frame loop; runs an `App` (`start`, `frame`, `stop`); textures for pictures (`create_texture`, `update_texture`, `sharp_image`) |
 | `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar; `run` starts it from the command line |
 | `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the maximum speed switch; `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar |
 | `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts |
 | `status.rs` | Texts of the status bar: cycles, speed, address with label, command, reason of a stop |
 | `messages_panel.rs` | The messages panel and the settings of the automatic stops and warnings |
+| `panel.rs` | What the panels share: their window (closable, `PANEL_MIN_SIZE`), `parse_hex` for values, cell editing (`Editing`, `edit_field`) |
+| `registers_panel.rs` | Registers and flags (editable while paused), cycles and stopwatch |
+| `disassembly_panel.rs` | Disassembly around the PC or a chosen address: `lines`, `fitting` (labels take rows), `top_with`, `scroll`; breakpoint markers, cursor, context menu |
+| `memory_panel.rs` | Hex and ASCII dump of the CPU view or a bank (`View`, `read`, `write_bank`); RAM editing through `Session::poke` |
+| `stack_panel.rs` | Page 1 around S (`rows`) |
+| `points_panel.rs` | Breakpoints and watchpoints: lists and entry fields |
+| `trace_panel.rs` | The trace as rows (`rows`), newest at the bottom |
+| `peripherals.rs` | The windows of the peripherals the machine has (`Peripherals`): found among `Bus::devices`, the VGA and the `MBANK` item of the configuration; their keys for the default layout and the *View* menu |
+| `vga_window.rs` | The VGA picture: `Vga::render` into a texture every frame, scaled by a whole factor (`picture_size`) |
+| `acia_window.rs` | ACIA registers, line settings and device; the terminal: `TerminalScreen` (bytes sent as text), typed keys through a character filter (`TypedBytes`) into the `TerminalBuffer` |
+| `via_window.rs` | VIA pins (`pins`, `level_color`), clicks on inputs (`toggled` → `Via::set_port_a_input`/`set_port_b_input` through `Session::device_mut`), registers, IRQ |
+| `mbank_window.rs` | The selected bank (`bank_row`) |
 | `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui) and `….window` (position, size and maximised state of the main window, `WindowGeometry`, which Dear ImGui does not keep); whether a saved position lies on a screen |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
 
 The logic of the window lives in modules without drawing (`session`,
-`controls`, `status`, `layout`, the rows of `messages_panel`), so it is
-unit-tested; the drawing is checked by a smoke test (`tests/main_window.rs`,
-SDL's `offscreen` driver) and by the manual check UI-2.
+`controls`, `status`, `layout`) or in plain functions of the panel modules
+(formatting rows, parsing input, what may be edited), so it is
+unit-tested; the drawing is checked by smoke tests (`tests/main_window.rs`,
+SDL's `offscreen` driver) and by the manual checks UI-2 to UI-4. With
+`--frames n --screenshot file.ppm` the emulator saves the picture of its last
+frame (read back with `glReadPixels`), so the drawing can also be looked at
+without a screen.
+
+The panels change the machine only through `Session`: `set_registers` and
+`poke` work only while paused; `poke` writes through `Bus::load` (one-byte
+segment), so it records no bus events, reaches the VGA video RAM and refuses
+ROM, device registers and unmapped addresses (`Bus::is_ram` tells them apart
+for drawing). Breakpoints and watchpoints are added through `Session` too,
+which passes the labels and the bus. Run to cursor and F9 need the
+disassembly's cursor, so the main window carries them out.
+
+The peripheral windows read their device through `Bus::devices` (by its
+`ItemId`) and change it only through `Session::device_mut` (the VIA's outside
+input levels). The terminal of an ACIA shares the `TerminalBuffer` with the
+`TerminalLink` (`Rc<RefCell<…>>`): the window takes the bytes sent and queues
+the keys typed; the ACIA receives them at the pace of its baud rate.
+
+Dear ImGui orders the tabs of a dock node by the frame each window was first
+drawn in, and of those drawn in the same frame by drawing order; it shows
+the first one, unless the window with the keyboard focus is in that node
+(new windows take the focus, so the last one drawn has it). The main window
+therefore draws the windows in the order of their tabs (VGA before Memory,
+Messages first at the bottom) and the disassembly, alone in its node, last.
 
 #### The run loop (decision D3)
 
@@ -733,9 +770,14 @@ could become too small to grab (found in the manual check UI-2). Panels that
 are not docked keep at least `PANEL_MIN_SIZE` (320 × 120).
 
 A texture (for example the VGA picture) is a `glow::Texture` updated with
-`tex_sub_image_2d` and shown with `ui.image`. Textures are shared between the
-OpenGL contexts of all desktop windows, so a window with a texture can be
-dragged out of the main window.
+`tex_sub_image_2d` and shown with `platform::sharp_image`. The OpenGL
+renderer of Dear ImGui samples every texture through a sampler object of its
+own (linear filtering), which overrides the texture's `NEAREST` filter;
+`sharp_image` therefore puts the renderer's standard callbacks *nearest
+sampler* before the picture and *linear sampler* after it into the draw
+list. The smoke test checks that the VGA colours in the screenshot are exact.
+Textures are shared between the OpenGL contexts of all desktop windows, so a
+window with a texture can be dragged out of the main window.
 
 `unsafe` code in `sbc-emu` is limited to OpenGL calls and the backend
 initialisation; every `unsafe` block has a `SAFETY` comment explaining why it

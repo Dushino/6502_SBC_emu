@@ -15,6 +15,11 @@ pub enum Control {
     StepOver,
     /// Run until the current subroutine returns.
     StepOut,
+    /// Run until the instruction selected in the disassembly.
+    RunToCursor,
+    /// Set or remove a breakpoint at the instruction selected in the
+    /// disassembly.
+    ToggleBreakpoint,
     /// The RES line of the computer.
     Reset,
     /// One NMI edge.
@@ -45,6 +50,8 @@ impl Control {
             Control::StepInto => "Step into",
             Control::StepOver => "Step over",
             Control::StepOut => "Step out",
+            Control::RunToCursor => "Run to cursor",
+            Control::ToggleBreakpoint => "Toggle breakpoint",
             Control::Reset => "Reset",
             Control::Nmi => "NMI",
             Control::MaxSpeed => "Maximum speed",
@@ -60,6 +67,8 @@ impl Control {
             Control::StepInto => Some("F11"),
             Control::StepOver => Some("F10"),
             Control::StepOut => Some("Shift+F11"),
+            Control::RunToCursor => Some("Ctrl+F10"),
+            Control::ToggleBreakpoint => Some("F9"),
             Control::Quit => Some("Ctrl+Q"),
             Control::Reset | Control::Nmi | Control::MaxSpeed => None,
         }
@@ -73,9 +82,13 @@ impl Control {
     pub fn is_enabled(self, running: bool, has_clock: bool) -> bool {
         match self {
             Control::Pause => running,
-            Control::Run | Control::StepInto | Control::StepOver | Control::StepOut => !running,
+            Control::Run
+            | Control::StepInto
+            | Control::StepOver
+            | Control::StepOut
+            | Control::RunToCursor => !running,
             Control::MaxSpeed => has_clock,
-            Control::Reset | Control::Nmi | Control::Quit => true,
+            Control::Reset | Control::Nmi | Control::ToggleBreakpoint | Control::Quit => true,
         }
     }
 }
@@ -88,6 +101,8 @@ pub enum ShortcutKey {
     F5,
     /// F6
     F6,
+    /// F9
+    F9,
     /// F10
     F10,
     /// F11
@@ -101,6 +116,8 @@ pub fn control_for_key(key: ShortcutKey, shift: bool, ctrl: bool) -> Option<Cont
     match (key, shift, ctrl) {
         (ShortcutKey::F5, false, false) => Some(Control::Run),
         (ShortcutKey::F6, false, false) => Some(Control::Pause),
+        (ShortcutKey::F9, false, false) => Some(Control::ToggleBreakpoint),
+        (ShortcutKey::F10, false, true) => Some(Control::RunToCursor),
         (ShortcutKey::F10, false, false) => Some(Control::StepOver),
         (ShortcutKey::F11, false, false) => Some(Control::StepInto),
         (ShortcutKey::F11, true, false) => Some(Control::StepOut),
@@ -118,7 +135,9 @@ mod tests {
         let keys = [
             (ShortcutKey::F5, false, false),
             (ShortcutKey::F6, false, false),
+            (ShortcutKey::F9, false, false),
             (ShortcutKey::F10, false, false),
+            (ShortcutKey::F10, false, true),
             (ShortcutKey::F11, false, false),
             (ShortcutKey::F11, true, false),
             (ShortcutKey::Q, false, true),
@@ -132,7 +151,7 @@ mod tests {
         }
         assert_eq!(control_for_key(ShortcutKey::Q, false, false), None);
         assert_eq!(control_for_key(ShortcutKey::F5, true, false), None);
-        assert_eq!(control_for_key(ShortcutKey::F10, false, true), None);
+        assert_eq!(control_for_key(ShortcutKey::F10, true, true), None);
     }
 
     #[test]
@@ -157,6 +176,13 @@ mod tests {
                 Control::Nmi
             ]
         );
+    }
+
+    #[test]
+    fn cursor_controls() {
+        assert!(Control::RunToCursor.is_enabled(false, true));
+        assert!(!Control::RunToCursor.is_enabled(true, true));
+        assert!(Control::ToggleBreakpoint.is_enabled(true, true));
     }
 
     #[test]
