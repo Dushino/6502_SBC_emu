@@ -13,19 +13,33 @@ mod tests;
 
 pub use timing::{Pacer, SpeedMeter};
 
-use crate::bus::{Bus, BusEvent};
+use crate::bus::{Bus, BusEvent, DeviceWarning, ItemId};
 use crate::cpu::{Cpu, CpuKind, Step};
 
-/// A bus event with the moment it happened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What happened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventKind {
+    /// Something on the bus, e.g. an access to an unmapped address.
+    Bus(BusEvent),
+    /// A warning of a device, e.g. a transmit overrun of the ACIA.
+    Device {
+        /// The configuration item of the device.
+        item: ItemId,
+        /// The warning.
+        warning: DeviceWarning,
+    },
+}
+
+/// An event with the moment it happened.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachineEvent {
     /// Cycle count of the machine when the step that caused the event began.
     pub cycle: u64,
     /// Address of the instruction (or the program counter at the start of
     /// the interrupt sequence) that caused the event.
     pub pc: u16,
-    /// What happened on the bus.
-    pub event: BusEvent,
+    /// What happened.
+    pub kind: EventKind,
 }
 
 /// Why [`Machine::run`] ended before its cycle budget was used up.
@@ -171,10 +185,22 @@ impl Machine {
         std::mem::take(&mut self.events)
     }
 
-    /// Moves the bus events of the last step into `events`.
+    /// Moves the bus events and device warnings of the last step into
+    /// `events`.
     fn collect_events(&mut self, pc: u16, cycle: u64) {
         for event in self.bus.take_events() {
-            self.events.push(MachineEvent { cycle, pc, event });
+            self.events.push(MachineEvent {
+                cycle,
+                pc,
+                kind: EventKind::Bus(event),
+            });
+        }
+        for (item, warning) in self.bus.take_device_warnings() {
+            self.events.push(MachineEvent {
+                cycle,
+                pc,
+                kind: EventKind::Device { item, warning },
+            });
         }
     }
 }

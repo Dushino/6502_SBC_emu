@@ -25,6 +25,9 @@ use crate::cpu::CpuKind;
 pub const DEFAULT_VGA_SCALE: u32 = 2;
 /// Largest `VGA_SCALE`.
 pub const MAX_VGA_SCALE: u32 = 8;
+/// CPU clock assumed for the timing of peripherals (e.g. ACIA bit times)
+/// when the configuration has no `CLOCK`.
+pub const NOMINAL_CLOCK_HZ: u64 = 1_000_000;
 
 /// Where an error was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,17 +94,25 @@ pub struct Located<T> {
 }
 
 /// A peripheral chip of the configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeviceKind {
     /// 6522 VIA.
     Via,
+    /// 6551 ACIA (W65C51N).
+    Acia {
+        /// The serial device; `None` connects the terminal window.
+        device: Option<ConfigPath>,
+        /// A fixed speed of the serial device (`BAUD <n>`).
+        baud: Option<u32>,
+    },
 }
 
 impl DeviceKind {
     /// Name of the chip for people.
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &'static str {
         match self {
             DeviceKind::Via => "6522 VIA",
+            DeviceKind::Acia { .. } => "6551 ACIA",
         }
     }
 }

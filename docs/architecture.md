@@ -53,7 +53,8 @@ error.
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
-| `devices/` | Peripheral chips: `Via` (6522) |
+| `devices/` | Peripheral chips: `Via` (6522), `Acia` (6551) |
+| `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`) |
 | `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
 
 ### sbc-host
@@ -135,6 +136,10 @@ A peripheral chip implements the `Device` trait: `name`, `register_count`,
 `read` (may have side effects), `peek` (none), `write`, `as_any` and
 `as_any_mut`, and optionally `tick`, `irq` and `reset`. The bus passes the
 register number, already reduced by the low address bits.
+
+A device may report warnings (`take_warnings`, a `DeviceWarning` with a
+`DeviceWarningKind` and a message), e.g. the ACIA's transmit overrun. The
+machine collects them after every step together with the bus events.
 
 `Bus::devices()` lists the devices with the `ItemId` that added them and
 their address range; `Bus::device_mut(item)` gives access to one. To reach
@@ -247,7 +252,7 @@ Specification, sections 7.1 and 8.
 | `reset()` | RES line: devices and bank switch, then the CPU; memory kept |
 | `trigger_nmi()` | NMI button: one edge |
 | `set_irq_button(pressed)` | IRQ button |
-| `take_events()` | Bus events as `MachineEvent`s with the instruction address and the cycle count |
+| `take_events()` | Bus events and device warnings as `MachineEvent`s (`EventKind::Bus` or `EventKind::Device`) with the instruction address and the cycle count |
 
 Before every step the CPU's IRQ input is set from the wired AND of all
 device IRQ outputs and the IRQ button (`irq_active()`). Devices are
@@ -312,6 +317,27 @@ except the timer counters and latches and the shift register.
 `via_timer.rs` runs the BIOS's timer set-up on the whole machine and checks
 101 interrupts spaced 61,250 ± 3 cycles (the ± comes from the 3-cycle wait
 loop).
+
+### 6551 ACIA (`devices/acia/`)
+
+Specification, section 7.6.
+
+The ACIA reaches the outside world only through a `SerialLink`
+(`send`, `receive` without blocking, `configure`). The configuration
+connects it to a `TerminalLink` for now; the host crate will add serial
+ports (plan step 15).
+
+| Part | Model |
+| --- | --- |
+| Line settings | From the control and command registers: `LineSettings` (baud rate, data bits, parity, stop bits). On a change the link is told (`configure`); a link that cannot follow returns a message, which becomes an `AciaUnsupportedBaudRate` warning. |
+| Frame time | `BaudRate::cycles_for_half_bits`: the 6551 generator runs at 1.8432 MHz / 16 / divisor; frame bits × divisor × CPU clock / 115200, rounded up. 19200 baud 8N1 at 6.125 MHz: 3191 cycles. The CPU clock is the configured `CLOCK`, or 1 MHz without it. |
+| Transmitter | A written byte goes to the link at once (masked to the data bits); the transmitter stays busy for one frame time. A write while busy is an `AciaTransmitOverrun` warning; the byte is still sent. The status bit TDRE always reads 1 (W65C51N). |
+| Receiver | While DTR is on, the link is asked for a byte (when idle, every quarter frame); the byte is complete one frame time later. RDRF set; if it was already set, the overrun bit is set and the new byte lost. The receiver interrupt sets the IRQ status bit, cleared by reading the status. |
+| Resets | Programmed reset (write to the status register): command bits 0-4 and overrun cleared. RES: command and control registers zero. |
+
+The terminal is a `TerminalLink` sharing a `TerminalBuffer` (bytes the ACIA
+sent, keys typed) through `Rc<RefCell<…>>` with the future window; reach it
+from the ACIA with `acia.link().as_any().downcast_ref::<TerminalLink>()`.
 
 ## File formats (`sbc-core::formats`)
 

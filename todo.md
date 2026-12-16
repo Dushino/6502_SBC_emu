@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 10 of the plan: 6551 ACIA (W65C51N)
+- [ ] Step 11 of the plan: VGA4
 
 ## Environment
 
@@ -13,7 +13,8 @@ _Nothing pending._
 
 ## Open questions
 
-_None._
+- [ ] W65C51N transmitter interrupt (command bits 2-3 = `01`): not emulated now, because the
+      real chip cannot be used with it. Should the emulator warn when a program enables it?
 
 ## Deferred
 
@@ -34,6 +35,8 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 10: 6551 ACIA W65C51N (`sbc-core::devices::Acia`), serial link interface and
+      terminal back end (`sbc-core::serial`), device warnings, `ACIA` in the configuration
 - [x] Plan step 9: 6522 VIA part 1 (`sbc-core::devices::Via`: ports, timers, interrupts),
       `VIA` in the configuration, `Device::as_any`, `Bus::devices`; BIOS 100 Hz timer test
 - [x] Plan step 8: configuration file and command line (`sbc-core::config`, `sbc-emu --check`);

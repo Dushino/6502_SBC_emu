@@ -220,11 +220,20 @@ fn bus_events_carry_pc_and_cycle() {
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].pc, 0xC001);
     assert_eq!(events[0].cycle, 7 + 2);
-    assert_eq!(events[0].event.kind, BusEventKind::UnmappedRead);
-    assert_eq!(events[0].event.address, 0x9000);
+    let EventKind::Bus(event) = &events[0].kind else {
+        panic!("expected a bus event");
+    };
+    assert_eq!(event.kind, BusEventKind::UnmappedRead);
+    assert_eq!(event.address, 0x9000);
     assert_eq!(events[1].pc, 0xC004);
     assert_eq!(events[1].cycle, 7 + 2 + 4);
-    assert_eq!(events[1].event.kind, BusEventKind::RomWrite);
+    assert!(matches!(
+        &events[1].kind,
+        EventKind::Bus(BusEvent {
+            kind: BusEventKind::RomWrite,
+            ..
+        })
+    ));
     assert!(machine.take_events().is_empty());
 }
 

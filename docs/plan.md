@@ -48,7 +48,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 7 | File formats | A4 | done |
 | 8 | Configuration file and command line | A3 | done |
 | 9 | 6522 VIA, part 1: ports, timers, interrupts | A5 | done |
-| 10 | 6551 ACIA (W65C51N) | A5 | planned |
+| 10 | 6551 ACIA (W65C51N) | A5 | done |
 | 11 | VGA4 | A5 | planned |
 | 12 | Debugger core, part 1: disassembler, execution control, breakpoints | A8 | planned |
 | 13 | Debugger core, part 2: watchpoints, warnings, trace, stopwatch | A8 | planned |

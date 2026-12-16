@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::address::AddressRange;
 use crate::cpu::CpuKind;
+use crate::serial::USUAL_PORT_RATES;
 
 use super::{
     Config, ConfigError, ConfigPath, DEFAULT_VGA_SCALE, DeviceKind, LoadItem, Located,
@@ -12,11 +13,10 @@ use super::{
 
 /// Address item types that are recognised but not implemented yet, with the
 /// step of the implementation plan that brings them.
-const LATER_TYPES: [(&str, &str); 10] = [
+const LATER_TYPES: [(&str, &str); 9] = [
     ("PIA", "plan step 23"),
     ("CIA", "plan step 24"),
     ("RIOT", "deferred, see todo.md"),
-    ("ACIA", "plan step 10"),
     ("PORT_IN", "plan step 22"),
     ("PORT_OUT", "plan step 22"),
     ("VGA_TEXT", "plan step 11"),
@@ -357,6 +357,10 @@ impl Collector<'_> {
                 range,
                 kind: DeviceKind::Via,
             },
+            "ACIA" => MapItem::Device {
+                range,
+                kind: self.acia(cursor)?,
+            },
             "MBANK" => {
                 let mask = cursor.byte("bank mask")?;
                 let window = cursor.range()?;
@@ -376,6 +380,42 @@ impl Collector<'_> {
         cursor.expect_end()?;
         self.items.push(Located { line, value: item });
         Ok(())
+    }
+}
+
+impl Collector<'_> {
+    /// The parameters of `ACIA`: `[<serial-device>] [BAUD <n>]`.
+    fn acia(&self, cursor: &mut Cursor) -> Result<DeviceKind, String> {
+        let mut device = None;
+        if !cursor.at_end() {
+            let start = cursor.position;
+            let word = cursor.token().unwrap_or_default();
+            cursor.position = start;
+            if !word.eq_ignore_ascii_case("BAUD") {
+                device = Some(self.config_path(cursor.path()?));
+            }
+        }
+        let baud = if cursor.optional_keyword("BAUD")? {
+            let rate = cursor.number()?;
+            if !USUAL_PORT_RATES
+                .iter()
+                .any(|&usual| u64::from(usual) == rate)
+            {
+                return Err(format!(
+                    "BAUD {rate} is not a usual rate; use one of {}",
+                    USUAL_PORT_RATES.map(|rate| rate.to_string()).join(", ")
+                ));
+            }
+            Some(rate as u32)
+        } else {
+            None
+        };
+        if device.is_none() && baud.is_some() {
+            return Err(
+                "BAUD needs a serial device, e.g. `ACIA /dev/ttyUSB0 BAUD 19200`".to_string(),
+            );
+        }
+        Ok(DeviceKind::Acia { device, baud })
     }
 }
 

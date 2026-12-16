@@ -90,7 +90,7 @@ the file name and line number and the emulator exits with a non-zero exit code.
 | Item | Meaning |
 | --- | --- |
 | `CPU 6502` or `CPU 65C02` | CPU type. Mandatory. |
-| `CLOCK <frequency>` | CPU clock, e.g. `CLOCK 6.125MHz`, `CLOCK 500kHz`, `CLOCK 6125000` (units Hz, kHz, MHz; a whole number of hertz). Optional; without it the emulator runs at maximum speed. |
+| `CLOCK <frequency>` | CPU clock, e.g. `CLOCK 6.125MHz`, `CLOCK 500kHz`, `CLOCK 6125000` (units Hz, kHz, MHz; a whole number of hertz). Optional; without it the emulator runs at maximum speed and the timing of peripherals (e.g. ACIA bit times) assumes 1 MHz. |
 | `VGA_SCALE <n>` | Initial size of the VGA window: one VGA pixel is shown as n×n screen pixels, 1 to 8. Optional, default 2. |
 | `LABELS <file>` | Load debugger labels. May be repeated. |
 | `LOAD <file.com> BANK <n>` | Load an Atari `.com` program into RAM bank n. Without `MBANK` in the configuration: `LOAD <file.com>`. May be repeated. |
@@ -283,7 +283,12 @@ decided much later (section 14).
   program has read the previous one, the overrun status bit is set, as on the
   real chip. The receive interrupt works as on the real chip.
 - **Modem lines:** DCD, DSR and CTS are always active. DTR and RTS are not
-  passed to the connected device.
+  passed to the connected device. Without DTR (command bit 0) the receiver
+  waits and no interrupt is requested.
+- **Transmitter control:** with command bits 2-3 = `00` (transmitter off)
+  or `11` (break), written bytes are not sent. Receiver echo mode is
+  emulated. The transmitter interrupt (bits 2-3 = `01`) is not emulated:
+  the W65C51N cannot be used with it.
 - **Connection** (parameter `<serial-device>`):
   - With a serial device (e.g. `/dev/ttyUSB0`, preferably a stable
     `/dev/serial/by-id/...` path) the ACIA is connected to it. The emulator

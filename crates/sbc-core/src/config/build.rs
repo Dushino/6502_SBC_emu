@@ -5,17 +5,34 @@ use std::path::{Path, PathBuf};
 
 use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
-use crate::devices::Via;
+use crate::devices::{Acia, Via};
 use crate::formats::{Labels, parse_com, parse_labels, rom_content};
 use crate::machine::Machine;
+use crate::serial::TerminalLink;
 
-use super::{Config, ConfigError, DeviceKind, FileSource, MapItem, Origin, parse_config};
+use super::{
+    Config, ConfigError, DeviceKind, FileSource, MapItem, NOMINAL_CLOCK_HZ, Origin, parse_config,
+};
 
-/// Creates the chip of a configuration item in its power-on state.
-fn create_device(kind: DeviceKind) -> Box<dyn Device> {
-    match kind {
+/// Creates the chip of a configuration item in its power-on state, in a
+/// machine with the CPU clock `clock_hz`.
+fn create_device(kind: &DeviceKind, clock_hz: u64) -> Result<Box<dyn Device>, String> {
+    Ok(match kind {
         DeviceKind::Via => Box::new(Via::new()),
-    }
+        DeviceKind::Acia { device: None, .. } => {
+            let (link, _buffer) = TerminalLink::new();
+            Box::new(Acia::new(clock_hz, Box::new(link)))
+        }
+        DeviceKind::Acia {
+            device: Some(path), ..
+        } => {
+            return Err(format!(
+                "serial device `{}`: serial devices are not implemented yet (plan step 15); \
+                 leave out the device to use the terminal",
+                path.written
+            ));
+        }
+    })
 }
 
 /// A `--load` argument of the command line.
@@ -127,7 +144,10 @@ pub fn power_on(
                 builder.add_bank_switch(*register, *mask, *window);
             }
             MapItem::Device { range, kind } => {
-                builder.add_device(*range, create_device(*kind));
+                let clock_hz = config.clock_hz.unwrap_or(NOMINAL_CLOCK_HZ);
+                let device = create_device(kind, clock_hz)
+                    .map_err(|message| config_error(Some(item.line), message))?;
+                builder.add_device(*range, device);
             }
         }
     }
@@ -285,7 +305,21 @@ pub fn summary(setup: &MachineSetup) -> String {
                 ));
             }
             MapItem::Device { range, kind } => {
-                lines.push((range.start(), format!("{range}  {}", kind.name())));
+                let connection = match kind {
+                    DeviceKind::Acia { device: None, .. } => ", terminal".to_string(),
+                    DeviceKind::Acia {
+                        device: Some(path),
+                        baud,
+                    } => match baud {
+                        Some(baud) => format!(", {} at {baud} baud", path.written),
+                        None => format!(", {}", path.written),
+                    },
+                    DeviceKind::Via => String::new(),
+                };
+                lines.push((
+                    range.start(),
+                    format!("{range}  {}{connection}", kind.name()),
+                ));
             }
         }
     }

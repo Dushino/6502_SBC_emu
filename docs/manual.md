@@ -88,7 +88,7 @@ peripherals, and the files loaded at power-on.
 | Item | Meaning | Default |
 | --- | --- | --- |
 | `CPU 6502` or `CPU 65C02` | The CPU: MOS 6502 (NMOS) or WDC 65C02. | mandatory |
-| `CLOCK <frequency>` | The CPU clock; the emulator keeps real time. Written as `6.125MHz`, `6.125 MHz`, `500kHz` or `6125000` (hertz). | maximum speed |
+| `CLOCK <frequency>` | The CPU clock; the emulator keeps real time. Written as `6.125MHz`, `6.125 MHz`, `500kHz` or `6125000` (hertz). Without it, the timing of peripherals (e.g. ACIA bit times) assumes 1 MHz. | maximum speed |
 | `VGA_SCALE <n>` | Size of the VGA window: one VGA pixel as n × n screen pixels, 1 to 8. | 2 |
 | `LABELS <file>` | Debugger labels from `ld65 -Ln`. May be repeated. | — |
 | `LOAD <file.com> [BANK <n>]` | Load an Atari `.com` program at power-on. `BANK` is required when the machine has `MBANK` and not allowed otherwise. May be repeated. | — |
@@ -116,8 +116,16 @@ Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
 | `ROM` | `<file> [OFFSET <n>]` | ROM with the content of a binary file, used from byte `OFFSET` (default 0). The rest of the file must fill the range exactly. Writes are ignored. |
 | `MBANK` | `<mask> <from> - <to>` | Bank switch: a write-only register at the item's range; the low bits selected by `<mask>` choose the bank shown in the window `<from> - <to>`. There are mask + 1 banks; the mask must be `$00`, `$01`, `$03`, `$07`, … `$FF`. Bank 0 after power-on and reset. |
 | `VIA` | — | 6522 VIA, 16 registers. Ports A and B, timers 1 and 2, interrupts. Input pins read as 1 until something drives them. The control lines CA1–CB2 and the shift register keep their register values but have no function yet (plan step 21). |
+| `ACIA` | `[<serial-device>] [BAUD <n>]` | 6551 ACIA as made by WDC (W65C51N), 4 registers. Without a serial device it is connected to the terminal (its window comes in plan step 18). Serial devices come in plan step 15. `BAUD <n>` fixes the speed of the serial device: 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600 or 115200. |
 
-Not implemented yet (the configuration reports them): `ACIA` (step 10), `VGA_TEXT`, `VGA_FG`, `VGA_BG`, `VGA_FONT` (step 11),
+The ACIA behaves like the W65C51N: the "transmitter empty" status bit is
+always 1, so the program must wait itself before writing the next byte. The
+emulator warns when a byte is written before the previous one was sent
+(the real chip would corrupt it). Received bytes arrive at the pace of the
+baud rate; a byte that arrives before the previous one was read is lost and
+the overrun bit is set, as on the real chip.
+
+Not implemented yet (the configuration reports them): `VGA_TEXT`, `VGA_FG`, `VGA_BG`, `VGA_FONT` (step 11),
 `PORT_IN`, `PORT_OUT` (step 22), `PIA` (step 23), `CIA` (step 24), `RIOT`
 (deferred).
 
@@ -132,6 +140,7 @@ $8200 - $82FF MBANK $07 $0000 - $3FFF       ; 8 banks of 16 KiB at $0000-$3FFF
 $4000 - $7FFF RAM BANK 0                    ; system process data: always bank 0
 
 $8000 - $80FF VIA                           ; system timer
+$8100 - $81FF ACIA                          ; terminal; later the ESP32 via a serial device
 $8400 - $FFFF ROM ../BIOS/out/bios.0 OFFSET $0400
 
 LABELS ../BIOS/out/bios.lbl
@@ -141,7 +150,8 @@ LABELS ../BIOS/out/bios.lbl
   under the I/O area, so the ROM item starts at `$8400` with offset `$0400`.
 - To try the machine without the bank 0 mirror, replace
   `$4000 - $7FFF RAM BANK 0` by `$4000 - $7FFF RAM`.
-- The ACIA and the VGA areas will be added as their steps are implemented.
+- The VGA areas will be added in plan step 11; the ACIA will be connected
+  to the ESP32 through the USB serial adapter in step 15.
 
 ### 2.5 Loading programs
 

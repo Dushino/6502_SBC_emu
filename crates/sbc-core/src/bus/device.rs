@@ -1,6 +1,31 @@
 //! The interface of peripheral chips connected to the bus.
 
 use std::any::Any;
+use std::fmt;
+
+/// Kinds of warnings a device reports (specification, section 9.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeviceWarningKind {
+    /// The ACIA got the next byte while still transmitting one.
+    AciaTransmitOverrun,
+    /// The program selected a baud rate the serial device does not support.
+    AciaUnsupportedBaudRate,
+}
+
+/// A warning reported by a device, e.g. a transmit overrun of the ACIA.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceWarning {
+    /// What happened, for the stop settings of the debugger.
+    pub kind: DeviceWarningKind,
+    /// Description for people.
+    pub message: String,
+}
+
+impl fmt::Display for DeviceWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
 
 /// A peripheral chip connected to the bus, e.g. a 6522 VIA.
 ///
@@ -34,6 +59,11 @@ pub trait Device {
 
     /// Hardware reset, as by the RES line of the computer.
     fn reset(&mut self) {}
+
+    /// Returns and clears the warnings since the last call.
+    fn take_warnings(&mut self) -> Vec<DeviceWarning> {
+        Vec::new()
+    }
 
     /// The device as [`Any`], to reach the concrete chip (e.g. for its
     /// window): `device.as_any().downcast_ref::<Via>()`.

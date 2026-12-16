@@ -210,8 +210,20 @@ fn error_messages_name_the_file_and_line() {
             "/machines/g3.cfg:2: unknown type `RAMM`; types: RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
         ),
         (
-            "CPU 6502\n$8100-$81FF ACIA",
-            "/machines/g3.cfg:2: ACIA is not implemented yet (plan step 10)",
+            "CPU 6502\n$6800-$6FFF VGA_TEXT",
+            "/machines/g3.cfg:2: VGA_TEXT is not implemented yet (plan step 11)",
+        ),
+        (
+            "CPU 6502\n$8100-$81FF ACIA BAUD 19200",
+            "/machines/g3.cfg:2: BAUD needs a serial device, e.g. `ACIA /dev/ttyUSB0 BAUD 19200`",
+        ),
+        (
+            "CPU 6502\n$8100-$81FF ACIA /dev/ttyUSB0 BAUD 7200",
+            "/machines/g3.cfg:2: BAUD 7200 is not a usual rate; use one of 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600, 115200",
+        ),
+        (
+            "CPU 6502\n$8100-$81FF ACIA /dev/ttyUSB0 19200",
+            "/machines/g3.cfg:2: expected `BAUD` or the end of the line, found `19200`",
         ),
         (
             "CPU 6502\n$8000-$80FF VIA BANK 1",
@@ -576,4 +588,93 @@ fn via_is_built_and_described() {
             .is_some()
     );
     assert!(summary(&setup).contains("  $8000-$80FF  6522 VIA\n"));
+}
+
+#[test]
+fn acia_parameters() {
+    let config = parse(
+        "CPU 65C02\n\
+         $8100 - $81FF ACIA\n\
+         $8200 - $82FF ACIA /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0\n\
+         $8300 - $83FF ACIA \"/dev/my port\" baud 19200\n",
+    )
+    .unwrap();
+    let kinds: Vec<&DeviceKind> = config
+        .items
+        .iter()
+        .map(|item| match &item.value {
+            MapItem::Device { kind, .. } => kind,
+            other => panic!("expected a device, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        kinds[0],
+        &DeviceKind::Acia {
+            device: None,
+            baud: None
+        }
+    );
+    let DeviceKind::Acia { device, baud } = kinds[1] else {
+        panic!()
+    };
+    assert_eq!(
+        device.as_ref().unwrap().written,
+        "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
+    );
+    assert_eq!(*baud, None);
+    let DeviceKind::Acia { device, baud } = kinds[2] else {
+        panic!()
+    };
+    assert_eq!(device.as_ref().unwrap().written, "/dev/my port");
+    assert_eq!(*baud, Some(19200));
+}
+
+#[test]
+fn acia_with_terminal_is_built() {
+    use crate::devices::Acia;
+    use crate::serial::TerminalLink;
+
+    let mut files = g3_files();
+    files.add(
+        CONFIG_FILE,
+        "CPU 65C02\nCLOCK 6.125MHz\n$0000-$7FFF RAM\n$8100 - $81FF ACIA\n$8400-$FFFF ROM ../bios/bios.0 OFFSET $400\n",
+    );
+    let setup = power_on(&options(), &files).unwrap();
+    let entry = setup.machine.bus().devices().next().unwrap();
+    let acia = entry.device.as_any().downcast_ref::<Acia>().unwrap();
+    assert!(
+        acia.link()
+            .as_any()
+            .downcast_ref::<TerminalLink>()
+            .is_some()
+    );
+    assert!(summary(&setup).contains("  $8100-$81FF  6551 ACIA, terminal\n"));
+}
+
+#[test]
+fn acia_clock_defaults_to_1_mhz() {
+    use crate::devices::Acia;
+    use crate::devices::acia::reg;
+
+    let mut files = g3_files();
+    files.add(
+        CONFIG_FILE,
+        "CPU 65C02\n$8100 - $81FF ACIA\n$8400-$FFFF ROM ../bios/bios.0 OFFSET $400\n",
+    );
+    let mut setup = power_on(&options(), &files).unwrap();
+    let item = setup.machine.bus().devices().next().unwrap().item;
+    let device = setup.machine.bus_mut().device_mut(item).unwrap();
+    device.write(reg::CONTROL, 0x1E); // 9600 baud, 8N1
+    let acia = device.as_any().downcast_ref::<Acia>().unwrap();
+    assert_eq!(acia.frame_cycles(), 1042, "10 bits at 9600 baud and 1 MHz");
+}
+
+#[test]
+fn serial_devices_come_later() {
+    let mut files = g3_files();
+    files.add(CONFIG_FILE, "CPU 65C02\n$8100 - $81FF ACIA /dev/ttyUSB0\n");
+    assert_eq!(
+        power_on_error(&options(), &files),
+        "/machines/g3.cfg:2: serial device `/dev/ttyUSB0`: serial devices are not implemented yet (plan step 15); leave out the device to use the terminal"
+    );
 }

@@ -14,6 +14,7 @@ pub mod cpu;
 pub mod devices;
 pub mod formats;
 pub mod machine;
+pub mod serial;
 
 #[cfg(test)]
 mod test_support;

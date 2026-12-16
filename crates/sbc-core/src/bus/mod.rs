@@ -19,7 +19,7 @@ mod load;
 mod tests;
 
 pub use builder::BusBuilder;
-pub use device::Device;
+pub use device::{Device, DeviceWarning, DeviceWarningKind};
 pub use error::{ItemId, MapError, MapErrorKind};
 pub use event::{BusEvent, BusEventKind};
 pub use load::LoadError;
@@ -269,6 +269,18 @@ impl Bus {
     /// Returns and clears the events recorded since the last call.
     pub fn take_events(&mut self) -> Vec<BusEvent> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Returns and clears the warnings of all devices, with the item of the
+    /// device that reported each.
+    pub fn take_device_warnings(&mut self) -> Vec<(ItemId, DeviceWarning)> {
+        let mut warnings = Vec::new();
+        for (device, &(item, _)) in self.devices.iter_mut().zip(&self.device_places) {
+            for warning in device.take_warnings() {
+                warnings.push((item, warning));
+            }
+        }
+        warnings
     }
 
     /// All devices with their places, in the order they were added.
