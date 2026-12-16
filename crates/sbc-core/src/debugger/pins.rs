@@ -88,7 +88,7 @@ impl std::fmt::Display for PinPointError {
 
 /// The device of `item` for people, and the position of `pin` among its
 /// pins.
-fn find(bus: &Bus, item: ItemId, pin: &str) -> Result<(String, usize), PinPointError> {
+pub(super) fn find(bus: &Bus, item: ItemId, pin: &str) -> Result<(String, usize), PinPointError> {
     let entry = bus
         .devices()
         .find(|entry| entry.item == item)

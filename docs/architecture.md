@@ -51,7 +51,7 @@ error.
 | `bus/` | The address space: `Bus`, `BusBuilder`, the `Device` trait, bus events and layout errors |
 | `cpu/` | The CPU: `Cpu`, the `CpuBus` trait, opcode tables, `FlatMemory` for tests |
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
-| `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, `Watchpoints`, `PinPoints`, events and `Messages`, `Trace`, `Stopwatch`, the disassembler, `Location` (address or label entered by the user) |
+| `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, `Watchpoints`, `PinPoints`, events and `Messages`, `Trace`, `Stopwatch`, the logic analyser (`analyzer/`: `Analyzer`, `Recording`, the trigger, `write_vcd`), the disassembler, `Location` (address or label entered by the user) |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
 | `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Cia` (6526), `Acia` (6551), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
@@ -498,7 +498,11 @@ watched ones one cycle at a time, comparing their pins after every cycle;
 so a pulse of one cycle (CA2 in pulse mode) gives two edges, and only the
 watched devices cost more time. Measured on the development machine (a
 loop of `NOP`s, one VIA): about 15 ns per cycle without watches, 28 ns with
-a watched VIA pin; the comparison walks only the changed bits.
+a watched VIA pin; the comparison walks only the changed bits. The pin
+points and the logic analyser share the watching. The cost depends on the
+program: a loop of short instructions (`INX`, `LDA zp`, `BRA`) with the VIA
+timer running took 18 ns per cycle without watches and 34 ns with a
+recorded VIA pin.
 
 Before every step the CPU's IRQ input is set from the wired AND of all
 device IRQ outputs and the IRQ button (`irq_active()`). Devices are
@@ -673,14 +677,17 @@ returns a `RunReport` (cycles, `Stop`). The user interface calls `run` every
 frame with the cycles the `Pacer` allows, so a long step over takes several
 frames; `pause()` abandons the command. A stop pauses the debugger. `Stop`
 is `Done` (the goal was reached), `Breakpoint`, `InvalidOpcode`,
-`CpuStopped` (a step cannot complete after `STP`), `Watchpoint`, `Pin` or
-`Event`.
+`CpuStopped` (a step cannot complete after `STP`), `Watchpoint`, `Pin`,
+`Capture` (the logic analyser's capture is complete) or `Event`.
 
 Around every step `run` also records the trace entry, checks the
-watchpoints against the bus's access log and turns the machine's events
-and the step itself (invalid opcode, `STP`, `BRK`) into messages. When
-several stops come from one step, the invalid opcode wins, then a
-watchpoint, then a pin point, then an event, then the goal.
+watchpoints against the bus's access log, gives the accesses and the pin
+changes to the logic analyser and turns the machine's events and the step
+itself (invalid opcode, `STP`, `BRK`) into messages. When several stops
+come from one step, the invalid opcode wins, then a watchpoint, then a pin
+point, then the analyser's capture, then an event, then the goal. A step
+without logged accesses and without pin changes skips all of this, so
+neither costs time while unused.
 
 Before each step the debugger asks `Machine::next_step()`: breakpoints and
 the run to cursor target count only when an instruction is about to be
@@ -741,7 +748,8 @@ point already changes its edge and enables it; `at(item, pin)` finds the
 point of a window's pin; `watches()` gives the machine the mask per device;
 `hit(edge)` finds the first enabled point a `PinEdge` triggers.
 
-`run` gives the machine the watches of the enabled points before it steps.
+`run` gives the machine the watches of the enabled points (together with
+those of the logic analyser) before it steps.
 When a command starts, it syncs the levels (changes made while paused do
 not stop); otherwise it polls them, so a change made from outside between
 two frames (a switch in a window) stops before the next instruction
@@ -772,10 +780,71 @@ kind; `instruction(cpu)` disassembles an entry. Waiting after `WAI` is not
 traced. `Stopwatch` counts cycles from its reset; `Stopwatch::micros`
 converts cycles at a clock.
 
-`power_cycled(labels, bus)` is called with the new labels and bus after a
-power cycle: it pauses, resolves breakpoints, watchpoints and pin points
-again (returning those lost), empties the trace and starts the stopwatch
-at 0.
+`power_cycled(labels, machine)` is called with the new labels and machine
+after a power cycle: it pauses, resolves breakpoints, watchpoints and pin
+points again (returning those lost), empties the trace, starts the
+stopwatch at 0 and the logic analyser's new recording.
+
+### Logic analyser
+
+Specification, section 9.6. `Analyzer` (`debugger/analyzer/`) belongs to
+the `Debugger` (`analyzer()`, `analyzer_mut()`); it records what the
+debugger gives it, so it records only while the program runs, and the
+recorded time is the machine's cycles.
+
+| Item | Purpose |
+| --- | --- |
+| `DevicePin` | A pin chosen by the user (`find(bus, item, "PA0")`): item, device for people, pin name, position (`None` while lost); found again by its names after a power cycle, like a pin point |
+| `RegisterDevice` | A device whose register accesses are recorded: item, device for people, range (`None` while lost) |
+| `add_channel`, `remove_channel`, `add_register_device`, `remove_register_device`, `set_capacity` | What is recorded; every change starts a new recording |
+| `Trigger` | `Condition` (`Pins { edge, pattern }` or `Access { address, kind, value }`), `after` (cycles), `stop` |
+| `set_trigger`, `arm`, `disarm`, `restart` | The trigger and the `State`: `Recording`, `Armed`, `Triggered { at, end }`, `Complete(Capture)` |
+| `Recording` | Channels and devices recorded, `start` with the `initial_levels`, `entries` (oldest first), `end`, `trigger` |
+| `Entry` | 16 bytes: `cycle`, `pc`, `What` (`Pin { channel, high, cause }`, `Read`, `Write`); `Cause`: `Program` (an access of the instruction, at its first cycle), `Device` (a timer, a pulse), `Outside` (a window, RES) |
+| `write_vcd(recording, clock_hz, out)` | The export (`debugger/analyzer/vcd.rs`) |
+
+**Flow.** `Debugger::run` merges `Analyzer::watches()` (the channels, and
+while armed the pins of the trigger) with the pin points' watches for the
+machine and turns on the access log when `wants_accesses()` (devices with
+recorded registers, or an armed access trigger). After each step it gives
+the analyser the logged accesses (`record_accesses`, with the cycle at which
+the step began and the PC) and the machine's `PinEdge`s (`record_pins`);
+`Cause` is `Program` when an edge has the step's first cycle (the machine
+compares the pins right after the instruction), `Device` for the later
+cycles. `collect_events`, called by `run` and by the user interface every
+frame while paused, calls `poll`: the analyser compares the pins of its
+devices with the levels it saw last and records the differences as
+`Outside` at the current cycle. So changes made while paused, and by the
+RES line (which the machine itself does not report), are recorded too.
+The analyser keeps the levels of all pins of its devices, ignores an edge
+that does not change them (the machine and `poll` can see the same change)
+and applies the edges of one cycle together before checking the trigger.
+
+**Ring buffer.** `Recording` is a `VecDeque<Entry>` of at most `capacity`
+entries (default `DEFAULT_CAPACITY`, 1 M = 16 MB; it grows only as far as
+used). A full buffer drops its oldest entry and moves `start` to it,
+applying a dropped pin change to `initial_levels`, so the levels at `start`
+are always known. After the trigger it never drops the trigger or anything
+later: when it would have to, the capture is complete with `full`.
+
+**Trigger.** `arm` remembers whether the pattern holds now, so a pattern
+fires only when it becomes true. A pin condition fires on its edge if the
+pattern holds after the changes of that cycle, a pattern alone when it
+becomes true, an access condition on the first matching logged access. The
+analyser is then `Triggered { at, end = at + after }`; `advance(now)`,
+called after every step while `awaits_time()`, completes the capture once
+`now >= end`, and the debugger takes the `Capture` (`take_capture`) and
+stops with `Stop::Capture` if the trigger's `stop` is set. While complete,
+nothing is watched or recorded until `arm` (a new recording) or `restart`.
+A capture completed while paused (a click in a window) does not stop the
+next run.
+
+**VCD.** `write_vcd` writes the scope `sbc` with one scope per device
+(`6522_VIA_8000`), a 1-bit wire per channel named by its pin and, with a
+trigger, a wire `trigger` (low before it, high from it on). `$timescale 1 ns`;
+time 0 is `start`, the times are rounded from the cycles at the clock
+(163.27 ns a cycle at 6.125 MHz), a `$comment` names the clock, the cycles
+and the trigger. Register accesses are not exported.
 
 ### Disassembler
 

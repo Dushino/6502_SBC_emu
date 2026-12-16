@@ -1,7 +1,7 @@
 //! The debugger core (specification, section 9): execution control,
-//! breakpoints and watchpoints, automatic stops and warnings with the
-//! messages list, the trace, the stopwatch, the disassembler and addresses
-//! entered by the user.
+//! breakpoints, watchpoints and pin points, automatic stops and warnings
+//! with the messages list, the trace, the stopwatch, the logic analyser,
+//! the disassembler and addresses entered by the user.
 //!
 //! The [`Debugger`] runs a [`Machine`] for the user interface: it carries
 //! out a [`Command`] (run, step into, step over, step out, run to cursor)
@@ -18,6 +18,7 @@
 //! process per bank on the reference machine), and the same code running
 //! in another bank is not mistaken for the code being stepped.
 
+pub mod analyzer;
 pub mod breakpoints;
 pub mod disasm;
 pub mod events;
@@ -32,6 +33,7 @@ mod tests;
 
 use std::collections::HashMap;
 
+pub use analyzer::{Analyzer, Capture};
 pub use breakpoints::{Breakpoint, BreakpointId, Breakpoints, PointError};
 pub use disasm::{Instruction, disassemble, disassemble_around, disassemble_from};
 pub use events::{Detail, Event, EventSetting, EventSettings, Message, Messages};
@@ -116,6 +118,11 @@ pub enum Stop {
         /// The change.
         edge: PinEdge,
     },
+    /// The logic analyser's capture is complete and its trigger stops the
+    /// program: after the instruction during which the time after the
+    /// trigger passed (or the buffer filled up), or before the next one
+    /// for a change from outside.
+    Capture(Capture),
 }
 
 /// Result of [`Debugger::run`].
@@ -207,6 +214,7 @@ pub struct Debugger {
     /// The next run takes the pin levels as they are (the program starts
     /// again: changes made while it was paused do not stop it).
     pins_sync: bool,
+    analyzer: Analyzer,
     settings: EventSettings,
     messages: Messages,
     trace: Trace,
@@ -239,6 +247,16 @@ impl Debugger {
     /// The pin points, for adding and changing them.
     pub fn pin_points_mut(&mut self) -> &mut PinPoints {
         &mut self.pin_points
+    }
+
+    /// The logic analyser.
+    pub fn analyzer(&self) -> &Analyzer {
+        &self.analyzer
+    }
+
+    /// The logic analyser, for its channels and trigger.
+    pub fn analyzer_mut(&mut self) -> &mut Analyzer {
+        &mut self.analyzer
     }
 
     /// The watchpoints.
@@ -292,14 +310,17 @@ impl Debugger {
     }
 
     /// After a power cycle (a new machine and new labels): pauses, finds
-    /// the addresses of breakpoints and watchpoints set at labels again,
-    /// empties the trace and starts the stopwatch at cycle 0. Messages,
-    /// settings, breakpoints and watchpoints stay. Returns those whose
-    /// label is gone.
-    pub fn power_cycled(&mut self, labels: &Labels, bus: &Bus) -> Lost {
+    /// the addresses of breakpoints and watchpoints set at labels again and
+    /// the pins of the pin points and of the logic analyser, empties the
+    /// trace, starts the stopwatch at cycle 0 and a new recording of the
+    /// analyser. Messages, settings and all points stay. Returns the points
+    /// whose label or pin is gone.
+    pub fn power_cycled(&mut self, labels: &Labels, machine: &Machine) -> Lost {
+        let bus = machine.bus();
         self.running = None;
         self.trace.clear();
         self.stopwatch.reset(0);
+        self.analyzer.power_cycled(machine);
         Lost {
             breakpoints: self.breakpoints.resolve(labels),
             watchpoints: self.watchpoints.resolve(labels),
@@ -308,10 +329,18 @@ impl Debugger {
     }
 
     /// Turns the machine's pending events (e.g. after a reset or a change
-    /// by the user) into messages, without stopping. [`Debugger::run`] does
-    /// this itself.
+    /// by the user) into messages, without stopping, and lets the logic
+    /// analyser record the pins changed from outside (a window, the RES
+    /// line). [`Debugger::run`] does this itself; while paused, the caller
+    /// should do it regularly (e.g. every frame).
     pub fn collect_events(&mut self, machine: &mut Machine) {
         self.report_machine_events(machine);
+        self.analyzer.poll(machine);
+        self.analyzer.advance(machine.cycles());
+        if self.running.is_none() {
+            // A capture completed while paused stops nothing.
+            self.analyzer.take_capture();
+        }
     }
 
     /// The command being carried out; `None` while paused.
@@ -381,8 +410,15 @@ impl Debugger {
         };
         machine
             .bus_mut()
-            .set_access_log(self.watchpoints.any_active());
-        machine.set_pin_watches(&self.pin_points.watches());
+            .set_access_log(self.watchpoints.any_active() || self.analyzer.wants_accesses());
+        let mut watches = self.pin_points.watches();
+        for (item, mask) in self.analyzer.watches() {
+            match watches.iter_mut().find(|(watched, _)| *watched == item) {
+                Some((_, watched)) => *watched |= mask,
+                None => watches.push((item, mask)),
+            }
+        }
+        machine.set_pin_watches(&watches);
         if std::mem::take(&mut self.pins_sync) {
             machine.sync_pins();
         } else {
@@ -390,7 +426,10 @@ impl Debugger {
         }
         // A pin changed from outside (e.g. in a window): stop before the
         // next instruction.
-        let mut stop = self.pin_stop(machine);
+        let pc = machine.cpu().registers().pc;
+        let mut stop = self
+            .pin_changes(machine, None, pc)
+            .or_else(|| self.capture_stop(machine.cycles()));
         while stop.is_none() && machine.cycles() - start < budget {
             stop = self.step(&mut running, machine);
             if stop.is_some() {
@@ -398,6 +437,7 @@ impl Debugger {
             }
         }
         machine.bus_mut().set_access_log(false);
+        self.analyzer.advance(machine.cycles());
         if stop.is_none() {
             self.running = Some(running);
         }
@@ -442,34 +482,69 @@ impl Debugger {
             running.resume = None;
         }
 
-        // Watchpoints, events, the goal; the most specific stop wins.
-        let window = machine.bus().bank_window();
-        let watched = machine.bus().accesses().iter().find_map(|access| {
-            self.watchpoints
-                .hit(access, window)
-                .map(|id| Stop::Watchpoint {
-                    id,
-                    access: *access,
-                })
-        });
-        machine.bus_mut().clear_accesses();
-        let pin = self.pin_stop(machine);
+        // Watchpoints, pin points, the analyser, events, the goal; the
+        // most specific stop wins.
+        // Most steps have no logged accesses and no pin changes: they cost
+        // nothing here.
+        let accesses = machine.bus().accesses();
+        let watched = if accesses.is_empty() {
+            None
+        } else {
+            let window = machine.bus().bank_window();
+            let watched = accesses.iter().find_map(|access| {
+                self.watchpoints
+                    .hit(access, window)
+                    .map(|id| Stop::Watchpoint {
+                        id,
+                        access: *access,
+                    })
+            });
+            self.analyzer.record_accesses(accesses, cycle, registers.pc);
+            machine.bus_mut().clear_accesses();
+            watched
+        };
+        let pin = self.pin_changes(machine, Some(cycle), registers.pc);
+        let capture = self.capture_stop(machine.cycles());
         let event = self.report_machine_events(machine);
         let event = self.report_step(step, cycle, machine).or(event);
         let goal = check_after(&mut running.goal, step, frame, machine);
         match goal {
             Some(Stop::InvalidOpcode { .. }) => goal,
-            _ => watched.or(pin).or(event.map(Stop::Event)).or(goal),
+            _ => watched
+                .or(pin)
+                .or(capture)
+                .or(event.map(Stop::Event))
+                .or(goal),
         }
     }
 
-    /// The stop for the first change of a watched pin that a pin point
-    /// waits for, if any.
-    fn pin_stop(&self, machine: &mut Machine) -> Option<Stop> {
-        machine
-            .take_pin_edges()
+    /// Gives the changes of the watched pins to the logic analyser: those
+    /// of the step that began at cycle `step` with the instruction at `pc`,
+    /// or, with `step` `None`, those found before the instruction at `pc`.
+    /// Returns the stop for the first change a pin point waits for, if any.
+    fn pin_changes(&mut self, machine: &mut Machine, step: Option<u64>, pc: u16) -> Option<Stop> {
+        let edges = machine.take_pin_edges();
+        if edges.is_empty() {
+            return None;
+        }
+        self.analyzer.record_pins(&edges, step, pc);
+        edges
             .into_iter()
             .find_map(|edge| self.pin_points.hit(&edge).map(|id| Stop::Pin { id, edge }))
+    }
+
+    /// The machine is at cycle `now`: the stop for a capture of the logic
+    /// analyser that is complete now, if its trigger stops the program.
+    fn capture_stop(&mut self, now: u64) -> Option<Stop> {
+        if !self.analyzer.awaits_time() {
+            return None;
+        }
+        self.analyzer.advance(now);
+        let capture = self.analyzer.take_capture()?;
+        self.analyzer
+            .trigger()
+            .is_some_and(|trigger| trigger.stop)
+            .then_some(Stop::Capture(capture))
     }
 
     /// Reports that the user interface could not load a file (*Load

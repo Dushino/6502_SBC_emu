@@ -16,9 +16,35 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Requirements
 
-- [ ] Propose how to simulate fast and more complex waveforms for the peripherals: something like
-      a multi-channel digital logic analyser and a multi-channel digital pattern generator?
-      (Author, 2026-12-16; a proposal first, then the decision.)
+- [ ] Requirement (author, 2026-12-16): a multi-channel logic analyser and a multi-channel
+      pattern generator for fast and more complex waveforms of the peripherals (plan steps
+      25-28). Decided after the proposal:
+  - analyser first, then the generator;
+  - analyser: any pins of the devices as channels, plus a lane of the devices' register
+    accesses; recorded all the time into a ring buffer of changes; own trigger conditions
+    with the history before the trigger and a set time after it; its own window (lanes, time
+    axis, zoom, cursors, buses, tooltips with the instruction) and export to VCD (GTKWave,
+    PulseView);
+  - generator: drives the inputs of devices at exact cycles and can wait for the program's
+    outputs (e.g. a falling edge of CA2), to imitate a handshake or a simple peripheral;
+    edited as a table in its window and stored as a text file that can also be edited
+    outside the program, preferably in a format used by simulators
+  - [x] The trigger as proposed in plan step 25 (author, 2026-12-16)
+  - [x] Plan step 25: the analyser's core (`debugger/analyzer/`): channels and devices with
+        recorded registers, the ring buffer with the levels before the oldest change, the
+        cause of every change (program, device, outside), the trigger (edge, pattern, both,
+        register access; time after it; optional stop, `Stop::Capture`), VCD export.
+        Without channels the emulation is as fast as before (measured against the
+        committed version)
+  - [ ] Plan step 26: the analyser's window
+  - [ ] Plan step 27: the generator's core and its file format
+  - [ ] Plan step 28: the generator's window
+  - [x] The file format of the generator (author, 2026-12-16): the stimuli file of Microchip
+        Studio's AVR simulator (`.stim`: `#` delays, assignments `=`, `|=`, `&=`, `^=`,
+        `$repeat` / `$endrep`, `$break`, `$stimulate`, `//` comments), one command per line, so
+        one line is one row of the table; extended by a device selection, waiting for an edge
+        of an output, time units of the delays and an endless repeat. The format, the
+        extensions and the differences from the original must be documented carefully
 
 ## Environment
 

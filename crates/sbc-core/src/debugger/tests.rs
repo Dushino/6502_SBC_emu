@@ -1184,7 +1184,7 @@ fn power_cycle_keeps_points_and_finds_labels_again() {
 
     let mut rebuilt = Labels::new();
     rebuilt.add("sub2", 0x0221);
-    let lost = debugger.power_cycled(&rebuilt, machine.bus());
+    let lost = debugger.power_cycled(&rebuilt, &machine);
     assert_eq!(
         lost,
         Lost {

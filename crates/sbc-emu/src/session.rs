@@ -420,7 +420,7 @@ impl Session {
             .clock_hz
             .map(|clock_hz| Pacer::new(clock_hz, now, self.setup.machine.cycles()));
         self.debugger
-            .power_cycled(&self.setup.labels, self.setup.machine.bus());
+            .power_cycled(&self.setup.labels, &self.setup.machine);
         if let Err(error) = &result {
             self.report_power_cycle_error(error);
         }

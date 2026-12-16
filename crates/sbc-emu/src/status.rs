@@ -180,6 +180,19 @@ pub fn describe_stop(stop: &Stop, debugger: &Debugger, labels: &Labels) -> Optio
                 None => format!("a watched pin went {level}{source}"),
             }
         }
+        Stop::Capture(capture) => {
+            if capture.full {
+                format!(
+                    "the logic analyser's buffer is full (trigger at cycle {})",
+                    capture.trigger
+                )
+            } else {
+                format!(
+                    "the logic analyser's capture is complete (trigger at cycle {})",
+                    capture.trigger
+                )
+            }
+        }
         Stop::Event(event) => match debugger.messages().last() {
             Some(message) if message.event == *event => message.text(),
             _ => event.description().to_string(),
@@ -377,6 +390,30 @@ mod tests {
         assert_eq!(
             describe_stop(&stop, &debugger, &labels).unwrap(),
             "pin IRQ of 6522 VIA ($8000-$800F) went low (active)"
+        );
+    }
+
+    #[test]
+    fn capture_stops() {
+        use sbc_core::debugger::Capture;
+
+        let debugger = Debugger::new();
+        let labels = labels();
+        let stop = Stop::Capture(Capture {
+            trigger: 1234,
+            full: false,
+        });
+        assert_eq!(
+            describe_stop(&stop, &debugger, &labels).unwrap(),
+            "the logic analyser's capture is complete (trigger at cycle 1234)"
+        );
+        let stop = Stop::Capture(Capture {
+            trigger: 99,
+            full: true,
+        });
+        assert_eq!(
+            describe_stop(&stop, &debugger, &labels).unwrap(),
+            "the logic analyser's buffer is full (trigger at cycle 99)"
         );
     }
 

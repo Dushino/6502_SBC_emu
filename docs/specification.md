@@ -572,6 +572,79 @@ the cycle count.
   count; interrupts are listed too, the waiting after `WAI` is not.
 - **Messages:** warnings and errors (section 9.3).
 
+### 9.6 Logic analyser
+
+Records the levels of chosen pins of the devices cycle by cycle while the
+program runs, to see fast and complex waveforms (a handshake, the shift
+register, a timer output) together with the instructions that made them.
+The time is the cycles of the emulated machine, so a recording is the same
+every time; microseconds are counted at `CLOCK` (or at 1 MHz without it),
+as for the stopwatch.
+
+- **Channels:** any pins of the devices, as for the pin points (section
+  9.2): the ports and control lines of the VIA, PIA and CIA, the bits of
+  `PORT_IN` and `PORT_OUT`, the IRQ outputs (active low). A channel is
+  chosen in the menu of the pin in the device's window or in the analyser's
+  window.
+- **Register accesses:** for chosen devices also the CPU's reads and writes
+  of their registers, with the address and the value, in a lane of their
+  own.
+- **What is recorded:** every change of a channel with the cycle it
+  happened in, the address of the instruction executed then, and the cause:
+  - the program: an access of the instruction to the device (e.g. a write
+    to the output register); the change has the cycle at which the
+    instruction began;
+  - the device itself: a timer, a handshake pulse, the shift register;
+  - outside: a click in a device's window or the RES line, between two
+    instructions, also while the program is paused.
+
+  Every register access has the cycle at which its instruction began.
+- **Buffer:** the newest changes and accesses are kept, 1 M by default
+  (16 MB); the size is set in the analyser's window. The oldest are dropped;
+  the levels before the oldest kept change stay known. Changing the
+  channels, the devices or the size starts a new recording; a power cycle
+  too (the channels are found again by the device and the pin name, like
+  the pin points).
+- **Trigger:** without a trigger the analyser records all the time. An
+  armed trigger waits for:
+  - an edge (rising, falling or any) of a pin;
+  - a pattern: chosen pins, each high or low; it fires when it becomes true,
+    not when it is true already when armed; pins changed in the same cycle
+    (a port written at once) change together;
+  - both: the edge while the pattern holds;
+  - an access of the CPU to an address: read, write or both, with any value
+    or one value.
+
+  The pins of the trigger need not be channels. After the trigger the
+  analyser records for a set time (in cycles or microseconds); then the
+  capture is complete: the analyser stops recording and, if chosen, the
+  program stops too, after the instruction during which the time passed
+  (the status bar says so). What came before the trigger is kept as far as
+  the buffer holds it. After the trigger, the trigger itself is never
+  dropped: if the buffer fills up, the capture is complete early (the
+  status bar says so). A capture completed while the program is paused
+  (by a click in a window) does not stop it later. An armed trigger stays
+  armed after a power cycle, so the start of a program can be captured.
+- **Window:** lanes of the channels and of the register accesses; a time
+  axis in cycles and microseconds; zoom with the mouse wheel, panning by
+  dragging; two cursors with the time between them; jumps to the next or
+  previous edge; a group of pins (e.g. `PA0`-`PA7`) shown as a bus with its
+  value in hexadecimal; a tooltip with the cycle, the time, the cause and
+  the instruction with its label; the trigger settings.
+- **Export:** to a VCD file (Value Change Dump, IEEE 1364) for the waveform
+  viewers GTKWave and PulseView (PulseView also decodes protocols such as
+  UART, SPI and I²C). The time unit is 1 ns, time 0 is the start of the
+  recording; one scope per device, one wire per channel, and a wire
+  `trigger` that goes high at the trigger. Register accesses are not
+  exported.
+- **Cost:** a device with a channel or a pin of the armed trigger is
+  advanced one cycle at a time, as with a pin point; without channels
+  nothing slows down.
+- **Limits:** the resolution is one cycle; only logic levels; a CPU read of
+  a port during an instruction sees the levels from the start of the
+  instruction (the devices are advanced after it), up to 2-7 cycles off;
+  the ACIA's TxD and RxD are not pins (the ACIA works with whole bytes).
+
 ## 10. Loading programs
 
 - **Format:** Atari DOS `.com` / `.xex`: the header `$FFFF`, then segments of

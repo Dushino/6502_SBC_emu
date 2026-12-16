@@ -4,9 +4,11 @@ The order in which the emulator is built. It implements the
 [specification](specification.md) along the [project areas](areas.md)
 (A1–A11) and the decisions D1–D6 made there.
 
-**Status:** agreed with the author, December 2026; all 24 steps done
-(16 December 2026). Progress is shown in the [overview](#overview); the
-work goes on with the items of [todo.md](../todo.md).
+**Status:** agreed with the author, December 2026; steps 1-24 done
+(16 December 2026). Phase 7 (logic analyser and pattern generator, steps
+25-28) was added on the author's request. Progress is shown in the
+[overview](#overview); other work goes on with the items of
+[todo.md](../todo.md).
 
 ## How every step is done
 
@@ -64,6 +66,10 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 22 | `PORT_IN` and `PORT_OUT` | A5, A9 | done (manual check UI-7 not run yet) |
 | 23 | 6520 PIA | A5, A9 | done (manual check UI-8 not run yet) |
 | 24 | 6526 CIA | A5, A9 | done (manual check UI-9 not run yet) |
+| 25 | Logic analyser, part 1: recording, trigger, VCD export | A8 | done |
+| 26 | Logic analyser, part 2: its window | A9 | planned |
+| 27 | Pattern generator, part 1: file format and driving the pins | A5, A8 | planned |
+| 28 | Pattern generator, part 2: its window and table editor | A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -363,6 +369,74 @@ Ports, control registers, CA1/CA2/CB1/CB2, IRQA and IRQB.
 
 Ports, timers A and B, time-of-day clock, internal serial shift register,
 interrupt control.
+
+## Phase 7 — Logic analyser and pattern generator
+
+Requested by the author after the pin points (todo.md, 2026-12-16): fast
+and more complex waveforms on the pins of the peripherals, seen and made at
+the exactness of one cycle. Both work in the cycles of the emulated machine,
+not in real time, so a waveform is the same every time. They build on the
+pins of the devices (`Device::pin_names`, `pin_levels`) and the machine's
+per-cycle watching of chosen devices made for the pin points.
+
+### Step 25: Logic analyser, part 1: recording, trigger, VCD export
+
+The core in `sbc-core`, with tests; no window yet.
+
+- **Channels:** any pins of the devices (`ItemId`, pin). The machine watches
+  the pins of the channels together with those of the pin points; every
+  change goes to the analyser first, then to the pin points.
+- **Register lane:** reads and writes of the devices' registers (cycle, PC,
+  address, value), from the bus's access log, kept only for addresses of
+  devices.
+- **Recording:** all the time while the program runs, into a ring buffer of
+  changes (cycle, PC of the instruction, channel, level, cause); 16 bytes a
+  change, 1 M changes by default. The levels at the start of the recording
+  are kept, so the oldest kept change still has the levels before it. The
+  debugger gives the analyser the PC of each step with its changes; changes
+  from outside (a window, the RES line) are found by comparing the pins.
+- **Trigger:** *off* (only the ring) or *single*: an edge on a channel
+  (rising, falling, any), a pattern of levels on channels (0, 1, don't care;
+  fires when it becomes true), both together (the edge while the pattern
+  holds), or a register access (address, read / write / any, optional
+  value). After the trigger the recording goes on for a set time; then the
+  capture is complete: the recording stops and, if chosen, the program
+  stops too (`Stop::Capture`, a message in the status bar). Before the
+  trigger, all the buffer holds is kept; after it, the buffer does not
+  overwrite the trigger: if it fills up, the capture is complete early.
+- **VCD export** (IEEE 1364 Value Change Dump, for GTKWave and PulseView):
+  one scope per device, one 1-bit wire per channel, `$timescale 1 ns`,
+  times from the cycles and the clock frequency; the register lane is
+  not exported.
+- **Cost:** a device with a recorded pin is advanced one cycle at a time,
+  as with a pin point (measured 34 ns instead of 18 ns per cycle with one
+  recorded VIA pin, on a loop of short instructions); without channels
+  nothing slows down (checked against the version before).
+
+### Step 26: Logic analyser, part 2: its window
+
+Lanes of the channels and the register lane; time axis in cycles and µs;
+zoom by the wheel, panning by dragging; two cursors with the time between
+them; jumps to the next / previous edge; groups of pins shown as a bus in
+hexadecimal; a tooltip with the cycle, the time and the instruction with its
+label; the trigger settings; *Record in analyser* in the menu of every pin
+of the device windows; the export to a VCD file; channels and trigger saved
+per configuration.
+
+### Step 27: Pattern generator, part 1: file format and driving the pins
+
+The file format (to be chosen with the author), its reader and writer; the
+generator drives the inputs of devices at exact cycles through one method
+of the devices instead of code for every chip; waiting for edges of the
+program's outputs; delays in cycles or in time; repeats.
+
+### Step 28: Pattern generator, part 2: its window and table editor
+
+The table editor of the file in a window (load, save, start, stop,
+restart, the line being carried out, errors with line numbers); pins driven
+by the generator take precedence over the clicks in the device windows; a
+warning when the generator drives a pin the program uses as an output; an
+optional configuration item that starts a file at power-on.
 
 ## Later
 
