@@ -1,26 +1,123 @@
 //! The window of a 6522 VIA (specification, section 7.1; the mockup
-//! `work/image_68132ea7.jpg`): the pins of both ports with direction and
-//! level, inputs switched by a click, the registers and the IRQ state.
+//! `work/image_68132ea7.jpg`): the pins of both ports and the control lines
+//! with direction and level, inputs switched by a click, what the control
+//! lines and the shift register do, the registers and the IRQ state.
 
 use dear_imgui_rs::{TableColumnFlags, TableFlags, TableOptions, TableSizingPolicy, Ui, WindowKey};
 use sbc_core::address::AddressRange;
 use sbc_core::bus::ItemId;
 use sbc_core::devices::Via;
+use sbc_core::devices::via::{ControlLine, LineMode, ShiftMode};
 
 use crate::panel;
 use crate::session::Session;
 
-/// One pin of a port.
+/// One pin of a port, or a control line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
-    /// Its name, e.g. `PA7`.
+    /// Its name, e.g. `PA7` or `CA1`.
     pub name: String,
     /// Whether it is an output.
     pub output: bool,
     /// Its level.
     pub high: bool,
-    /// Its bit in the port.
+    /// Its bit in the port (0 for a control line).
     pub mask: u8,
+}
+
+/// The control lines of port `port` (`'A'`: CA1, CA2; `'B'`: CB1, CB2).
+pub fn control_lines(via: &Via, port: char) -> [(ControlLine, Pin); 2] {
+    let lines = if port == 'A' {
+        [ControlLine::Ca1, ControlLine::Ca2]
+    } else {
+        [ControlLine::Cb1, ControlLine::Cb2]
+    };
+    lines.map(|line| {
+        let state = via.control_line(line);
+        let pin = Pin {
+            name: line.name().to_string(),
+            output: state.output,
+            high: state.high,
+            mask: 0,
+        };
+        (line, pin)
+    })
+}
+
+/// The active edge, as text.
+pub fn edge_text(positive: bool) -> &'static str {
+    if positive {
+        "rising edge"
+    } else {
+        "falling edge"
+    }
+}
+
+/// What CA2 or CB2 does, as text.
+pub fn line_mode_text(mode: LineMode) -> String {
+    match mode {
+        LineMode::Input {
+            positive,
+            independent: false,
+        } => format!("input, {}", edge_text(positive)),
+        LineMode::Input {
+            positive,
+            independent: true,
+        } => format!("independent, {}", edge_text(positive)),
+        LineMode::Handshake => "handshake output".to_string(),
+        LineMode::Pulse => "pulse output".to_string(),
+        LineMode::Low => "low output".to_string(),
+        LineMode::High => "high output".to_string(),
+    }
+}
+
+/// The mode of the shift register, as text.
+pub fn shift_mode_text(mode: ShiftMode) -> &'static str {
+    match mode {
+        ShiftMode::Disabled => "disabled",
+        ShiftMode::InT2 => "in, timer 2",
+        ShiftMode::InPhi2 => "in, system clock",
+        ShiftMode::InCb1 => "in, clock on CB1",
+        ShiftMode::OutFreeT2 => "out, timer 2, free run",
+        ShiftMode::OutT2 => "out, timer 2",
+        ShiftMode::OutPhi2 => "out, system clock",
+        ShiftMode::OutCb1 => "out, clock on CB1",
+    }
+}
+
+/// The three lines of text next to the control lines of port `port`: what
+/// each line does, and the latching of the port or the shift register.
+pub fn line_texts(via: &Via, port: char) -> [String; 3] {
+    let shift = via.shift_mode();
+    if port == 'A' {
+        [
+            format!("CA1: {}", edge_text(via.ca1_positive())),
+            format!("CA2: {}", line_mode_text(via.ca2_mode())),
+            if via.port_a_latching() {
+                "PA latched on CA1".to_string()
+            } else {
+                String::new()
+            },
+        ]
+    } else if shift == ShiftMode::Disabled {
+        [
+            format!("CB1: {}", edge_text(via.cb1_positive())),
+            format!("CB2: {}", line_mode_text(via.cb2_mode())),
+            if via.port_b_latching() {
+                "PB latched on CB1".to_string()
+            } else {
+                String::new()
+            },
+        ]
+    } else {
+        let direction = if shift.is_out() { "out" } else { "in" };
+        let clock = if shift.clock_out() { "out" } else { "in" };
+        [
+            format!("CB1: shift clock {clock}"),
+            format!("CB2: shift data {direction}"),
+            format!("SR {}: {} of 8", shift_mode_text(shift), via.shift_count()),
+        ]
+    }
 }
 
 /// The pins of port `port` (`'A'` or `'B'`), bit 7 first.
@@ -73,6 +170,36 @@ struct Port {
     levels: u8,
     /// The outside levels of its inputs, changed by a click.
     input: u8,
+    /// Its control lines with the levels driven from outside.
+    lines: [(ControlLine, Pin, bool); 2],
+    /// What the control lines do.
+    texts: [String; 3],
+}
+
+impl Port {
+    fn new(via: &Via, name: char) -> Self {
+        let (outputs, levels, input) = if name == 'A' {
+            (via.port_a_outputs(), via.port_a_pins(), via.port_a_input())
+        } else {
+            (via.port_b_outputs(), via.port_b_pins(), via.port_b_input())
+        };
+        Self {
+            name,
+            pins: pins(name, outputs, levels),
+            levels,
+            input,
+            lines: control_lines(via, name).map(|(line, pin)| (line, pin, via.control_input(line))),
+            texts: line_texts(via, name),
+        }
+    }
+}
+
+/// What the user clicked.
+enum Click {
+    /// A port's input pins get these outside levels.
+    Port(char, u8),
+    /// A control line input gets this outside level.
+    Line(ControlLine, bool),
 }
 
 /// The window of one VIA.
@@ -101,7 +228,8 @@ impl ViaWindow {
         &self.key
     }
 
-    /// Draws the window; clicks on input pins change their levels.
+    /// Draws the window; clicks on input pins and control lines change
+    /// their levels.
     pub fn draw(&mut self, ui: &Ui, session: &mut Session) {
         if !self.open {
             return;
@@ -114,26 +242,7 @@ impl ViaWindow {
             .find(|entry| entry.item == *item)
             .and_then(|entry| {
                 let via = entry.device.as_any().downcast_ref::<Via>()?;
-                let port = |name, outputs, levels, input| Port {
-                    name,
-                    pins: pins(name, outputs, levels),
-                    levels,
-                    input,
-                };
-                let ports = [
-                    port(
-                        'A',
-                        via.port_a_outputs(),
-                        via.port_a_pins(),
-                        via.port_a_input(),
-                    ),
-                    port(
-                        'B',
-                        via.port_b_outputs(),
-                        via.port_b_pins(),
-                        via.port_b_input(),
-                    ),
-                ];
+                let ports = [Port::new(via, 'A'), Port::new(via, 'B')];
                 Some((ports, via.registers(), entry.device.irq()))
             })
         else {
@@ -153,24 +262,20 @@ impl ViaWindow {
                     ui.same_line_with_spacing(0.0, PORT_SPACING);
                 }
                 ui.group(|| {
-                    let name = port.name;
-                    ui.text(format!("Port {name} (P{name}7 - P{name}0)"));
-                    ui.same_line();
-                    ui.text_disabled(format!("${:02X}", port.levels));
-                    if let Some(pin) = draw_port(ui, port) {
-                        clicked = Some((name, toggled(port.input, &pin)));
+                    if let Some(click) = draw_port(ui, port) {
+                        clicked = Some(click);
                     }
                 });
             }
-            if let Some((port, levels)) = clicked
+            if let Some(click) = clicked
                 && let Some(via) = session
                     .device_mut(*item)
                     .and_then(|device| device.as_any_mut().downcast_mut::<Via>())
             {
-                if port == 'A' {
-                    via.set_port_a_input(levels);
-                } else {
-                    via.set_port_b_input(levels);
+                match click {
+                    Click::Port('A', levels) => via.set_port_a_input(levels),
+                    Click::Port(_, levels) => via.set_port_b_input(levels),
+                    Click::Line(line, high) => via.set_control_input(line, high),
                 }
             }
             ui.separator();
@@ -190,20 +295,42 @@ impl ViaWindow {
     }
 }
 
-/// The pins of a port: direction, name and level dot; returns the input
-/// pin clicked.
-fn draw_port(ui: &Ui, port: &Port) -> Option<Pin> {
+/// A port: its pins, its control lines and what they do; returns what was
+/// clicked.
+fn draw_port(ui: &Ui, port: &Port) -> Option<Click> {
+    let name = port.name;
+    ui.text(format!("Port {name} (P{name}7 - P{name}0)"));
+    ui.same_line();
+    ui.text_disabled(format!("${:02X}", port.levels));
+    let mut clicked = draw_pins(ui, &format!("port {name}"), &port.pins)
+        .map(|index| Click::Port(name, toggled(port.input, &port.pins[index])));
+    let lines: Vec<Pin> = port.lines.iter().map(|(_, pin, _)| pin.clone()).collect();
+    if let Some(index) = draw_pins(ui, &format!("lines {name}"), &lines) {
+        let (line, _, outside) = port.lines[index];
+        clicked = Some(Click::Line(line, !outside));
+    }
+    ui.same_line();
+    ui.group(|| {
+        for text in &port.texts {
+            ui.text_disabled(text);
+        }
+    });
+    clicked
+}
+
+/// A table of pins: direction, name and level dot; returns the index of the
+/// input clicked.
+fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<usize> {
     let mut clicked = None;
     let flags = TableOptions::new()
         .flags(TableFlags::BORDERS | TableFlags::NO_HOST_EXTEND_X)
         .sizing_policy(TableSizingPolicy::FixedFit);
-    let _table =
-        ui.begin_table_with_flags(format!("port {}", port.name), port.pins.len(), flags)?;
-    for pin in &port.pins {
+    let _table = ui.begin_table_with_flags(id, pins.len(), flags)?;
+    for pin in pins {
         ui.table_setup_column_fixed_width(&pin.name, TableColumnFlags::NONE, PIN_WIDTH);
     }
     ui.table_next_row();
-    for pin in &port.pins {
+    for pin in pins {
         ui.table_next_column();
         if pin.output {
             ui.text_colored(OUTPUT_COLOR, " O");
@@ -212,13 +339,13 @@ fn draw_port(ui: &Ui, port: &Port) -> Option<Pin> {
         }
     }
     ui.table_next_row();
-    for pin in &port.pins {
+    for pin in pins {
         ui.table_next_column();
         ui.text(&pin.name);
     }
     ui.table_next_row();
     let height = ui.text_line_height();
-    for pin in &port.pins {
+    for (index, pin) in pins.iter().enumerate() {
         ui.table_next_column();
         let size = [PIN_WIDTH - 8.0, height];
         let level = u8::from(pin.high);
@@ -229,7 +356,7 @@ fn draw_port(ui: &Ui, port: &Port) -> Option<Pin> {
             }
         } else {
             if ui.invisible_button(format!("##{}", pin.name), size) {
-                clicked = Some(pin.clone());
+                clicked = Some(index);
             }
             if ui.is_item_hovered() {
                 ui.tooltip_text(format!("{}: input, {level}; click to switch", pin.name));
@@ -248,6 +375,8 @@ fn draw_port(ui: &Ui, port: &Port) -> Option<Pin> {
 
 #[cfg(test)]
 mod tests {
+    use sbc_core::bus::Device;
+
     use super::*;
 
     #[test]
@@ -279,5 +408,78 @@ mod tests {
         assert_eq!(level_color(&pins[1]), INPUT_COLOR_HIGH, "high input");
         assert_eq!(level_color(&pins[2]), LOW_COLOR, "low output");
         assert_eq!(level_color(&pins[3]), LOW_COLOR, "low input");
+    }
+
+    fn write(via: &mut Via, register: u16, value: u8) {
+        Device::write(via, register, value);
+    }
+
+    #[test]
+    fn control_lines_of_each_port() {
+        let mut via = Via::new();
+        write(&mut via, 12, 0b0000_1100); // CA2 low output
+        let [(ca1, pin1), (ca2, pin2)] = control_lines(&via, 'A');
+        assert_eq!(
+            (ca1, pin1.name.as_str(), pin1.output, pin1.high),
+            (ControlLine::Ca1, "CA1", false, true)
+        );
+        assert_eq!(
+            (ca2, pin2.output, pin2.high),
+            (ControlLine::Ca2, true, false)
+        );
+        let names = control_lines(&via, 'B').map(|(_, pin)| pin.name);
+        assert_eq!(names, ["CB1", "CB2"]);
+    }
+
+    #[test]
+    fn what_the_control_lines_do() {
+        let mut via = Via::new();
+        assert_eq!(
+            line_texts(&via, 'A'),
+            ["CA1: falling edge", "CA2: input, falling edge", ""]
+        );
+        write(&mut via, 12, 0b0111_1001); // CB2 independent rising, CB1 rising, CA2 handshake, CA1 rising
+        write(&mut via, 11, 0x03); // both ports latched
+        assert_eq!(
+            line_texts(&via, 'A'),
+            [
+                "CA1: rising edge",
+                "CA2: handshake output",
+                "PA latched on CA1"
+            ]
+        );
+        assert_eq!(
+            line_texts(&via, 'B'),
+            [
+                "CB1: rising edge",
+                "CB2: independent, rising edge",
+                "PB latched on CB1"
+            ]
+        );
+        write(&mut via, 11, 0b0001_1000); // shift out under the system clock
+        write(&mut via, 10, 0xFF);
+        via.tick(4);
+        assert_eq!(
+            line_texts(&via, 'B'),
+            [
+                "CB1: shift clock out",
+                "CB2: shift data out",
+                "SR out, system clock: 2 of 8"
+            ]
+        );
+        write(&mut via, 11, 0b0000_1100);
+        assert_eq!(line_texts(&via, 'B')[0], "CB1: shift clock in");
+    }
+
+    #[test]
+    fn line_modes_as_text() {
+        assert_eq!(line_mode_text(LineMode::Pulse), "pulse output");
+        assert_eq!(line_mode_text(LineMode::High), "high output");
+        assert_eq!(line_mode_text(LineMode::Low), "low output");
+        assert_eq!(
+            shift_mode_text(ShiftMode::OutFreeT2),
+            "out, timer 2, free run"
+        );
+        assert_eq!(shift_mode_text(ShiftMode::InT2), "in, timer 2");
     }
 }

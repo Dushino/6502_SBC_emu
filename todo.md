@@ -7,7 +7,8 @@ Every new bug or requirement is written here first and only then worked on.
 
 - [ ] Manual check UI-4 (peripheral windows) by the author
 - [ ] Manual check UI-5 (loading a program, power cycle) and SER-1 steps 5-7 by the author
-- [ ] Step 21 of the plan: 6522 VIA, part 2: handshake, shift register
+- [ ] Manual check UI-6 (VIA control lines) by the author
+- [ ] Step 22 of the plan: `PORT_IN` and `PORT_OUT`
 
 ## Requirements
 
@@ -40,9 +41,26 @@ _Nothing pending._
 
 ## Bugs
 
-_None open._
+- [ ] The VGA window does not remember its scale: after a restart it is `VGA_SCALE` of the
+      configuration again. (Author, 2026-12-16.) It should be saved per configuration with the
+      layout (e.g. in the `.window` file).
 
 ## Done
+
+- [x] Plan step 21: 6522 VIA part 2 after the WDC W65C22 data sheet: control lines CA1, CA2,
+      CB1, CB2 (edges, interrupts, independent mode, handshake and pulse outputs, manual
+      outputs), flag clearing by ORA/ORB/SR accesses, input latching (transparent after reading,
+      as WDC describes it), the shift register in all 8 modes; clickable control lines and their
+      functions in the VIA window
+  - [x] Found on the way: the G3 board has no VIA chip (CPU W65C02S, iCE40 FPGA, ESP32); its
+        VIA will be part of the FPGA design. The emulator follows the W65C22 data sheet from the
+        G2 documentation (`~/src/Ex65C02SBC/bios/doc/w65c22.pdf`); the simplifications where the
+        data sheet is silent are listed in `docs/architecture.md`
+  - [x] Question of the author on the start focus: why a time limit and not "give the focus back
+        after opening the last window"? Measured: the panels' windows were shown in frame 2,
+        the window manager gave one of them the focus 0.14 s (4 frames) later. Handing the focus
+        over right after opening loses that race, so the main window reacts to the focus events;
+        the 2 s only end that reaction, so that later clicks on panels are not overridden
 
 - [x] Bug (author, 2026-12-16): after the start a dragged-out panel had the keyboard focus, so
       Alt+F4 closed the panel instead of the program. Reproduced on the author's desktop (Xfce,

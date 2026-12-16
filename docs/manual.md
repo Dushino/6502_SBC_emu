@@ -137,7 +137,7 @@ Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
 | `RAM BANK <n>` | bank number | The range always shows bank n of the `MBANK` window (same size as the window). |
 | `ROM` | `<file> [OFFSET <n>]` | ROM with the content of a binary file, used from byte `OFFSET` (default 0). The rest of the file must fill the range exactly. Writes are ignored. |
 | `MBANK` | `<mask> <from> - <to>` | Bank switch: a write-only register at the item's range; the low bits selected by `<mask>` choose the bank shown in the window `<from> - <to>`. There are mask + 1 banks; the mask must be `$00`, `$01`, `$03`, `$07`, … `$FF`. Bank 0 after power-on and reset. |
-| `VIA` | — | 6522 VIA, 16 registers. Ports A and B, timers 1 and 2, interrupts. Input pins read as 1 until they are switched in the VIA window (section 3.6). The control lines CA1–CB2 and the shift register keep their register values but have no function yet (plan step 21). |
+| `VIA` | — | 6522 VIA as described by the WDC W65C22 data sheet, 16 registers. Ports A and B with input latching, the control lines CA1, CA2, CB1, CB2 with interrupts, handshake and pulse outputs, timers 1 and 2, the shift register, interrupts. Input pins and control lines read as 1 until they are switched in the VIA window (section 3.6). |
 | `ACIA` | `[<serial-device>] [BAUD <n>]` | 6551 ACIA as made by WDC (W65C51N), 4 registers. With a serial device (e.g. `/dev/serial/by-id/usb-…-port0`) it is connected to it, see below; without one it is connected to the terminal (its window, section 3.6). `BAUD <n>` fixes the speed of the serial device: 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600 or 115200. |
 | `VGA_TEXT` | — | VGA4 character codes, 40 × 30, row by row (`$000-$4AF` of the area). `$00` at power-on. |
 | `VGA_FG` | — | VGA4 foreground colour of every character, `BBGGGRRR`. `$FF` (white) at power-on. |
@@ -419,8 +419,15 @@ name, and the level as a dot: a high input green, a high output amber, a low
 pin grey. Next to the port name is the value of its pins in hexadecimal.
 Click the dot of an input to switch its level (inputs are high until
 switched); outputs follow the program. Hovering over a dot shows the pin and
-its level. Below: the registers (ORB, ORA, DDRB, DDRA, timer 1 counter and
-latch, timer 2 counter, SR, ACR, PCR, IFR, IER).
+its level. Under each port its control lines (CA1, CA2 or CB1, CB2), shown
+and clicked the same way; an input switched to its active edge sets its
+interrupt flag (as an outside device would). Next to them what the program
+set them to do, e.g. `CA1: falling edge`, `CA2: handshake output`, `PA
+latched on CA1`; while the shift register works, CB1 and CB2 belong to it
+(`CB1: shift clock out`, `CB2: shift data out`) and the third line shows its
+mode and the bits shifted so far (`SR out, timer 2: 3 of 8`). Below: the
+registers (ORB, ORA, DDRB, DDRA, timer 1 counter and latch, timer 2 counter,
+SR, ACR, PCR, IFR, IER).
 
 **MBANK.** The selected bank and the number of banks, the address of the
 register and of the window, and the banks in a row with the selected one in

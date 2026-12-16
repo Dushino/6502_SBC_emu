@@ -1,10 +1,17 @@
-//! 6522 VIA (Versatile Interface Adapter), specification section 7.3.
+//! 6522 VIA (Versatile Interface Adapter), specification section 7.3, as
+//! described in the WDC W65C22 data sheet.
 //!
-//! Implemented: ports A and B with data direction registers, timer 1
-//! (one-shot and free-running, PB7 output), timer 2 (one-shot and PB6 pulse
-//! counting), the interrupt flag and enable registers and the IRQ output.
-//! The control lines CA1, CA2, CB1, CB2 and the shift register are only
-//! stored as registers for now (plan step 21).
+//! Implemented: ports A and B with data direction registers and input
+//! latching, the control lines CA1, CA2, CB1, CB2 with interrupts, handshake
+//! and pulse outputs, timer 1 (one-shot and free-running, PB7 output), timer
+//! 2 (one-shot and PB6 pulse counting), the shift register in all modes, the
+//! interrupt flag and enable registers and the IRQ output.
+//!
+//! The control lines and the port pins are driven from outside through
+//! [`Via::set_control_input`] and [`Via::set_port_a_input`] /
+//! [`Via::set_port_b_input`] (the VIA window); an edge takes effect at once.
+//! While the shift register is enabled (ACR bits 2-4 not `000`), CB1 and CB2
+//! belong to it: their PCR functions (interrupts, handshake) are off.
 //!
 //! Timing: the timers count CPU cycles. An access by the CPU takes effect
 //! before the cycles of its instruction are counted, so timer values seen
@@ -75,6 +82,12 @@ pub mod irq {
     pub const ANY: u8 = 0x80;
 }
 
+/// ACR bit: port A input latching on CA1.
+const ACR_PA_LATCH: u8 = 0x01;
+/// ACR bit: port B input latching on CB1.
+const ACR_PB_LATCH: u8 = 0x02;
+/// ACR bits of the shift register mode.
+const ACR_SR_MODE: u8 = 0x1C;
 /// ACR bit: timer 1 free-run (continuous interrupts).
 const ACR_T1_FREE_RUN: u8 = 0x40;
 /// ACR bit: timer 1 drives PB7.
@@ -86,6 +99,152 @@ const ACR_T2_PULSES: u8 = 0x20;
 const PB7: u8 = 0x80;
 /// Bit of port B counted by timer 2.
 const PB6: u8 = 0x40;
+
+/// A control line of the VIA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ControlLine {
+    /// CA1: input, interrupt and port A latching on its active edge.
+    Ca1,
+    /// CA2: input or output (handshake, pulse, manual), see the PCR.
+    Ca2,
+    /// CB1: input like CA1, or the shift clock.
+    Cb1,
+    /// CB2: input or output like CA2, or the shift register data.
+    Cb2,
+}
+
+impl ControlLine {
+    /// All control lines, in the order of the data sheet.
+    pub const ALL: [ControlLine; 4] = [
+        ControlLine::Ca1,
+        ControlLine::Ca2,
+        ControlLine::Cb1,
+        ControlLine::Cb2,
+    ];
+
+    /// Its name, e.g. `CA1`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ControlLine::Ca1 => "CA1",
+            ControlLine::Ca2 => "CA2",
+            ControlLine::Cb1 => "CB1",
+            ControlLine::Cb2 => "CB2",
+        }
+    }
+}
+
+/// A control line as seen from outside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineState {
+    /// The VIA drives it.
+    pub output: bool,
+    /// Its level.
+    pub high: bool,
+}
+
+/// What CA2 or CB2 does, chosen by three bits of the PCR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineMode {
+    /// An interrupt input.
+    Input {
+        /// The rising edge is active (otherwise the falling one).
+        positive: bool,
+        /// Accessing the output register does not clear the flag.
+        independent: bool,
+    },
+    /// Handshake output: low after the output register is accessed, high
+    /// again at the active edge of CA1 / CB1.
+    Handshake,
+    /// Pulse output: low for one cycle after the output register is
+    /// accessed.
+    Pulse,
+    /// Held low.
+    Low,
+    /// Held high.
+    High,
+}
+
+impl LineMode {
+    /// The mode of the three PCR bits `bits` (bits 3-1 for CA2, 7-5 for
+    /// CB2, shifted down).
+    pub fn from_bits(bits: u8) -> Self {
+        match bits & 0x07 {
+            0 => LineMode::Input {
+                positive: false,
+                independent: false,
+            },
+            1 => LineMode::Input {
+                positive: false,
+                independent: true,
+            },
+            2 => LineMode::Input {
+                positive: true,
+                independent: false,
+            },
+            3 => LineMode::Input {
+                positive: true,
+                independent: true,
+            },
+            4 => LineMode::Handshake,
+            5 => LineMode::Pulse,
+            6 => LineMode::Low,
+            _ => LineMode::High,
+        }
+    }
+}
+
+/// The mode of the shift register (ACR bits 4-2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShiftMode {
+    /// `000`: no shifting; CB1 and CB2 work as set in the PCR.
+    Disabled,
+    /// `001`: shift in, clocked by timer 2.
+    InT2,
+    /// `010`: shift in, clocked by the system clock.
+    InPhi2,
+    /// `011`: shift in, clocked by CB1 from outside.
+    InCb1,
+    /// `100`: shift out repeatedly, clocked by timer 2, no interrupt.
+    OutFreeT2,
+    /// `101`: shift out, clocked by timer 2.
+    OutT2,
+    /// `110`: shift out, clocked by the system clock.
+    OutPhi2,
+    /// `111`: shift out, clocked by CB1 from outside.
+    OutCb1,
+}
+
+impl ShiftMode {
+    /// The mode set in `acr`.
+    pub fn from_acr(acr: u8) -> Self {
+        match (acr & ACR_SR_MODE) >> 2 {
+            0 => ShiftMode::Disabled,
+            1 => ShiftMode::InT2,
+            2 => ShiftMode::InPhi2,
+            3 => ShiftMode::InCb1,
+            4 => ShiftMode::OutFreeT2,
+            5 => ShiftMode::OutT2,
+            6 => ShiftMode::OutPhi2,
+            _ => ShiftMode::OutCb1,
+        }
+    }
+
+    /// Whether data goes out on CB2.
+    pub fn is_out(self) -> bool {
+        matches!(
+            self,
+            ShiftMode::OutFreeT2 | ShiftMode::OutT2 | ShiftMode::OutPhi2 | ShiftMode::OutCb1
+        )
+    }
+
+    /// Whether the VIA makes the shift clock itself (on CB1).
+    pub fn clock_out(self) -> bool {
+        !matches!(
+            self,
+            ShiftMode::Disabled | ShiftMode::InCb1 | ShiftMode::OutCb1
+        )
+    }
+}
 
 /// A snapshot of all registers, for the debugger and the VIA window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +306,28 @@ pub struct Via {
     ifr: u8,
     /// Interrupt enable bits (bits 0-6).
     ier: u8,
+    /// Levels driven from outside on CA1, CA2, CB1, CB2 (in this order).
+    line_inputs: [bool; 4],
+    /// CA2 / CB2 output level in handshake and pulse mode.
+    ca2_out: bool,
+    cb2_out: bool,
+    /// CA2 / CB2 is low for one cycle in pulse mode.
+    ca2_pulse: bool,
+    cb2_pulse: bool,
+    /// Port A / B pins latched at the last active CA1 / CB1 edge, until
+    /// the input register is read (it is transparent again then).
+    ira_latch: Option<u8>,
+    irb_latch: Option<u8>,
+    /// Bits shifted since the shift register was last accessed.
+    sr_count: u8,
+    /// The shift clock made by the VIA runs.
+    sr_running: bool,
+    /// Cycles until the next edge of that clock.
+    sr_timer: u16,
+    /// The level of that clock on CB1 (high while idle).
+    sr_cb1: bool,
+    /// The bit last shifted out, on CB2.
+    sr_cb2: bool,
 }
 
 impl Via {
@@ -173,6 +354,18 @@ impl Via {
             pcr: 0,
             ifr: 0,
             ier: 0,
+            line_inputs: [true; 4],
+            ca2_out: true,
+            cb2_out: true,
+            ca2_pulse: false,
+            cb2_pulse: false,
+            ira_latch: None,
+            irb_latch: None,
+            sr_count: 0,
+            sr_running: false,
+            sr_timer: 0,
+            sr_cb1: true,
+            sr_cb2: true,
         }
     }
 
@@ -257,6 +450,262 @@ impl Via {
         }
     }
 
+    /// The mode of the shift register.
+    pub fn shift_mode(&self) -> ShiftMode {
+        ShiftMode::from_acr(self.acr)
+    }
+
+    /// Bits shifted since the shift register was last accessed (0-7; the
+    /// interrupt flag tells when 8 were shifted).
+    pub fn shift_count(&self) -> u8 {
+        self.sr_count
+    }
+
+    /// What CA2 does (PCR bits 3-1).
+    pub fn ca2_mode(&self) -> LineMode {
+        LineMode::from_bits(self.pcr >> 1)
+    }
+
+    /// What CB2 does (PCR bits 7-5), when the shift register is disabled.
+    pub fn cb2_mode(&self) -> LineMode {
+        LineMode::from_bits(self.pcr >> 5)
+    }
+
+    /// Whether port A is latched at the active edge of CA1 (ACR bit 0).
+    pub fn port_a_latching(&self) -> bool {
+        self.acr & ACR_PA_LATCH != 0
+    }
+
+    /// Whether port B is latched at the active edge of CB1 (ACR bit 1).
+    pub fn port_b_latching(&self) -> bool {
+        self.acr & ACR_PB_LATCH != 0
+    }
+
+    /// Whether the rising edge of CA1 is active (PCR bit 0).
+    pub fn ca1_positive(&self) -> bool {
+        self.pcr & 0x01 != 0
+    }
+
+    /// Whether the rising edge of CB1 is active (PCR bit 4).
+    pub fn cb1_positive(&self) -> bool {
+        self.pcr & 0x10 != 0
+    }
+
+    /// The level driven from outside on `line` (1 until set).
+    pub fn control_input(&self, line: ControlLine) -> bool {
+        self.line_inputs[line as usize]
+    }
+
+    /// The direction and level of `line`.
+    pub fn control_line(&self, line: ControlLine) -> LineState {
+        let input = LineState {
+            output: false,
+            high: self.control_input(line),
+        };
+        let output = |high| LineState { output: true, high };
+        let by_mode = |mode, level| match mode {
+            LineMode::Input { .. } => input,
+            LineMode::Handshake | LineMode::Pulse => output(level),
+            LineMode::Low => output(false),
+            LineMode::High => output(true),
+        };
+        let shift = self.shift_mode();
+        match line {
+            ControlLine::Ca1 => input,
+            ControlLine::Ca2 => by_mode(self.ca2_mode(), self.ca2_out),
+            ControlLine::Cb1 if shift.clock_out() => output(self.sr_cb1),
+            ControlLine::Cb1 => input,
+            ControlLine::Cb2 if shift.is_out() => output(self.sr_cb2),
+            ControlLine::Cb2 if shift != ShiftMode::Disabled => input,
+            ControlLine::Cb2 => by_mode(self.cb2_mode(), self.cb2_out),
+        }
+    }
+
+    /// Drives `line` from outside. An active edge on an input sets its
+    /// interrupt flag; CA1 / CB1 also latch the port (if enabled in the
+    /// ACR) and end a handshake on CA2 / CB2; CB1 clocks the shift register
+    /// in the external clock modes. The level of an output is only kept for
+    /// when it becomes an input.
+    pub fn set_control_input(&mut self, line: ControlLine, high: bool) {
+        let before = self.control_line(line);
+        self.line_inputs[line as usize] = high;
+        if before.output || before.high == high {
+            return;
+        }
+        match line {
+            ControlLine::Ca1 => {
+                if high == self.ca1_positive() {
+                    self.ifr |= irq::CA1;
+                    if self.acr & ACR_PA_LATCH != 0 {
+                        self.ira_latch = Some(self.port_a_pins());
+                    }
+                    if self.ca2_mode() == LineMode::Handshake {
+                        self.ca2_out = true;
+                    }
+                }
+            }
+            ControlLine::Ca2 => {
+                if let LineMode::Input { positive, .. } = self.ca2_mode()
+                    && high == positive
+                {
+                    self.ifr |= irq::CA2;
+                }
+            }
+            ControlLine::Cb1 => match self.shift_mode() {
+                ShiftMode::InCb1 if high => {
+                    self.shift_in();
+                    self.count_shift(false);
+                }
+                ShiftMode::OutCb1 if high => self.count_shift(false),
+                ShiftMode::OutCb1 => self.shift_out(),
+                ShiftMode::Disabled if high == self.cb1_positive() => {
+                    self.ifr |= irq::CB1;
+                    if self.acr & ACR_PB_LATCH != 0 {
+                        self.irb_latch = Some(self.port_b_pins());
+                    }
+                    if self.cb2_mode() == LineMode::Handshake {
+                        self.cb2_out = true;
+                    }
+                }
+                _ => {}
+            },
+            ControlLine::Cb2 => {
+                if self.shift_mode() == ShiftMode::Disabled
+                    && let LineMode::Input { positive, .. } = self.cb2_mode()
+                    && high == positive
+                {
+                    self.ifr |= irq::CB2;
+                }
+            }
+        }
+    }
+
+    /// Input register A as read: the latched pins, or the pins now.
+    fn ira(&self) -> u8 {
+        match self.ira_latch {
+            Some(latched) if self.acr & ACR_PA_LATCH != 0 => latched,
+            _ => self.port_a_pins(),
+        }
+    }
+
+    /// Input register B as read: output pins read ORB (or the timer 1
+    /// output on PB7), input pins the latched or the present level.
+    fn irb(&self) -> u8 {
+        let pins = self.port_b_pins();
+        match self.irb_latch {
+            Some(latched) if self.acr & ACR_PB_LATCH != 0 => {
+                let outputs = self.port_b_outputs();
+                (pins & outputs) | (latched & !outputs)
+            }
+            _ => pins,
+        }
+    }
+
+    /// Register 1 (ORA with handshake) was read or written: clears the CA1
+    /// flag and the CA2 flag (unless independent); starts a handshake or a
+    /// pulse on CA2.
+    fn port_a_accessed(&mut self) {
+        self.ifr &= !irq::CA1;
+        match self.ca2_mode() {
+            LineMode::Input {
+                independent: false, ..
+            } => self.ifr &= !irq::CA2,
+            LineMode::Handshake => self.ca2_out = false,
+            LineMode::Pulse => {
+                self.ca2_out = false;
+                self.ca2_pulse = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// Register 0 (ORB) was read or written: clears the CB1 flag and the
+    /// CB2 flag (unless independent); a write starts a handshake or a pulse
+    /// on CB2.
+    fn port_b_accessed(&mut self, write: bool) {
+        self.ifr &= !irq::CB1;
+        if self.shift_mode() != ShiftMode::Disabled {
+            return;
+        }
+        match self.cb2_mode() {
+            LineMode::Input {
+                independent: false, ..
+            } => self.ifr &= !irq::CB2,
+            LineMode::Handshake if write => self.cb2_out = false,
+            LineMode::Pulse if write => {
+                self.cb2_out = false;
+                self.cb2_pulse = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// The shift register was read or written: clears its flag, counts 8
+    /// bits anew and starts the clock the VIA makes itself.
+    fn shift_register_accessed(&mut self) {
+        self.ifr &= !irq::SR;
+        self.sr_count = 0;
+        self.sr_running = self.shift_mode().clock_out();
+        self.sr_timer = self.shift_half_period();
+        self.sr_cb1 = true;
+    }
+
+    /// Cycles between two edges of the shift clock the VIA makes: N + 2
+    /// with timer 2 (N = timer 2 latch, low byte), 1 with the system clock.
+    fn shift_half_period(&self) -> u16 {
+        match self.shift_mode() {
+            ShiftMode::InPhi2 | ShiftMode::OutPhi2 => 1,
+            _ => u16::from(self.t2_latch_low) + 2,
+        }
+    }
+
+    /// Shifts the level of CB2 into bit 0.
+    fn shift_in(&mut self) {
+        self.sr = (self.sr << 1) | u8::from(self.control_input(ControlLine::Cb2));
+    }
+
+    /// Puts bit 7 out on CB2 and rotates it back into bit 0.
+    fn shift_out(&mut self) {
+        self.sr_cb2 = self.sr & 0x80 != 0;
+        self.sr = self.sr.rotate_left(1);
+    }
+
+    /// Counts a shifted bit; after 8 sets the flag (not in the free-running
+    /// mode). `stop` ends the clock the VIA makes.
+    fn count_shift(&mut self, stop: bool) {
+        self.sr_count += 1;
+        if self.sr_count < 8 {
+            return;
+        }
+        self.sr_count = 0;
+        if self.shift_mode() != ShiftMode::OutFreeT2 {
+            self.ifr |= irq::SR;
+            self.sr_running &= !stop;
+        }
+    }
+
+    /// One cycle of the shift clock the VIA makes: data goes out at the
+    /// falling edge of CB1 and comes in at the rising edge.
+    fn tick_shift(&mut self) {
+        self.sr_timer -= 1;
+        if self.sr_timer > 0 {
+            return;
+        }
+        self.sr_timer = self.shift_half_period();
+        self.sr_cb1 = !self.sr_cb1;
+        let out = self.shift_mode().is_out();
+        if !self.sr_cb1 {
+            if out {
+                self.shift_out();
+            }
+        } else {
+            if !out {
+                self.shift_in();
+            }
+            self.count_shift(true);
+        }
+    }
+
     /// The IFR as read: bit 7 is set when any enabled flag is set.
     fn ifr_value(&self) -> u8 {
         if self.ifr & self.ier != 0 {
@@ -269,8 +718,8 @@ impl Via {
     /// The value of a register as the CPU reads it, without side effects.
     fn register_value(&self, register: u16) -> u8 {
         match register {
-            reg::ORB => self.port_b_pins(),
-            reg::ORA | reg::ORA_NH => self.port_a_pins(),
+            reg::ORB => self.irb(),
+            reg::ORA | reg::ORA_NH => self.ira(),
             reg::DDRB => self.ddrb,
             reg::DDRA => self.ddra,
             reg::T1C_L => self.t1_counter as u8,
@@ -343,10 +792,20 @@ impl Device for Via {
 
     fn read(&mut self, register: u16) -> u8 {
         let value = self.register_value(register);
-        // Reading a timer's low counter byte clears its interrupt flag.
         match register {
+            reg::ORB => {
+                self.irb_latch = None;
+                self.port_b_accessed(false);
+            }
+            reg::ORA => {
+                self.ira_latch = None;
+                self.port_a_accessed();
+            }
+            reg::ORA_NH => self.ira_latch = None,
+            // Reading a timer's low counter byte clears its interrupt flag.
             reg::T1C_L => self.ifr &= !irq::T1,
             reg::T2C_L => self.ifr &= !irq::T2,
+            reg::SR => self.shift_register_accessed(),
             _ => {}
         }
         value
@@ -358,8 +817,15 @@ impl Device for Via {
 
     fn write(&mut self, register: u16, value: u8) {
         match register {
-            reg::ORB => self.orb = value,
-            reg::ORA | reg::ORA_NH => self.ora = value,
+            reg::ORB => {
+                self.orb = value;
+                self.port_b_accessed(true);
+            }
+            reg::ORA => {
+                self.ora = value;
+                self.port_a_accessed();
+            }
+            reg::ORA_NH => self.ora = value,
             reg::DDRB => self.ddrb = value,
             reg::DDRA => self.ddra = value,
             reg::T1C_L | reg::T1L_L => self.t1_latch = (self.t1_latch & 0xFF00) | u16::from(value),
@@ -381,8 +847,24 @@ impl Device for Via {
                 self.t2_armed = true;
                 self.ifr &= !irq::T2;
             }
-            reg::SR => self.sr = value,
-            reg::ACR => self.acr = value,
+            reg::SR => {
+                self.sr = value;
+                self.shift_register_accessed();
+            }
+            reg::ACR => {
+                let before = self.shift_mode();
+                self.acr = value;
+                if self.shift_mode() != before {
+                    // A new mode waits for an access to the shift register.
+                    self.sr_running = false;
+                    self.sr_cb1 = true;
+                    self.sr_count = 0;
+                }
+                if self.shift_mode() == ShiftMode::Disabled {
+                    // IFR2 is held low while the shift register is disabled.
+                    self.ifr &= !irq::SR;
+                }
+            }
             reg::PCR => self.pcr = value,
             reg::IFR => self.ifr &= !(value & !irq::ANY),
             reg::IER => {
@@ -397,9 +879,21 @@ impl Device for Via {
     }
 
     fn tick(&mut self, cycles: u32) {
+        if cycles > 0 {
+            // A pulse on CA2 / CB2 lasts one cycle.
+            if std::mem::take(&mut self.ca2_pulse) {
+                self.ca2_out = true;
+            }
+            if std::mem::take(&mut self.cb2_pulse) {
+                self.cb2_out = true;
+            }
+        }
         for _ in 0..cycles {
             self.tick_timer1();
             self.tick_timer2();
+            if self.sr_running {
+                self.tick_shift();
+            }
         }
     }
 
@@ -408,8 +902,18 @@ impl Device for Via {
     }
 
     /// RES clears all registers except the timer counters and latches and
-    /// the shift register; the timers stop generating interrupts.
+    /// the shift register; the timers stop generating interrupts, the
+    /// control lines are inputs again. The levels driven from outside stay.
     fn reset(&mut self) {
+        self.ca2_out = true;
+        self.cb2_out = true;
+        self.ca2_pulse = false;
+        self.cb2_pulse = false;
+        self.ira_latch = None;
+        self.irb_latch = None;
+        self.sr_count = 0;
+        self.sr_running = false;
+        self.sr_cb1 = true;
         self.ora = 0;
         self.orb = 0;
         self.ddra = 0;

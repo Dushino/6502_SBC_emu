@@ -113,7 +113,7 @@ SER-1).
 | `load_dialog.rs` | The *Load program* window: draws the browser, the bank, *Load*; loads through `Session::load_program` |
 | `vga_window.rs` | The VGA picture: `Vga::render` into a texture every frame, scaled by a whole factor (`picture_size`) |
 | `acia_window.rs` | ACIA registers, line settings and device; the terminal: `TerminalScreen` (bytes sent as text), typed keys through a character filter (`TypedBytes`) into the `TerminalBuffer` |
-| `via_window.rs` | VIA pins (`pins`, `level_color`), clicks on inputs (`toggled` → `Via::set_port_a_input`/`set_port_b_input` through `Session::device_mut`), registers, IRQ |
+| `via_window.rs` | VIA pins and control lines (`pins`, `control_lines`, `level_color`), clicks on inputs (`toggled` → `Via::set_port_a_input`/`set_port_b_input`/`set_control_input` through `Session::device_mut`), what the control lines and the shift register do (`line_texts`), registers, IRQ |
 | `mbank_window.rs` | The selected bank (`bank_row`) |
 | `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui) and `….window` (position, size and maximised state of the main window, `WindowGeometry`, which Dear ImGui does not keep); whether a saved position lies on a screen |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
@@ -496,7 +496,8 @@ registers.
 
 ### 6522 VIA (`devices/via/`)
 
-Specification, section 7.3.
+Specification, section 7.3; the reference is the WDC W65C22 data sheet
+(the G3 board has no VIA chip: its VIA will be part of the FPGA design).
 
 | Part | State |
 | --- | --- |
@@ -504,7 +505,11 @@ Specification, section 7.3.
 | Timer 1 | Done: one-shot and free-run; PB7 output (ACR bit 7) drives PB7 regardless of DDRB. |
 | Timer 2 | Done: one-shot, and counting falling edges of PB6 (as input). |
 | IFR, IER, IRQ | Done. |
-| CA1, CA2, CB1, CB2, handshakes, input latching, shift register | Registers stored only; plan step 21. |
+| CA1, CA2, CB1, CB2 | Done. Driven from outside by `set_control_input`; `control_line` gives direction and level. Edges take effect at once: interrupt flag, latching, end of a handshake, shift clock. |
+| Handshakes | Done: CA2 handshake and pulse output on reading or writing register 1, CB2 on writing register 0; manual low/high outputs. Register 15 has no handshake. |
+| Flag clearing | Done: reading or writing ORA (register 1) clears the CA1 flag and the CA2 flag (not in independent mode), ORB likewise CB1/CB2; reading or writing SR clears the SR flag. |
+| Input latching | Done (ACR bits 0, 1): the pins are latched at the active CA1/CB1 edge; port B only its inputs. As the W65C22 data sheet says, the input register is transparent again after it was read. |
+| Shift register | Done, all 8 modes: the VIA's own clock (timer 2: CB1 changes every N + 2 cycles, N = timer 2 latch low byte; system clock: every cycle) or CB1 from outside. Data goes out on CB2 at the falling CB1 edge (bit 7 first, rotated into bit 0), comes in at the rising edge into bit 0. After 8 bits the flag is set and the own clock stops (not in free-run mode `100`); with the outside clock counting goes on. |
 
 Timer model, per CPU cycle (`tick`):
 
@@ -524,6 +529,14 @@ The CPU's register access takes effect before the cycles of its
 instruction are counted, so a value read from a counter can differ from the
 real chip by a few cycles; periods are exact. RES clears all registers
 except the timer counters and latches and the shift register.
+
+Simplifications (the data sheet leaves them open): while the shift
+register is enabled, CB1 and CB2 belong to it, so their PCR functions
+(interrupts, handshake, port B latching) are off; the clock the VIA makes on
+CB1 sets no CB1 flag; in the timer 2 shift modes timer 2 itself keeps
+counting as in one-shot mode; the first shift clock edge comes half a
+period after the access to SR (the data sheet shows a delay of about one
+or two cycles more).
 
 `via_timer.rs` runs the BIOS's timer set-up on the whole machine and checks
 101 interrupts spaced 61,250 ± 3 cycles (the ± comes from the 3-cycle wait

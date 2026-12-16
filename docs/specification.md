@@ -258,7 +258,26 @@ CB1, CB2 with handshake modes, timer 1 (one-shot and free-run, PB7 output),
 timer 2 (one-shot and PB6 pulse counting), shift register, interrupt flag
 and enable registers. Timer 1 in free-run mode is used by the BIOS for the
 100 Hz system timer; its period is N + 2 cycles for a latch value N, as on
-the real chip. Input pins read as 1 until they are driven from the window.
+the real chip. Input pins and control lines read as 1 until they are driven
+from the window.
+
+The reference is the WDC W65C22 data sheet (the G3 board has no VIA chip;
+its VIA will be part of the FPGA design):
+
+- **Control lines:** CA1 and CB1 are inputs with a selectable active edge
+  (PCR); CA2 and CB2 are inputs (normal or independent interrupt, either
+  edge) or outputs (handshake, pulse, low, high). Port A handshakes on
+  reading and writing register 1, port B on writing register 0; register 15
+  has no handshake.
+- **Flags:** reading or writing ORA clears the CA1 flag and the CA2 flag
+  (not in independent mode); ORB likewise CB1 and CB2; reading or writing SR
+  clears the SR flag.
+- **Input latching** (ACR bits 0, 1): the port is latched at the active
+  edge of CA1 / CB1 (port B only its inputs); after the input register was
+  read it is transparent again until the next edge.
+- **Shift register:** all 8 modes of ACR bits 2-4; the clock from timer 2
+  (CB1 changes every N + 2 cycles), the system clock (one bit per 2 cycles)
+  or CB1 from outside. While it is enabled, CB1 and CB2 belong to it.
 
 ### 7.4 6526 CIA
 

@@ -331,3 +331,398 @@ fn outside_levels_can_be_read_back() {
     via.set_port_b_input(0x0F);
     assert_eq!((via.port_a_input(), via.port_b_input()), (0x5A, 0x0F));
 }
+
+// ---------------------------------------------------------------------------
+// Control lines and handshake (plan step 21)
+
+/// The level of a control line.
+fn level(via: &Via, line: ControlLine) -> bool {
+    via.control_line(line).high
+}
+
+/// Drives a control line low and high again (one pulse).
+fn pulse(via: &mut Via, line: ControlLine) {
+    via.set_control_input(line, false);
+    via.set_control_input(line, true);
+}
+
+#[test]
+fn control_lines_are_inputs_read_as_1_at_power_on() {
+    let via = Via::new();
+    for line in ControlLine::ALL {
+        assert_eq!(
+            via.control_line(line),
+            LineState {
+                output: false,
+                high: true
+            },
+            "{}",
+            line.name()
+        );
+    }
+}
+
+#[test]
+fn ca1_sets_its_flag_on_the_active_edge() {
+    let mut via = Via::new();
+    via.set_control_input(ControlLine::Ca1, false);
+    assert_eq!(via.registers().ifr, irq::CA1, "falling edge by default");
+    read(&mut via, reg::ORA);
+    via.set_control_input(ControlLine::Ca1, true);
+    assert_eq!(via.registers().ifr, 0, "the rising edge is not active");
+
+    write(&mut via, reg::PCR, 0x01);
+    via.set_control_input(ControlLine::Ca1, false);
+    assert_eq!(via.registers().ifr, 0);
+    via.set_control_input(ControlLine::Ca1, true);
+    assert_eq!(via.registers().ifr, irq::CA1, "rising edge with PCR bit 0");
+    read(&mut via, reg::ORA);
+    via.set_control_input(ControlLine::Ca1, true);
+    assert_eq!(via.registers().ifr, 0, "the same level again is no edge");
+}
+
+#[test]
+fn ora_access_clears_the_ca_flags_but_register_15_does_not() {
+    let mut via = Via::new();
+    write(&mut via, reg::IER, 0x80 | irq::CA1 | irq::CA2);
+    pulse(&mut via, ControlLine::Ca1);
+    pulse(&mut via, ControlLine::Ca2);
+    assert_eq!(via.registers().ifr, 0x80 | irq::CA1 | irq::CA2);
+    assert!(via.irq());
+    read(&mut via, reg::ORA_NH);
+    write(&mut via, reg::ORA_NH, 0);
+    assert_eq!(
+        via.registers().ifr & 0x7F,
+        irq::CA1 | irq::CA2,
+        "no handshake"
+    );
+    read(&mut via, reg::ORA);
+    assert_eq!(via.registers().ifr, 0);
+    assert!(!via.irq());
+    pulse(&mut via, ControlLine::Ca1);
+    write(&mut via, reg::ORA, 0x12);
+    assert_eq!(via.registers().ifr, 0, "a write clears too");
+}
+
+#[test]
+fn an_independent_ca2_flag_is_cleared_only_through_the_ifr() {
+    let mut via = Via::new();
+    write(&mut via, reg::PCR, 0b0000_0110); // CA2 independent, rising edge
+    via.set_control_input(ControlLine::Ca2, false);
+    assert_eq!(via.registers().ifr, 0);
+    via.set_control_input(ControlLine::Ca2, true);
+    assert_eq!(via.registers().ifr, irq::CA2);
+    read(&mut via, reg::ORA);
+    assert_eq!(via.registers().ifr, irq::CA2, "independent");
+    write(&mut via, reg::IFR, irq::CA2);
+    assert_eq!(via.registers().ifr, 0);
+}
+
+#[test]
+fn orb_access_clears_the_cb_flags() {
+    let mut via = Via::new();
+    pulse(&mut via, ControlLine::Cb1);
+    pulse(&mut via, ControlLine::Cb2);
+    assert_eq!(via.registers().ifr, irq::CB1 | irq::CB2);
+    read(&mut via, reg::ORB);
+    assert_eq!(via.registers().ifr, 0);
+
+    write(&mut via, reg::PCR, 0b0011_0000); // CB2 independent, falling edge
+    pulse(&mut via, ControlLine::Cb2);
+    pulse(&mut via, ControlLine::Cb1);
+    assert_eq!(
+        via.registers().ifr,
+        irq::CB1 | irq::CB2,
+        "CB1 active on rising"
+    );
+    write(&mut via, reg::ORB, 0);
+    assert_eq!(via.registers().ifr, irq::CB2, "independent CB2 stays");
+}
+
+#[test]
+fn ca2_handshake_output_for_reading_and_writing() {
+    let mut via = Via::new();
+    write(&mut via, reg::PCR, 0b0000_1000); // CA2 handshake, CA1 falling
+    let ca2 = |via: &Via| via.control_line(ControlLine::Ca2);
+    assert_eq!(
+        ca2(&via),
+        LineState {
+            output: true,
+            high: true
+        }
+    );
+    read(&mut via, reg::ORA);
+    assert!(!ca2(&via).high, "data taken: low after reading");
+    via.tick(10);
+    assert!(!ca2(&via).high, "stays low");
+    via.set_control_input(ControlLine::Ca1, false);
+    assert!(ca2(&via).high, "data ready on CA1: high");
+    assert_eq!(via.registers().ifr, irq::CA1);
+    write(&mut via, reg::ORA, 0x55);
+    assert!(!ca2(&via).high, "data ready: low after writing");
+    read(&mut via, reg::ORA_NH);
+    via.set_control_input(ControlLine::Ca1, true);
+    assert!(!ca2(&via).high, "the rising edge of CA1 is not active");
+}
+
+#[test]
+fn ca2_pulse_output_lasts_one_cycle() {
+    let mut via = Via::new();
+    write(&mut via, reg::PCR, 0b0000_1010); // CA2 pulse
+    assert!(level(&via, ControlLine::Ca2));
+    write(&mut via, reg::ORA, 1);
+    assert!(!level(&via, ControlLine::Ca2));
+    via.tick(1);
+    assert!(level(&via, ControlLine::Ca2));
+}
+
+#[test]
+fn cb2_handshake_only_on_writing_orb() {
+    let mut via = Via::new();
+    write(&mut via, reg::PCR, 0b1000_0000); // CB2 handshake, CB1 falling
+    read(&mut via, reg::ORB);
+    assert!(level(&via, ControlLine::Cb2), "reading does not start it");
+    write(&mut via, reg::ORB, 0xAA);
+    assert!(!level(&via, ControlLine::Cb2));
+    via.set_control_input(ControlLine::Cb1, false);
+    assert!(level(&via, ControlLine::Cb2), "data taken on CB1");
+
+    write(&mut via, reg::PCR, 0b1010_0000); // CB2 pulse
+    write(&mut via, reg::ORB, 0);
+    assert!(!level(&via, ControlLine::Cb2));
+    via.tick(1);
+    assert!(level(&via, ControlLine::Cb2));
+}
+
+#[test]
+fn manual_outputs_and_inputs_by_pcr() {
+    let mut via = Via::new();
+    write(&mut via, reg::PCR, 0b1100_1110); // CB2 low, CA2 high
+    assert_eq!(
+        via.control_line(ControlLine::Ca2),
+        LineState {
+            output: true,
+            high: true
+        }
+    );
+    assert_eq!(
+        via.control_line(ControlLine::Cb2),
+        LineState {
+            output: true,
+            high: false
+        }
+    );
+    via.set_control_input(ControlLine::Cb2, false);
+    assert_eq!(via.registers().ifr, 0, "an output takes no edges");
+    write(&mut via, reg::PCR, 0);
+    assert_eq!(
+        via.control_line(ControlLine::Cb2),
+        LineState {
+            output: false,
+            high: false
+        },
+        "the outside level counts again"
+    );
+    assert_eq!(
+        via.ca2_mode(),
+        LineMode::Input {
+            positive: false,
+            independent: false
+        }
+    );
+}
+
+#[test]
+fn port_a_is_latched_on_ca1_until_read() {
+    let mut via = Via::new();
+    write(&mut via, reg::ACR, 0x01);
+    via.set_port_a_input(0x5A);
+    via.set_control_input(ControlLine::Ca1, false);
+    via.set_port_a_input(0xC3);
+    assert_eq!(via.peek(reg::ORA), 0x5A, "peek sees the latch");
+    assert_eq!(read(&mut via, reg::ORA), 0x5A, "the pins at the edge");
+    assert_eq!(read(&mut via, reg::ORA), 0xC3, "transparent after reading");
+
+    write(&mut via, reg::ACR, 0x00);
+    via.set_control_input(ControlLine::Ca1, true);
+    via.set_control_input(ControlLine::Ca1, false);
+    via.set_port_a_input(0x11);
+    assert_eq!(
+        read(&mut via, reg::ORA),
+        0x11,
+        "no latching without ACR bit 0"
+    );
+}
+
+#[test]
+fn port_b_latches_only_its_inputs() {
+    let mut via = Via::new();
+    write(&mut via, reg::ACR, 0x02);
+    write(&mut via, reg::DDRB, 0xF0);
+    write(&mut via, reg::ORB, 0xA0);
+    via.set_port_b_input(0x05);
+    via.set_control_input(ControlLine::Cb1, false);
+    via.set_port_b_input(0x0F);
+    write(&mut via, reg::ORB, 0x50);
+    assert_eq!(
+        read(&mut via, reg::ORB),
+        0x55,
+        "outputs: ORB now; inputs: latched"
+    );
+    assert_eq!(read(&mut via, reg::ORB), 0x5F);
+}
+
+#[test]
+fn control_line_edges_request_interrupts_when_enabled() {
+    let mut via = Via::new();
+    pulse(&mut via, ControlLine::Cb1);
+    assert!(!via.irq(), "not enabled");
+    write(&mut via, reg::IER, 0x80 | irq::CB1);
+    assert!(via.irq());
+    read(&mut via, reg::ORB);
+    assert!(!via.irq());
+}
+
+// ---------------------------------------------------------------------------
+// Shift register
+
+/// Ticks until the shift register flag is set; returns the cycles taken.
+fn cycles_until_sr(via: &mut Via, limit: u32) -> u32 {
+    for cycle in 1..=limit {
+        via.tick(1);
+        if via.registers().ifr & irq::SR != 0 {
+            return cycle;
+        }
+    }
+    panic!("no shift register interrupt within {limit} cycles");
+}
+
+#[test]
+fn shift_out_with_the_system_clock() {
+    let mut via = Via::new();
+    write(&mut via, reg::ACR, 0b0001_1000); // shift out under PHI2
+    assert_eq!(via.shift_mode(), ShiftMode::OutPhi2);
+    assert!(via.control_line(ControlLine::Cb1).output);
+    assert!(via.control_line(ControlLine::Cb2).output);
+    write(&mut via, reg::SR, 0b1011_0010);
+    let mut bits = Vec::new();
+    for _ in 0..8 {
+        via.tick(1);
+        assert!(!level(&via, ControlLine::Cb1), "clock low");
+        bits.push(u8::from(level(&via, ControlLine::Cb2)));
+        via.tick(1);
+        assert!(level(&via, ControlLine::Cb1), "clock high");
+    }
+    assert_eq!(bits, [1, 0, 1, 1, 0, 0, 1, 0], "bit 7 first");
+    assert_eq!(via.registers().ifr, irq::SR, "after 16 cycles");
+    assert_eq!(via.registers().sr, 0b1011_0010, "rotated back");
+    via.tick(10);
+    assert!(level(&via, ControlLine::Cb1), "the clock stops");
+    assert_eq!(via.registers().sr, 0b1011_0010);
+    read(&mut via, reg::SR);
+    assert_eq!(via.registers().ifr, 0, "an access clears the flag");
+}
+
+#[test]
+fn shift_in_under_timer_2() {
+    let mut via = Via::new();
+    write(&mut via, reg::T2C_L, 3); // N = 3: CB1 changes every 5 cycles
+    write(&mut via, reg::ACR, 0b0000_0100); // shift in under T2
+    via.set_control_input(ControlLine::Cb2, false);
+    read(&mut via, reg::SR);
+    assert_eq!(
+        cycles_until_sr(&mut via, 200),
+        80,
+        "8 bits of 2 x (N + 2) cycles"
+    );
+    assert_eq!(via.registers().sr, 0x00);
+
+    via.set_control_input(ControlLine::Cb2, true);
+    read(&mut via, reg::SR);
+    via.tick(30); // three bits of 1
+    via.set_control_input(ControlLine::Cb2, false);
+    cycles_until_sr(&mut via, 200);
+    assert_eq!(via.registers().sr, 0b1110_0000, "bit 0 first, shifted up");
+}
+
+#[test]
+fn shift_out_free_running_repeats_without_interrupts() {
+    let mut via = Via::new();
+    write(&mut via, reg::T2C_L, 0); // CB1 changes every 2 cycles
+    write(&mut via, reg::ACR, 0b0001_0000);
+    write(&mut via, reg::SR, 0x81);
+    let mut bits = Vec::new();
+    for _ in 0..16 {
+        via.tick(2);
+        bits.push(u8::from(level(&via, ControlLine::Cb2)));
+        via.tick(2);
+    }
+    assert_eq!(bits, [1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1]);
+    assert_eq!(via.registers().ifr, 0, "never an interrupt");
+}
+
+#[test]
+fn shift_in_with_the_clock_on_cb1() {
+    let mut via = Via::new();
+    write(&mut via, reg::ACR, 0b0000_1100); // shift in, external clock
+    assert!(!via.control_line(ControlLine::Cb1).output);
+    read(&mut via, reg::SR);
+    for bit in [1, 1, 0, 0, 1, 0, 1, 0] {
+        via.set_control_input(ControlLine::Cb2, bit == 1);
+        pulse(&mut via, ControlLine::Cb1);
+    }
+    assert_eq!(via.registers().sr, 0b1100_1010);
+    assert_eq!(via.registers().ifr, irq::SR);
+    assert_eq!(via.shift_count(), 0);
+    pulse(&mut via, ControlLine::Cb1);
+    assert_eq!(via.shift_count(), 1, "the counter goes on");
+}
+
+#[test]
+fn shift_out_with_the_clock_on_cb1() {
+    let mut via = Via::new();
+    write(&mut via, reg::ACR, 0b0001_1100);
+    write(&mut via, reg::SR, 0b0100_0000);
+    via.set_control_input(ControlLine::Cb1, false);
+    assert!(!level(&via, ControlLine::Cb2), "bit 7");
+    via.set_control_input(ControlLine::Cb1, true);
+    via.set_control_input(ControlLine::Cb1, false);
+    assert!(level(&via, ControlLine::Cb2), "bit 6");
+    for _ in 0..7 {
+        via.set_control_input(ControlLine::Cb1, true);
+        via.set_control_input(ControlLine::Cb1, false);
+    }
+    assert_eq!(via.registers().ifr, irq::SR, "after the 8th pulse");
+}
+
+#[test]
+fn a_disabled_shift_register_holds_its_flag_low() {
+    let mut via = Via::new();
+    write(&mut via, reg::ACR, 0b0000_1000); // shift in under PHI2
+    write(&mut via, reg::SR, 0);
+    via.tick(16);
+    assert_eq!(via.registers().ifr, irq::SR);
+    write(&mut via, reg::ACR, 0);
+    assert_eq!(via.registers().ifr, 0);
+    write(&mut via, reg::SR, 0x42);
+    via.tick(100);
+    assert_eq!(via.registers().sr, 0x42, "no shifting");
+    assert_eq!(via.registers().ifr, 0);
+    assert!(!via.control_line(ControlLine::Cb1).output);
+}
+
+#[test]
+fn reset_returns_the_control_lines_to_inputs() {
+    let mut via = Via::new();
+    write(&mut via, reg::PCR, 0xCC); // CA2 and CB2 low
+    write(&mut via, reg::ACR, 0x18);
+    write(&mut via, reg::SR, 0xFF);
+    via.tick(3);
+    via.set_control_input(ControlLine::Ca1, false);
+    via.reset();
+    for line in ControlLine::ALL {
+        assert!(!via.control_line(line).output, "{}", line.name());
+    }
+    assert!(!level(&via, ControlLine::Ca1), "the outside level stays");
+    assert_eq!(via.shift_count(), 0);
+}

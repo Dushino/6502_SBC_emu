@@ -12,6 +12,7 @@ and all of them before a release.
 | [UI-3](#ui-3-debugger-panels-plan-step-17) | Debugger panels | 2026-12-16, partly run |
 | [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | not run yet |
 | [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | not run yet |
+| [UI-6](#ui-6-via-control-lines-plan-step-21) | VIA control lines | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -185,6 +186,28 @@ cargo run -p sbc-emu -- /tmp/g3/g3.cfg
 | 10 | In a terminal: `mv /tmp/g3/g3test.bin /tmp/g3/x.bin`, then *File → Power cycle* | The window *Power cycle failed* names `g3.cfg`, the line and `g3test.bin`, and says nothing was changed; the machine runs on; the message is in *Messages* too. *Close* |
 | 11 | `mv /tmp/g3/x.bin /tmp/g3/g3test.bin`; in `/tmp/g3/g3.cfg` change `CLOCK 6.125MHz` to `CLOCK 1MHz` and delete the `VIA` line; power cycle | No error; the status bar shows about `1 MHz`; the *6522 VIA* window is gone; *Messages* reports accesses to unmapped addresses (the test program still uses the VIA) |
 | 12 | Restore the `CLOCK` and `VIA` lines, power cycle | 6.125 MHz again; the VIA window is back at its place |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-6: VIA control lines (plan step 21)
+
+Start the test machine as for UI-4 and open the *6522 VIA* tab. The test
+program enables only the timer 1 interrupt and never reads the ports, so
+the flags of the control lines stay set; their logic (edges, handshakes,
+latching, shift register) is checked by the automated tests.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Look under the ports | `CA1`, `CA2` under port A and `CB1`, `CB2` under port B, all `I` with green dots; next to them `CA1: falling edge`, `CA2: input, falling edge`, `CB1: falling edge`, `CB2: input, falling edge` |
+| 2 | Hover over the dot of `CA2` | `CA2: input, 1; click to switch` |
+| 3 | Click the dot of `CA1` | The dot turns grey; `IFR $02` (the CA1 flag; the IRQ stays inactive, as the program does not enable it) |
+| 4 | Click it again | Green again; `IFR` stays `$02` (the rising edge is not active) |
+| 5 | Click the dot of `CB2` | `IFR $0A` (CA1 and CB2) |
+| 6 | Press *Reset* | `IFR $00`; the dots keep their levels (they are outside the VIA) |
 
 Results of the last run:
 
