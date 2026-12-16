@@ -16,6 +16,7 @@ and all of them before a release.
 | [UI-7](#ui-7-input-and-output-ports-plan-step-22) | Input and output ports | not run yet |
 | [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | not run yet |
 | [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | not run yet |
+| [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -297,6 +298,24 @@ Results of the last run:
 | Date | System | Result |
 | --- | --- | --- |
 | | | not run yet |
+
+## BUILD-1: The program as one file
+
+`scripts/build.sh` (development-setup.md, section 10).
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | In the repository directory: `scripts/build.sh` | `Built: …/dist/sbc-emu`; the script prints `sbc-emu 0.1.0` |
+| 2 | `ldd dist/sbc-emu` | No `libSDL3` in the list (SDL3 is linked in) |
+| 3 | In another directory: `<repository>/dist/sbc-emu --ui-test` | The test window of UI-1 with `SDL video driver: x11` and `Separate desktop windows (multi-viewport): available` |
+| 4 | `scripts/build.sh ~/.local/bin`, log out and in if `~/.local/bin` was new, then `sbc-emu --version` in any directory | `sbc-emu 0.1.0` |
+| 5 | `sbc-emu ~/src/6502_SBC_emu/machines/Ex65C02SBC_G3.cfg` from another directory | The emulator starts with the BIOS, as through cargo |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| 2026-12-16 | Xubuntu 26.04.1 LTS (run by Claude) | steps 1-3 passed (step 3 with `--frames 3`); steps 4-5 are the author's, as they install into `~/.local/bin` |
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 

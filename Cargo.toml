@@ -18,10 +18,12 @@ serialport = "4.10"
 
 # User interface (decision D1 in docs/areas.md). The dear-imgui family changes
 # quickly, so versions are pinned exactly and upgraded deliberately.
-# dear-imgui-sdl3 builds SDL3 from source on Linux and Windows.
+# dear-imgui-sdl3 builds SDL3 from source on Linux and Windows. It is linked
+# statically, so sbc-emu is one executable file that does not depend on the
+# SDL3 package of the system (scripts/build.sh).
 dear-imgui-rs = { version = "=0.24.0", features = ["multi-viewport"] }
 dear-imgui-sdl3 = { version = "=0.24.0", features = ["opengl3-renderer", "multi-viewport"] }
-sdl3 = "=0.22.1"
+sdl3 = { version = "=0.22.1", features = ["build-from-source-static"] }
 glow = "0.18"
 
 # Tests only: reading the JSON files of the SingleStepTests.

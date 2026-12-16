@@ -18,8 +18,19 @@ BIOS. Not implemented: `RIOT` (deferred, section 2.3).
 sbc-emu <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]... [--check]
 ```
 
-During development, start it through cargo in the repository directory;
-everything after `--` goes to the emulator:
+`sbc-emu` is one executable file, built by `scripts/build.sh` in the
+repository directory:
+
+| Command | Where the program goes | How to start it |
+| --- | --- | --- |
+| `scripts/build.sh` | `dist/sbc-emu` in the repository | `dist/sbc-emu machines/Ex65C02SBC_G3.cfg` |
+| `scripts/build.sh ~/.local/bin` | `~/.local/bin/sbc-emu` ([development-setup.md](development-setup.md), section 10) | `sbc-emu machines/Ex65C02SBC_G3.cfg` in any directory |
+
+SDL3 is linked into the file; it needs no other library than those of every
+Linux system. Run the script again after the source code changed.
+
+During development, start it through cargo in the repository directory
+instead; everything after `--` goes to the emulator:
 
 ```bash
 cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3.cfg

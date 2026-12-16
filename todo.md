@@ -35,9 +35,6 @@ Every new bug or requirement is written here first and only then worked on.
       picks one. The search ignores upper and lower case. Limit the list to a sensible number of
       entries, so that typing a single letter (e.g. `a`) does not flood it; but an exact match
       (a label named `a`) must still be found and shown. (Author, 2026-12-16.)
-- [ ] A bash script that builds the program into one executable file. The manual shows how to call
-      `sbc-emu <config-file> ...`, but there is no such program to call yet, only
-      `cargo run -p sbc-emu -- ...`; the script closes that gap. (Author, 2026-12-16.)
 
 ## Environment
 
@@ -58,6 +55,13 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Requirement (author, 2026-12-16): a script that builds the program into one executable file,
+      so that `sbc-emu <config-file>` works as the manual says. `scripts/build.sh [directory]`
+      (default `dist/`, not versioned); SDL3 is now linked statically (feature
+      `build-from-source-static`): before, the program needed the SDL3 library, and started
+      without cargo it took the system's `libsdl3-0` instead of the SDL3 it was built with.
+      Setup guide section 10 (`~/.local/bin`), manual section 1, manual check BUILD-1
 
 - [x] Bug (author, 2026-12-16): the VGA window did not remember its scale. It is now saved in the
       `.window` file of the configuration (`vga_scale`), with `VGA_SCALE` at that time

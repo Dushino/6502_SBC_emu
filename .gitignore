@@ -8,3 +8,6 @@
 # Editor temporary files
 *.swp
 *~
+
+# Built program (scripts/build.sh)
+/dist/

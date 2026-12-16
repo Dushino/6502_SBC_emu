@@ -21,6 +21,7 @@ Follow the sections in order.
 | Development files of X11 and OpenGL | SDL3 is compiled during the build and needs them to open windows | 6 |
 | Visual Studio Code with extensions | Editor with Rust support and a debugger | 7 |
 | Membership in the `dialout` group | Access to the USB serial adapter for the ACIA | 9 |
+| The program `sbc-emu` in `~/.local/bin` (optional) | Start the emulator as `sbc-emu` in any directory, without `cargo` | 10 |
 
 ## 1. Open a terminal
 
@@ -356,6 +357,41 @@ Each line is one adapter, e.g.
 `/dev/serial/by-id/...` in the emulator configuration: unlike `/dev/ttyUSB0`
 it does not change when more adapters are plugged in.
 
+## 10. The program `sbc-emu` as one file (optional)
+
+During development the emulator is started through cargo
+(`cargo run -p sbc-emu -- <config-file>`). To start it as a normal program,
+`sbc-emu <config-file>`, in any directory, build it as one executable file
+and put it into a directory where the terminal looks for programs. SDL3 is
+linked into the file, so nothing else needs to be installed for it.
+
+In the terminal, in the project directory (`~/src/6502_SBC_emu`):
+
+```bash
+scripts/build.sh ~/.local/bin
+```
+
+The script builds the optimised program (the first time takes a few
+minutes), copies it to `~/.local/bin/sbc-emu` (it creates the directory if
+it is missing) and prints `Built: /home/<you>/.local/bin/sbc-emu`.
+
+Check that the terminal finds it:
+
+```bash
+sbc-emu --version
+```
+
+It prints `sbc-emu 0.1.0`. If it prints `sbc-emu: command not found`
+instead, the directory `~/.local/bin` did not exist when you logged in
+(Xubuntu adds it to the program search path only if it exists then). **Log
+out of the desktop and log back in**, open a new terminal and try again.
+
+After changing the emulator's source code, run `scripts/build.sh
+~/.local/bin` again to replace the program. Without a directory the script
+puts the program into `dist/` in the project (`dist/sbc-emu`; not versioned).
+
+To remove the program: `rm ~/.local/bin/sbc-emu`.
+
 ## Troubleshooting
 
 | Problem | Solution |
@@ -367,3 +403,4 @@ it does not change when more adapters are plugged in.
 | `E: Could not get lock /var/lib/dpkg/lock-frontend` | Another program (often the automatic updater) is installing packages. Wait a few minutes and try again. |
 | `SDL not configured with OpenGL/GLX support` | SDL was built before the packages of section 6 were installed. Run `cargo clean -p sdl3-sys` and build again (section 6). |
 | `Permission denied` when opening `/dev/ttyUSB0` | You are not in the `dialout` group yet, or you have not logged in again since joining it (section 9). |
+| `sbc-emu: command not found` after `scripts/build.sh ~/.local/bin` | Log out of the desktop and log back in (section 10). |

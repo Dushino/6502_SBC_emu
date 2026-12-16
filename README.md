@@ -39,7 +39,7 @@ Current tasks are in [todo.md](todo.md).
 | [todo.md](todo.md) | Open tasks, bugs, requirements and questions |
 | [Cargo.toml](Cargo.toml) | Cargo workspace |
 | [crates/](crates/) | Source code: `sbc-core`, `sbc-host`, `sbc-emu` |
-| [scripts/](scripts/) | Helper scripts, e.g. `check.sh` |
+| [scripts/](scripts/) | Helper scripts: `check.sh` (the whole check), `build.sh` (the program as one file), `fetch-test-data.sh` |
 | [docs/](docs/) | Project documentation |
 | [machines/](machines/) | Machine configurations, e.g. the reference machine Ex65C02SBC_G3 |
 | [work/](work/) | Author's working materials (draft specification, UI mockup) |
@@ -56,6 +56,7 @@ repository directory:
 cargo build                      # build
 cargo run -p sbc-emu -- --help   # run
 scripts/check.sh                 # formatting, lints and all tests
+scripts/build.sh ~/.local/bin    # the program sbc-emu as one file, see the manual
 ```
 
 How the code is organised is described in

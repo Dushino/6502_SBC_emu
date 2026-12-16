@@ -811,7 +811,7 @@ upgrades are done deliberately, with the manual checks.
 | --- | --- | --- |
 | `dear-imgui-rs` | 0.24.0 | Dear ImGui 1.93.1 (docking branch); feature `multi-viewport` |
 | `dear-imgui-sdl3` | 0.24.0 | Official SDL3 platform backend and OpenGL3 renderer; features `opengl3-renderer`, `multi-viewport` |
-| `sdl3` | 0.22.1 | SDL 3.4.22, compiled from source by CMake on Linux and Windows. CMake caches what it finds; after installing system packages, rebuild SDL with `cargo clean -p sdl3-sys` |
+| `sdl3` | 0.22.1 | SDL 3.4.22, compiled from source by CMake on Linux and Windows and linked statically (feature `build-from-source-static`), so `sbc-emu` is one file that does not depend on the system's SDL3 (`scripts/build.sh`; SDL itself loads X11, Wayland and the sound libraries at run time). CMake caches what it finds; after installing system packages, rebuild SDL with `cargo clean -p sdl3-sys` |
 | `glow` | 0.18 | OpenGL calls of our own, e.g. creating and updating textures |
 
 How a frame is drawn (see `platform.rs`):
