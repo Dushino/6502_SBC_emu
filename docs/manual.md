@@ -432,7 +432,8 @@ a panel.
 By default the registers and the stack are on the left, the disassembly in
 the middle, the VGA display (in front) and the memory as tabs on the right,
 and at the bottom as tabs the messages (in front), the windows of the other
-peripherals, the trace and the breakpoints. The default places are used only
+peripherals, the trace, the breakpoints and the logic analyser (closed until
+it records something, section 3.9). The default places are used only
 when a configuration has no saved layout yet: a panel added by a newer
 version of the emulator, or the window of a peripheral added to the
 configuration, first appears as a separate window; *View → Reset layout*
@@ -447,10 +448,12 @@ titled with its type and address range, e.g. `6522 VIA ($8000-$80FF)`.
 VIA, PIA or CIA pin or control line, a switch of `PORT_IN`, an LED of
 `PORT_OUT`) or on an IRQ output (the text `IRQ: active` / `inactive`) opens
 its menu: *Stop on rising edge*, *Stop on falling edge*, *Stop on any
-change* and *Do not stop* (section 3.4, *Breakpoints*). A pin with a pin
-point has a red ring (the IRQ text a red frame); grey while the point is
-disabled in the *Breakpoints* panel. Hovering over the pin tells what stops
-the program.
+change* and *Do not stop* (section 3.4, *Breakpoints*), and *Record in
+analyser* (section 3.9). A pin with a pin point has a red ring (the IRQ text
+a red frame); grey while the point is disabled in the *Breakpoints* panel. A
+pin the logic analyser records has a light blue ring (or frame) around it.
+Hovering over the pin tells what stops the program and whether the pin is
+recorded.
 
 **VGA4 (320 x 240).** The picture of the VGA adapter, drawn from its video
 RAM, at most once per frame and only when the program changed the video RAM
@@ -591,6 +594,87 @@ The choice holds for the whole program (all configurations) and is saved in
 `~/.config/sbc-emu/settings`. If the chosen font file cannot be loaded at a
 start (e.g. the font was uninstalled), the emulator says so on the terminal
 and in the window and uses the built-in font.
+
+### 3.9 Logic analyser
+
+*View → Logic analyser* records the levels of chosen pins cycle by cycle
+while the program runs, and shows them as waveforms: e.g. how the VIA
+answers a handshake, the clock and data of its shift register, the output of
+a timer. Each change shows the instruction that ran then. The time is the
+cycles of the emulated machine (microseconds at `CLOCK`), so a waveform is
+the same every time, whatever the speed of the computer.
+
+**Channels.** Right-click a pin in a device's window and choose *Record in
+analyser* (the window opens), or use the section *Channels* of the
+analyser's window:
+
+- The first list offers the ports as a bus of 8 pins (`PA (bus of 8 pins) -
+  6522 VIA ($8000-$80FF)`), shown as one lane with its value in hexadecimal,
+  and every single pin (`CA2 - 6522 VIA ...`). *Add* adds it.
+- The second list offers the devices; *Add registers* adds a lane with the
+  CPU's reads (blue) and writes (orange) of the device's registers, e.g.
+  `W1=41`: register 1 written with `$41`.
+- *Buffer*: how many changes are kept (64 K to 16 M; 1 M = 16 MB by
+  default). When it is full, the oldest are dropped.
+
+Right-click the name of a lane to move it up or down, to show a bus as its
+single pins, or to remove it (the pins are then no longer recorded). Adding
+or removing a channel, or changing the buffer, starts a new recording.
+
+**Lanes and time axis.** The axis at the top shows the time from the
+trigger (or from the start of the recording) in cycles or in time (the list
+next to *Follow*). The mouse:
+
+- wheel: zoom in or out around the mouse; *-*, *+* and *Fit* (the whole
+  recording) do the same;
+- drag: move along the time;
+- click: cursor A (yellow), Shift+click: cursor B (violet); the line under
+  the lanes shows their cycles and the time between them (`B - A: +61250
+  cycles (+10.00 ms)`); right click: the same as a menu;
+- hover: the cycle and the time, the value of the lane there, and the
+  change nearest to the mouse with what caused it: *by the program* (the
+  instruction that wrote the register), *by the device* (a timer or a pulse,
+  during the instruction shown), *from outside* (a click in a window or
+  Reset, before the instruction shown).
+
+A pulse narrower than a pixel is drawn as a light bar: zoom in to see it.
+*Follow* keeps the newest changes in view while the program runs; zooming or
+moving switches it off. Click the name of a lane to select it: *< Edge* and
+*Edge >* move cursor A to the previous or next change of that lane.
+
+**Trigger.** Without a trigger the analyser records all the time. To catch
+one moment, choose in the section *Trigger*:
+
+- *Pins*: an edge of a pin (rising, falling, any), and / or a pattern of
+  pins with their levels (*Add to pattern*). An edge fires while the
+  pattern holds; a pattern alone fires when it becomes true. The pins need
+  not be channels.
+- *Register access*: an address (or a label), read, write or both, and a
+  value (empty: any value).
+- *Record after the trigger*: how long to record after it (cycles, `us` or
+  `ms`), and whether to *Stop the program then*.
+
+*Arm* takes the trigger as set and waits for it (*Armed: waiting for the
+trigger*); after the trigger the window says *Triggered at cycle ...*, and
+when the time after it has passed, *Complete*: the recording stops, the
+whole capture is shown, the trigger is a red line (`T` on the axis), and
+the program pauses if chosen (the status bar says so). What was recorded
+before the trigger is kept as far as the buffer holds it. *Disarm* goes back
+to recording without a trigger; *Clear* drops the recording and starts a new
+one. An armed trigger stays armed after a power cycle, so the start of the
+BIOS can be captured: arm, then *File → Power cycle*.
+
+**Export.** *Export VCD...* saves the recording as a Value Change Dump
+(`.vcd`, next to the configuration by default), the format of the waveform
+viewers GTKWave and PulseView (installation: development setup, section
+11). Each device is a scope (`6522_VIA_8000`) with a wire per channel, plus
+a wire `trigger` that goes high at the trigger; the time unit is 1 ns, time
+0 is the start of the recording. Register accesses are not exported.
+PulseView can decode protocols (UART, SPI, I²C) from the exported pins.
+
+The lanes, the buffer size, the units and the trigger are saved per
+configuration (next to its layout, `….analyzer`) and are back at the next
+start.
 
 ## 4. Working on the BIOS
 

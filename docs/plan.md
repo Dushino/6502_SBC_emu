@@ -67,7 +67,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 23 | 6520 PIA | A5, A9 | done (manual check UI-8 not run yet) |
 | 24 | 6526 CIA | A5, A9 | done (manual check UI-9 not run yet) |
 | 25 | Logic analyser, part 1: recording, trigger, VCD export | A8 | done |
-| 26 | Logic analyser, part 2: its window | A9 | planned |
+| 26 | Logic analyser, part 2: its window | A9 | done (manual check UI-12 not run yet) |
 | 27 | Pattern generator, part 1: file format and driving the pins | A5, A8 | planned |
 | 28 | Pattern generator, part 2: its window and table editor | A9 | planned |
 
@@ -421,7 +421,10 @@ them; jumps to the next / previous edge; groups of pins shown as a bus in
 hexadecimal; a tooltip with the cycle, the time and the instruction with its
 label; the trigger settings; *Record in analyser* in the menu of every pin
 of the device windows; the export to a VCD file; channels and trigger saved
-per configuration.
+per configuration. Done: `analyzer_view.rs` (without drawing),
+`analyzer_settings.rs`, `analyzer_window.rs`; the pins' menus in
+`pin_watch.rs`; GTKWave and PulseView in the setup guide (section 11);
+manual section 3.9; manual check UI-12.
 
 ### Step 27: Pattern generator, part 1: file format and driving the pins
 

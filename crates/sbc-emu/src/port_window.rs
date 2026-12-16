@@ -9,7 +9,7 @@ use sbc_core::bus::ItemId;
 use sbc_core::devices::{PortIn, PortOut};
 
 use crate::panel;
-use crate::pin_watch::{self, Watch, WatchRequest};
+use crate::pin_watch::{self, PinMarks, PinRequest};
 use crate::session::Session;
 
 /// Width of the column of one bit.
@@ -30,10 +30,11 @@ fn column_mask(column: usize) -> u8 {
     0x80 >> column
 }
 
-/// The pin points at the bits of the port added as `item`, bit 7 first.
-fn bit_watches(session: &Session, item: ItemId) -> [Option<Watch>; 8] {
-    let points = session.debugger().pin_points();
-    bit_names().map(|name| pin_watch::watch_at(points, item, &name))
+/// The pin points and analyser channels at the bits of the port added as
+/// `item`, bit 7 first.
+fn bit_watches(session: &Session, item: ItemId) -> [PinMarks; 8] {
+    let debugger = session.debugger();
+    bit_names().map(|name| pin_watch::marks_at(debugger, item, &name))
 }
 
 /// A value in hexadecimal and binary, e.g. `$5A  %01011010`.
@@ -123,7 +124,7 @@ impl PortInWindow {
         if self.open {
             let value = input_value(self.switches, self.push, self.held);
             let watches = bit_watches(session, self.item);
-            let mut request: Option<WatchRequest> = None;
+            let mut request: Option<PinRequest> = None;
             let Self {
                 open,
                 key,
@@ -269,7 +270,7 @@ impl PortOutWindow {
             return;
         };
         let watches = bit_watches(session, self.item);
-        let mut request: Option<WatchRequest> = None;
+        let mut request: Option<PinRequest> = None;
         let Self { open, key, .. } = self;
         panel::window(ui, key, open).build(|| {
             ui.text(value_text(value));

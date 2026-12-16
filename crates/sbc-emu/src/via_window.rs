@@ -151,11 +151,11 @@ impl ViaWindow {
         else {
             return;
         };
-        let points = session.debugger().pin_points();
+        let debugger = session.debugger();
         for port in &mut ports {
-            port.mark_watches(points, *item);
+            port.mark(debugger, *item);
         }
-        let irq_watch = pin_watch::watch_at(points, *item, "IRQ");
+        let irq_watch = pin_watch::marks_at(debugger, *item, "IRQ");
         panel::window(ui, key, open).build(|| {
             if let Some(request) = port_view::draw_irq(ui, "IRQ", irq, irq_watch) {
                 pin_watch::apply(session, *item, &request);

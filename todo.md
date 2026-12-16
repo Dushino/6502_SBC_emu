@@ -12,6 +12,8 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-8 (PIA window) by the author
 - [ ] Manual check UI-9 (CIA window) by the author
 - [ ] Manual check UI-11 (pin points) by the author
+- [ ] Manual check UI-12 (logic analyser) by the author; for its steps 11-12 install GTKWave
+      and PulseView (setup guide, section 11)
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
@@ -36,7 +38,14 @@ Every new bug or requirement is written here first and only then worked on.
         register access; time after it; optional stop, `Stop::Capture`), VCD export.
         Without channels the emulation is as fast as before (measured against the
         committed version)
-  - [ ] Plan step 26: the analyser's window
+  - [x] Plan step 26: the analyser's window (*View → Logic analyser*): lanes of pins, buses
+        (ports in hexadecimal) and register accesses; time axis in cycles or time; wheel zoom,
+        dragging, *Fit*, *Follow*; cursors A and B with the time between; jumps to the
+        next / previous change; tooltips with the instruction and the cause of a change; the
+        trigger fields, *Arm*, *Disarm*, *Clear*; *Record in analyser* in the menu of every
+        pin of the device windows (a light blue ring); *Export VCD...*; the settings saved
+        per configuration (`….analyzer`). Headless Dear ImGui tests of the window, smoke
+        test of the settings file; manual check UI-12
   - [ ] Plan step 27: the generator's core and its file format
   - [ ] Plan step 28: the generator's window
   - [x] The file format of the generator (author, 2026-12-16): the stimuli file of Microchip
@@ -45,6 +54,12 @@ Every new bug or requirement is written here first and only then worked on.
         one line is one row of the table; extended by a device selection, waiting for an edge
         of an output, time units of the delays and an endless repeat. The format, the
         extensions and the differences from the original must be documented carefully
+
+- [ ] Requirement (author, 2026-12-16): a label whose value exceeds `$FFFF` gives only a warning
+      and is not stored among the addresses: it may be a constant such as the CPU clock, e.g.
+      `al 5D75C8 .CPU_FREQ` (6,125,000) in `~/src/Ex65C02SBC/bios/out/bios.lbl`, line 24.
+      Now `parse_labels` refuses the whole label file with the error "address $5D75C8 of
+      `CPU_FREQ` exceeds $FFFF"
 
 ## Environment
 

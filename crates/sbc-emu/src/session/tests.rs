@@ -685,3 +685,31 @@ fn a_pin_point_set_from_a_window_stops_the_program() {
         "nothing to remove"
     );
 }
+
+#[test]
+fn a_pin_recorded_from_a_window_is_a_channel_of_the_analyser() {
+    let setup = setup_with_items(Some("1MHz"), &LOOP, "$8000-$800F VIA\n");
+    let mut session = Session::new(setup, Duration::ZERO);
+    let devices = session.devices();
+    assert_eq!(devices.len(), 1);
+    let (item, name) = devices[0].clone();
+    assert_eq!(name, "6522 VIA ($8000-$800F)");
+    assert_eq!(
+        session.record_pin(item, "PA9", true),
+        Err(PinPointError::NoPin("PA9".to_string()))
+    );
+    session.record_pin(item, "PA0", true).unwrap();
+    frame_at(&mut session, ms(1));
+    // PA0 switched low in the window while the program runs.
+    session
+        .device_mut(item)
+        .and_then(|device| device.as_any_mut().downcast_mut::<Via>())
+        .expect("the VIA")
+        .set_port_a_input(0xFE);
+    frame_at(&mut session, ms(2));
+    assert!(session.is_running(), "recording does not stop");
+    let (analyzer, _) = session.analyzer_and_machine();
+    assert_eq!(analyzer.recording().entries().len(), 1);
+    session.record_pin(item, "PA0", false).unwrap();
+    assert!(session.debugger().analyzer().channels().is_empty());
+}

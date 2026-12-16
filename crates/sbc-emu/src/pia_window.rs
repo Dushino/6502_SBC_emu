@@ -123,11 +123,11 @@ impl PiaWindow {
         else {
             return;
         };
-        let points = session.debugger().pin_points();
+        let debugger = session.debugger();
         for port in &mut ports {
-            port.mark_watches(points, *item);
+            port.mark(debugger, *item);
         }
-        let irq_watches = ["IRQA", "IRQB"].map(|name| pin_watch::watch_at(points, *item, name));
+        let irq_watches = ["IRQA", "IRQB"].map(|name| pin_watch::marks_at(debugger, *item, name));
         panel::window(ui, key, open).build(|| {
             let mut request = port_view::draw_irq(ui, "IRQA", irq[0], irq_watches[0]);
             ui.same_line_with_spacing(0.0, panel::px(ui, 24.0));

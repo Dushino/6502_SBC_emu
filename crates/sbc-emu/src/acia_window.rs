@@ -15,7 +15,7 @@ use sbc_core::serial::{OfflineLink, TerminalBuffer, TerminalLink};
 use sbc_host::PortLink;
 
 use crate::panel;
-use crate::pin_watch::{self, WatchRequest};
+use crate::pin_watch::{self, PinRequest};
 use crate::port_view;
 use crate::session::Session;
 
@@ -188,8 +188,8 @@ impl AciaWindow {
         else {
             return;
         };
-        let irq_watch = pin_watch::watch_at(session.debugger().pin_points(), *item, "IRQ");
-        let mut request: Option<WatchRequest> = None;
+        let irq_watch = pin_watch::marks_at(session.debugger(), *item, "IRQ");
+        let mut request: Option<PinRequest> = None;
         panel::window(ui, key, open).build(|| {
             let registers = acia.registers();
             ui.text(format!(

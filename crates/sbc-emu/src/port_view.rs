@@ -1,17 +1,18 @@
 //! What the windows of the parallel interface chips (6520 PIA, 6522 VIA,
 //! 6526 CIA) share, as in the mockup `work/image_68132ea7.jpg`: the pins of a
 //! port and its control lines with direction and level, inputs switched by
-//! a click, pin points set by a right click. The lines are of the chip's own
-//! type (`ControlLine` of the PIA and the VIA, `CiaLine` of the CIA).
+//! a click, pin points and analyser channels set by a right click. The lines
+//! are of the chip's own type (`ControlLine` of the PIA and the VIA,
+//! `CiaLine` of the CIA).
 
 use dear_imgui_rs::{TableColumnFlags, TableFlags, TableOptions, TableSizingPolicy, Ui};
 use sbc_core::bus::ItemId;
-use sbc_core::debugger::PinPoints;
+use sbc_core::debugger::Debugger;
 use sbc_core::devices::cia::CiaLine;
 use sbc_core::devices::{Cia, ControlLine, LineState, Pia, Via};
 
 use crate::panel::px;
-use crate::pin_watch::{self, Watch, WatchRequest};
+use crate::pin_watch::{self, PinMarks, PinRequest};
 use crate::session::Session;
 
 /// One pin of a port, or a control line.
@@ -25,8 +26,8 @@ pub struct Pin {
     pub high: bool,
     /// Its bit in the port (0 for a control line).
     pub mask: u8,
-    /// The pin point at the pin, if any.
-    pub watch: Option<Watch>,
+    /// The pin point at the pin and whether the analyser records it.
+    pub marks: PinMarks,
 }
 
 /// The pins of port `port` (`'A'` or `'B'`), bit 7 first.
@@ -40,7 +41,7 @@ pub fn pins(port: char, outputs: u8, levels: u8) -> Vec<Pin> {
                 output: outputs & mask != 0,
                 high: levels & mask != 0,
                 mask,
-                watch: None,
+                marks: PinMarks::default(),
             }
         })
         .collect()
@@ -75,7 +76,7 @@ pub fn line_pin(name: &str, state: LineState) -> Pin {
         output: state.output,
         high: state.high,
         mask: 0,
-        watch: None,
+        marks: PinMarks::default(),
     }
 }
 
@@ -124,12 +125,12 @@ pub struct PortView<L> {
 }
 
 impl<L> PortView<L> {
-    /// Gives its pins and control lines the pin points of the device added
-    /// as `item`.
-    pub fn mark_watches(&mut self, points: &PinPoints, item: ItemId) {
+    /// Gives its pins and control lines the pin points and the analyser's
+    /// channels of the device added as `item`.
+    pub fn mark(&mut self, debugger: &Debugger, item: ItemId) {
         let lines = self.lines.iter_mut().map(|(_, pin, _)| pin);
         for pin in self.pins.iter_mut().chain(lines) {
-            pin.watch = pin_watch::watch_at(points, item, &pin.name);
+            pin.marks = pin_watch::marks_at(debugger, item, &pin.name);
         }
     }
 }
@@ -159,7 +160,7 @@ pub enum Click<L> {
     /// A control line input gets this outside level.
     Line(L, bool),
     /// A choice in the menu of a pin.
-    Watch(WatchRequest),
+    Menu(PinRequest),
 }
 
 /// A chip whose pins and control lines can be driven from its window.
@@ -222,7 +223,7 @@ impl PortChip for Cia {
 
 /// Carries out a click on the chip `T` added as `item`.
 pub fn apply<T: PortChip>(session: &mut Session, item: ItemId, click: Click<T::Line>) {
-    if let Click::Watch(request) = &click {
+    if let Click::Menu(request) = &click {
         pin_watch::apply(session, item, request);
         return;
     }
@@ -235,27 +236,27 @@ pub fn apply<T: PortChip>(session: &mut Session, item: ItemId, click: Click<T::L
     match click {
         Click::Port(port, levels) => chip.set_port_input(port, levels),
         Click::Line(line, high) => chip.set_line_input(line, high),
-        Click::Watch(_) => {}
+        Click::Menu(_) => {}
     }
 }
 
 /// The IRQ output `name` as text: `name: active` highlighted, or greyed
-/// out; framed if watched by the point `watch`. Returns the choice in its
+/// out; framed if watched or recorded (`marks`). Returns the choice in its
 /// menu.
-pub fn draw_irq(ui: &Ui, name: &str, active: bool, watch: Option<Watch>) -> Option<WatchRequest> {
+pub fn draw_irq(ui: &Ui, name: &str, active: bool, marks: PinMarks) -> Option<PinRequest> {
     if active {
         ui.text_colored(OUTPUT_COLOR, format!("{name}: active"));
     } else {
         ui.text_disabled(format!("{name}: inactive"));
     }
-    pin_watch::draw_frame(ui, watch);
+    pin_watch::draw_frame(ui, marks);
     if ui.is_item_hovered() {
         ui.tooltip_text(format!(
             "{name}: output, active low\n{}",
-            pin_watch::tooltip_line(watch)
+            pin_watch::tooltip_line(marks)
         ));
     }
-    pin_watch::context_menu(ui, name, watch)
+    pin_watch::context_menu(ui, name, marks)
 }
 
 /// Both ports, side by side when the window is wide enough; returns what
@@ -288,7 +289,7 @@ fn draw_port<L: Copy>(ui: &Ui, port: &PortView<L>) -> Option<Click<L>> {
     let mut clicked =
         draw_pins(ui, &format!("port {name}"), &port.pins).map(|action| match action {
             PinAction::Toggle(index) => Click::Port(name, toggled(port.input, &port.pins[index])),
-            PinAction::Watch(request) => Click::Watch(request),
+            PinAction::Menu(request) => Click::Menu(request),
         });
     let lines: Vec<Pin> = port.lines.iter().map(|(_, pin, _)| pin.clone()).collect();
     if !lines.is_empty()
@@ -299,7 +300,7 @@ fn draw_port<L: Copy>(ui: &Ui, port: &PortView<L>) -> Option<Click<L>> {
                 let (line, _, outside) = port.lines[index];
                 Click::Line(line, !outside)
             }
-            PinAction::Watch(request) => Click::Watch(request),
+            PinAction::Menu(request) => Click::Menu(request),
         });
     }
     ui.same_line();
@@ -316,10 +317,11 @@ enum PinAction {
     /// The input at this index was clicked.
     Toggle(usize),
     /// A choice in the menu of a pin.
-    Watch(WatchRequest),
+    Menu(PinRequest),
 }
 
-/// A table of pins: direction, name and level dot (ringed if watched);
+/// A table of pins: direction, name and level dot (ringed if watched or
+/// recorded);
 /// returns what was done.
 fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<PinAction> {
     let mut clicked = None;
@@ -360,7 +362,7 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<PinAction> {
             } else {
                 format!("{}: input, {level}; click to switch", pin.name)
             };
-            ui.tooltip_text(format!("{what}\n{}", pin_watch::tooltip_line(pin.watch)));
+            ui.tooltip_text(format!("{what}\n{}", pin_watch::tooltip_line(pin.marks)));
         }
         let [left, top] = ui.item_rect_min();
         let center = [left + size[0] / 2.0, top + height / 2.0];
@@ -369,9 +371,9 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<PinAction> {
                 .filled(true)
                 .build();
         });
-        pin_watch::draw_ring(ui, center, height * 0.45, pin.watch);
-        if let Some(request) = pin_watch::context_menu(ui, &pin.name, pin.watch) {
-            clicked = Some(PinAction::Watch(request));
+        pin_watch::draw_ring(ui, center, height * 0.45, pin.marks);
+        if let Some(request) = pin_watch::context_menu(ui, &pin.name, pin.marks) {
+            clicked = Some(PinAction::Menu(request));
         }
     }
     clicked

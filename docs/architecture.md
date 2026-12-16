@@ -109,7 +109,10 @@ SER-1).
 | `memory_panel.rs` | Hex and ASCII dump of the CPU view or a bank (`View`, `read`, `write_bank`); RAM editing through `Session::poke` |
 | `stack_panel.rs` | Page 1 around S (`rows`) |
 | `points_panel.rs` | Breakpoints, watchpoints and pin points: lists and entry fields (`pin_point_cells`; the device and pin from `Session::devices_with_pins`) |
-| `pin_watch.rs` | Pin points in the device windows: `Watch` (the point at a pin, `watch_at`), the right-click menu (`context_menu` → `WatchRequest`, carried out by `apply` through `Session::set_pin_point`), the ring or frame around a watched pin, the tooltip line |
+| `pin_watch.rs` | Pin points and analyser channels in the device windows: `PinMarks` (the point at a pin and whether it is recorded, `marks_at`), the right-click menu (`context_menu` → `PinRequest` with a `MenuChoice`: stop on an edge or record, carried out by `apply` through `Session::set_pin_point` or `Session::record_pin`), the rings or frames around a watched (red) or recorded (light blue) pin, the tooltip lines |
+| `analyzer_view.rs` | What the logic analyser's window shows, without drawing: `Lane` (a pin, a bus of pins, the registers of a device) and `sync_lanes` (the lanes follow the analyser's channels), `ports` (the 8-pin ports of a device), `TimeView` (start and cycles per pixel; zoom, pan, fit, follow), the axis (`ticks`, `nice_step`, `format_time`, `format_span`), `waves` (one pass over the recording: each lane's value at the left edge and at most one change per pixel column, `busy` where more fell into one), `accesses` (register marks per column), `next_change`, `previous_change`, `entry_near`, `value_at` |
+| `analyzer_settings.rs` | The settings of the analyser's window (`AnalyzerSettings`: buffer size, units, lanes as `SavedLane`, the trigger as entered, `TriggerForm`), saved per configuration as `….analyzer`; devices named as people see them, so the file fits after the configuration's items are reordered; `TriggerForm::trigger` makes the analyser's `Trigger` (pins found, label resolved, time in cycles) |
+| `analyzer_window.rs` | *View → Logic analyser*: the state, *Arm* / *Disarm* / *Clear*, the view buttons, the sections *Channels* and *Trigger*, the axis and the lanes drawn with the window's draw list (one invisible button over the waveforms takes the wheel, drags and clicks), the cursors, the tooltip with the instruction that caused a change (`place`: label + offset), the lane menu, *Export VCD...* (`export_file`); a new channel (e.g. from a device's window) opens it |
 | `trace_panel.rs` | The trace as rows (`rows`), newest at the bottom |
 | `peripherals.rs` | The windows of the peripherals the machine has (`Peripherals`): found among `Bus::devices`, the VGA and the `MBANK` item of the configuration; their keys for the default layout and the *View* menu; `renew` after a power cycle keeps what the user set |
 | `file_browser.rs` | The file browser of *Load program* without drawing (`FileBrowser`, `read_entries`, `is_program`): sorting, filtering, moving between directories, typed paths |
@@ -123,7 +126,7 @@ SER-1).
 | `port_window.rs` | `PORT_IN`: switches and push-buttons (`input_value`: a held push-button inverts its switch), set into the port every frame, also while the window is hidden; `PORT_OUT`: LEDs |
 | `mbank_window.rs` | The selected bank (`bank_row`) |
 | `label_field.rs` | The field for an address or a label with the list of matching labels (`LabelField`; `search`, `fix_case`, `with_name` without drawing), used by the disassembly, memory and breakpoints panels |
-| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui) and `….window` (`WindowFile`: position, size and maximised state of the main window, `WindowGeometry`, and the VGA scale with `VGA_SCALE` at the time, `SavedScale`; Dear ImGui keeps neither); whether a saved position lies on a screen; which VGA scale to start with (`SavedScale::choose`) |
+| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui), `….analyzer` (the logic analyser's window, `analyzer_file`) and `….window` (`WindowFile`: position, size and maximised state of the main window, `WindowGeometry`, and the VGA scale with `VGA_SCALE` at the time, `SavedScale`; Dear ImGui keeps neither); whether a saved position lies on a screen; which VGA scale to start with (`SavedScale::choose`) |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
 
 The logic of the window lives in modules without drawing (`session`,
@@ -140,7 +143,9 @@ The panels change the machine only through `Session`: `set_registers` and
 segment), so it records no bus events, reaches the VGA video RAM and refuses
 ROM, device registers and unmapped addresses (`Bus::is_ram` tells them apart
 for drawing). Breakpoints, watchpoints and pin points are added through
-`Session` too, which passes the labels and the bus. The windows name a pin
+`Session` too, which passes the labels and the bus; so are the logic
+analyser's channels (`record_pin`, `analyzer_and_machine`: the analyser
+needs the machine for the levels and the cycle of now). The windows name a pin
 exactly as its device does (`Device::pin_names`), which their tests check,
 so a pin point set from a window always finds its pin. Run to cursor and F9 need the
 disassembly's cursor, so the main window carries them out.
@@ -845,6 +850,11 @@ trigger, a wire `trigger` (low before it, high from it on). `$timescale 1 ns`;
 time 0 is `start`, the times are rounded from the cycles at the clock
 (163.27 ns a cycle at 6.125 MHz), a `$comment` names the clock, the cycles
 and the trigger. Register accesses are not exported.
+
+The window of the user interface (`sbc-emu`: `analyzer_view`,
+`analyzer_settings`, `analyzer_window`) reads the `Recording` every frame and
+changes the analyser only through `Session` (`record_pin`,
+`analyzer_and_machine`).
 
 ### Disassembler
 

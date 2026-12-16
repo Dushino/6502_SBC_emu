@@ -1,10 +1,11 @@
-//! Pin points in the windows of the devices (specification, section 9.2):
-//! a frame around a watched pin and the context menu (right click) that
-//! sets which changes of the pin stop the program.
+//! Pin points and the logic analyser in the windows of the devices
+//! (specification, sections 9.2 and 9.6): a frame around a watched or
+//! recorded pin and the context menu (right click) that sets which changes
+//! of the pin stop the program and whether the analyser records it.
 
 use dear_imgui_rs::Ui;
 use sbc_core::bus::ItemId;
-use sbc_core::debugger::{Edge, PinPoints};
+use sbc_core::debugger::{Debugger, Edge, PinPoints};
 
 use crate::session::Session;
 
@@ -25,14 +26,44 @@ pub fn watch_at(points: &PinPoints, item: ItemId, pin: &str) -> Option<Watch> {
     })
 }
 
-/// A choice in the menu of a pin: stop on changes `edge`, or (`None`) no
-/// longer stop on the pin.
+/// What is set at a pin: a pin point, and whether the logic analyser
+/// records it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PinMarks {
+    /// The pin point, if any.
+    pub point: Option<Watch>,
+    /// The pin is a channel of the logic analyser.
+    pub recorded: bool,
+}
+
+/// What is set at `pin` of the device added as `item`.
+pub fn marks_at(debugger: &Debugger, item: ItemId, pin: &str) -> PinMarks {
+    PinMarks {
+        point: watch_at(debugger.pin_points(), item, pin),
+        recorded: debugger
+            .analyzer()
+            .channels()
+            .iter()
+            .any(|channel| channel.item == item && channel.pin == pin),
+    }
+}
+
+/// A choice in the menu of a pin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuChoice {
+    /// Stop on changes `edge`, or (`None`) no longer stop on the pin.
+    Stop(Option<Edge>),
+    /// Record the pin in the logic analyser, or no longer.
+    Record(bool),
+}
+
+/// A choice in the menu of the pin `pin`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WatchRequest {
+pub struct PinRequest {
     /// The name of the pin, e.g. `PA3`.
     pub pin: String,
-    /// The changes that stop the program from now on.
-    pub edge: Option<Edge>,
+    /// What to do.
+    pub choice: MenuChoice,
 }
 
 /// The menu item that stops on `edge` of pin `pin`; an `IRQ` output is
@@ -56,10 +87,11 @@ fn edge_phrase(edge: Edge) -> &'static str {
     }
 }
 
-/// The line of the tooltip of a pin about its point.
-pub fn tooltip_line(watch: Option<Watch>) -> String {
-    match watch {
-        None => "Right-click to stop the program when it changes".to_string(),
+/// The lines of the tooltip of a pin about its point and the analyser.
+pub fn tooltip_line(marks: PinMarks) -> String {
+    let point = match marks.point {
+        None if marks.recorded => "Right-click to stop the program when it changes".to_string(),
+        None => "Right-click to stop the program when it changes, or to record it".to_string(),
         Some(Watch {
             edge,
             enabled: true,
@@ -68,6 +100,11 @@ pub fn tooltip_line(watch: Option<Watch>) -> String {
             edge,
             enabled: false,
         }) => format!("Would stop the program on {} (disabled)", edge_phrase(edge)),
+    };
+    if marks.recorded {
+        format!("{point}\nRecorded by the logic analyser")
+    } else {
+        point
     }
 }
 
@@ -81,46 +118,63 @@ pub fn marker_color(watch: Watch) -> [f32; 4] {
     }
 }
 
-/// The context menu of the last item, the pin `pin` with the point
-/// `watch`; returns the choice.
-pub fn context_menu(ui: &Ui, pin: &str, watch: Option<Watch>) -> Option<WatchRequest> {
+/// The colour of the mark of a pin recorded by the logic analyser.
+pub const RECORDED_COLOR: [f32; 4] = [0.3, 0.85, 0.95, 1.0];
+
+/// The menu item that records the pin in the logic analyser.
+pub const RECORD_LABEL: &str = "Record in analyser";
+
+/// The context menu of the last item, the pin `pin` with `marks`; returns
+/// the choice.
+pub fn context_menu(ui: &Ui, pin: &str, marks: PinMarks) -> Option<PinRequest> {
     let _popup = ui.begin_popup_context_item_with_label(Some(&format!("pin menu {pin}")))?;
     ui.text_disabled(format!("Pin {pin}"));
     ui.separator();
+    let watch = marks.point;
     let mut chosen = None;
     for edge in Edge::ALL {
         let selected = watch.is_some_and(|watch| watch.enabled && watch.edge == edge);
         if ui.menu_item_enabled_selected_no_shortcut(menu_label(pin, edge), selected, true) {
-            chosen = Some(Some(edge));
+            chosen = Some(MenuChoice::Stop(Some(edge)));
         }
     }
     if ui.menu_item_enabled_selected_no_shortcut("Do not stop", false, watch.is_some()) {
-        chosen = Some(None);
+        chosen = Some(MenuChoice::Stop(None));
     }
-    chosen.map(|edge| WatchRequest {
+    ui.separator();
+    if ui.menu_item_enabled_selected_no_shortcut(RECORD_LABEL, marks.recorded, true) {
+        chosen = Some(MenuChoice::Record(!marks.recorded));
+    }
+    chosen.map(|choice| PinRequest {
         pin: pin.to_string(),
-        edge,
+        choice,
     })
 }
 
 /// A ring of `radius` around `center` (the level dot of a pin) if the pin
-/// is watched.
-pub fn draw_ring(ui: &Ui, center: [f32; 2], radius: f32, watch: Option<Watch>) {
-    if let Some(watch) = watch {
-        ui.with_window_draw_list(|draw| {
+/// is watched, and one a little larger if it is recorded.
+pub fn draw_ring(ui: &Ui, center: [f32; 2], radius: f32, marks: PinMarks) {
+    ui.with_window_draw_list(|draw| {
+        if let Some(watch) = marks.point {
             draw.add_circle(center, radius, marker_color(watch))
                 .thickness(2.0)
                 .build();
-        });
-    }
+        }
+        if marks.recorded {
+            draw.add_circle(center, radius + 3.0, RECORDED_COLOR)
+                .thickness(1.5)
+                .build();
+        }
+    });
 }
 
-/// A frame around the last item if the pin is watched.
-pub fn draw_frame(ui: &Ui, watch: Option<Watch>) {
-    if let Some(watch) = watch {
-        let [left, top] = ui.item_rect_min();
-        let [right, bottom] = ui.item_rect_max();
-        ui.with_window_draw_list(|draw| {
+/// A frame around the last item if the pin is watched, and one a little
+/// larger if it is recorded.
+pub fn draw_frame(ui: &Ui, marks: PinMarks) {
+    let [left, top] = ui.item_rect_min();
+    let [right, bottom] = ui.item_rect_max();
+    ui.with_window_draw_list(|draw| {
+        if let Some(watch) = marks.point {
             draw.add_rect(
                 [left - 2.0, top - 1.0],
                 [right + 2.0, bottom + 1.0],
@@ -128,16 +182,28 @@ pub fn draw_frame(ui: &Ui, watch: Option<Watch>) {
             )
             .thickness(2.0)
             .build();
-        });
-    }
+        }
+        if marks.recorded {
+            draw.add_rect(
+                [left - 4.0, top - 3.0],
+                [right + 4.0, bottom + 3.0],
+                RECORDED_COLOR,
+            )
+            .thickness(1.5)
+            .build();
+        }
+    });
 }
 
 /// Carries out a choice in the menu of a pin of the device added as
 /// `item`.
-pub fn apply(session: &mut Session, item: ItemId, request: &WatchRequest) {
+pub fn apply(session: &mut Session, item: ItemId, request: &PinRequest) {
     // The windows name the pins as the devices do (checked by the tests),
-    // so the point is always found.
-    let _ = session.set_pin_point(item, &request.pin, request.edge);
+    // so the point and the channel are always found.
+    let _ = match request.choice {
+        MenuChoice::Stop(edge) => session.set_pin_point(item, &request.pin, edge).map(|_| ()),
+        MenuChoice::Record(on) => session.record_pin(item, &request.pin, on),
+    };
 }
 
 #[cfg(test)]
@@ -169,21 +235,32 @@ mod tests {
                 enabled: true
             }
         );
+        let marks = |point| PinMarks {
+            point,
+            recorded: false,
+        };
         assert_eq!(
-            tooltip_line(Some(watch)),
+            tooltip_line(marks(Some(watch))),
             "Stops the program on a falling edge"
         );
         assert_eq!(marker_color(watch), [1.0, 0.3, 0.3, 1.0]);
         points.set_enabled(id, false);
         let watch = watch_at(&points, via, "PB0").unwrap();
         assert_eq!(
-            tooltip_line(Some(watch)),
+            tooltip_line(marks(Some(watch))),
             "Would stop the program on a falling edge (disabled)"
         );
         assert_ne!(marker_color(watch), [1.0, 0.3, 0.3, 1.0]);
         assert_eq!(
-            tooltip_line(None),
-            "Right-click to stop the program when it changes"
+            tooltip_line(marks(None)),
+            "Right-click to stop the program when it changes, or to record it"
+        );
+        assert_eq!(
+            tooltip_line(PinMarks {
+                point: Some(watch),
+                recorded: true
+            }),
+            "Would stop the program on a falling edge (disabled)\nRecorded by the logic analyser"
         );
     }
 
@@ -194,7 +271,7 @@ mod tests {
         rects: [[f32; 2]; 2],
         /// The top left corner of the open menu, if any.
         menu: Option<[f32; 2]>,
-        chosen: Option<WatchRequest>,
+        chosen: Option<PinRequest>,
     }
 
     /// One frame with a pin as the port tables draw it (`PA0`, not watched)
@@ -209,14 +286,17 @@ mod tests {
             .build(|| {
                 ui.invisible_button("##PA0", [30.0, 15.0]);
                 shown.rects[0] = ui.item_rect_min();
-                shown.chosen = context_menu(ui, "PA0", None);
+                shown.chosen = context_menu(ui, "PA0", PinMarks::default());
                 ui.text("IRQ: inactive");
                 shown.rects[1] = ui.item_rect_min();
-                let watch = Some(Watch {
-                    edge: Edge::Rising,
-                    enabled: true,
-                });
-                shown.chosen = context_menu(ui, "IRQ", watch).or(shown.chosen.take());
+                let marks = PinMarks {
+                    point: Some(Watch {
+                        edge: Edge::Rising,
+                        enabled: true,
+                    }),
+                    recorded: true,
+                };
+                shown.chosen = context_menu(ui, "IRQ", marks).or(shown.chosen.take());
                 for pin in ["PA0", "IRQ"] {
                     // Appends nothing to the open menu; only finds it.
                     if let Some(_menu) = ui.begin_popup(format!("pin menu {pin}")) {
@@ -242,10 +322,15 @@ mod tests {
     }
 
     /// The middle of menu item `index` (0: rising edge, ..., 3: do not
-    /// stop) of a menu at `menu`: under the title and the separator, one
-    /// line and the spacing per item.
+    /// stop, 4: record) of a menu at `menu`: under the title and the
+    /// separator, one line and the spacing per item, and the separator
+    /// before the last one.
     fn menu_item(menu: [f32; 2], index: usize) -> [f32; 2] {
-        [menu[0] + 30.0, menu[1] + 30.0 + 17.0 * index as f32 + 6.0]
+        let separator = if index >= 4 { 4.0 } else { 0.0 };
+        [
+            menu[0] + 30.0,
+            menu[1] + 30.0 + 17.0 * index as f32 + separator + 6.0,
+        ]
     }
 
     #[test]
@@ -262,9 +347,9 @@ mod tests {
         let shown = click(&mut context, MouseButton::Left, menu_item(menu, 1));
         assert_eq!(
             shown.chosen,
-            Some(WatchRequest {
+            Some(PinRequest {
                 pin: "PA0".to_string(),
-                edge: Some(Edge::Falling)
+                choice: MenuChoice::Stop(Some(Edge::Falling))
             })
         );
         assert_eq!(shown.menu, None, "closed");
@@ -277,11 +362,35 @@ mod tests {
         let shown = click(&mut context, MouseButton::Left, menu_item(menu, 3));
         assert_eq!(
             shown.chosen,
-            Some(WatchRequest {
+            Some(PinRequest {
                 pin: "IRQ".to_string(),
-                edge: None
+                choice: MenuChoice::Stop(None)
             }),
             "do not stop"
+        );
+
+        // Recording: IRQ is recorded, so the item ends it; PA0 is not.
+        let menu = click(&mut context, MouseButton::Right, on_irq)
+            .menu
+            .expect("the menu of IRQ is open");
+        let shown = click(&mut context, MouseButton::Left, menu_item(menu, 4));
+        assert_eq!(
+            shown.chosen,
+            Some(PinRequest {
+                pin: "IRQ".to_string(),
+                choice: MenuChoice::Record(false)
+            })
+        );
+        let menu = click(&mut context, MouseButton::Right, on_pin)
+            .menu
+            .expect("the menu of PA0 is open");
+        let shown = click(&mut context, MouseButton::Left, menu_item(menu, 4));
+        assert_eq!(
+            shown.chosen,
+            Some(PinRequest {
+                pin: "PA0".to_string(),
+                choice: MenuChoice::Record(true)
+            })
         );
     }
 

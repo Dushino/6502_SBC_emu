@@ -1,6 +1,9 @@
 //! `sbc-emu`: emulator of a 6502 single-board computer.
 
 mod acia_window;
+mod analyzer_settings;
+mod analyzer_view;
+mod analyzer_window;
 mod cia_window;
 mod cli;
 mod controls;

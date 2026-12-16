@@ -40,6 +40,12 @@ pub fn window_file(layout: &Path) -> PathBuf {
     layout.with_extension("window")
 }
 
+/// The file with the settings of the logic analyser's window, next to the
+/// layout file `layout` (same name, extension `analyzer`).
+pub fn analyzer_file(layout: &Path) -> PathBuf {
+    layout.with_extension("analyzer")
+}
+
 /// Position and size of the main window on the desktop, in screen pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowGeometry {

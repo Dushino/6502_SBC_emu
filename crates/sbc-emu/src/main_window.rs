@@ -11,12 +11,16 @@ use dear_imgui_rs::{
 use sbc_core::config::{DiskFiles, StartupOptions, power_on};
 use sbc_host::HostSerialPorts;
 
+use crate::analyzer_settings::AnalyzerSettings;
+use crate::analyzer_window::AnalyzerWindow;
 use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
 use crate::controls::{Control, ShortcutKey, control_for_key};
 use crate::disassembly_panel::{DisassemblyPanel, Request};
 use crate::font_window::FontWindow;
 use crate::fonts::{FontSettings, settings_file};
-use crate::layout::{SavedScale, WindowFile, layout_file, settings_home, window_file};
+use crate::layout::{
+    SavedScale, WindowFile, analyzer_file, layout_file, settings_home, window_file,
+};
 use crate::load_dialog::LoadDialog;
 use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
@@ -69,6 +73,8 @@ pub struct MainWindow {
     panels: Panels,
     peripherals: Peripherals,
     load_dialog: LoadDialog,
+    /// The logic analyser.
+    analyzer: AnalyzerWindow,
     /// The last power cycle failed; shown until the user closes it.
     power_cycle_error: Option<PowerCycleError>,
     /// The window of the error still has to be opened.
@@ -115,6 +121,7 @@ impl MainWindow {
         Self {
             started,
             load_dialog: LoadDialog::new(config_dir),
+            analyzer: AnalyzerWindow::new(&startup.config),
             startup,
             power_cycle_error: None,
             show_power_cycle_error: false,
@@ -228,7 +235,7 @@ impl MainWindow {
         let tabs = |keys: &[&WindowKey]| DockLayout::tabs(keys.iter().copied());
         let mut bottom = vec![panels.messages.key()];
         bottom.extend(self.peripherals.other_keys());
-        bottom.extend([panels.trace.key(), panels.points.key()]);
+        bottom.extend([panels.trace.key(), panels.points.key(), self.analyzer.key()]);
         let mut right: Vec<&WindowKey> = self.peripherals.vga_key().into_iter().collect();
         right.push(panels.memory.key());
         DockLayout::split(
@@ -318,6 +325,7 @@ impl MainWindow {
                 ] {
                     ui.menu_item_toggle_no_shortcut(name, open, true);
                 }
+                ui.menu_item_toggle_no_shortcut("Logic analyser", &mut self.analyzer.open, true);
                 ui.separator();
                 self.peripherals.menu(ui);
                 ui.separator();
@@ -555,6 +563,7 @@ impl App for MainWindow {
         self.peripherals.draw_others(ui, session);
         panels.trace.draw(ui, session);
         panels.points.draw(ui, session);
+        self.analyzer.draw(ui, session);
         panels.registers.draw(ui, session);
         panels.stack.draw(ui, session);
         // SAFETY: the platform calls `frame` with the main OpenGL context current.
@@ -596,6 +605,7 @@ pub fn run(options: &RunOptions) -> Outcome {
         |name| name.to_string_lossy().into_owned(),
     );
     let window_path = layout.as_deref().map(window_file);
+    let analyzer_path = layout.as_deref().map(analyzer_file);
     let saved = window_path
         .as_ref()
         .and_then(|file| std::fs::read_to_string(file).ok())
@@ -630,6 +640,13 @@ pub fn run(options: &RunOptions) -> Outcome {
         saved_layout,
     );
     window.peripherals.set_vga_scale(vga_scale);
+    if let Some(text) = analyzer_path
+        .as_ref()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+    {
+        let settings = AnalyzerSettings::parse(&text);
+        window.analyzer.load(&settings, &mut window.session);
+    }
     window.font_window = FontWindow::new(font.clone());
     window.settings_path = settings_path;
     window.saved_font = font;
@@ -648,6 +665,15 @@ pub fn run(options: &RunOptions) -> Outcome {
             {
                 stderr.push_str(&format!(
                     "warning: the window position is not saved: {error}\n"
+                ));
+            }
+            let settings = window.analyzer.settings(&window.session);
+            if let Some(path) = &analyzer_path
+                && (settings != AnalyzerSettings::default() || path.exists())
+                && let Err(error) = std::fs::write(path, settings.to_text())
+            {
+                stderr.push_str(&format!(
+                    "warning: the logic analyser's settings are not saved: {error}\n"
                 ));
             }
             let frames = finished.frames;

@@ -12,8 +12,8 @@ use sbc_core::config::{
 };
 use sbc_core::cpu::{Halt, Registers};
 use sbc_core::debugger::{
-    BreakpointId, Command, Debugger, Edge, Location, PinPointError, PinPointId, PointError, Stop,
-    WatchKind, WatchpointId,
+    Analyzer, BreakpointId, Command, Debugger, Edge, Location, PinPointError, PinPointId,
+    PointError, Stop, WatchKind, WatchpointId,
 };
 use sbc_core::formats::{Labels, Segment, parse_com};
 use sbc_core::machine::{Machine, Pacer, SpeedMeter};
@@ -252,6 +252,40 @@ impl Session {
                 Ok(None)
             }
         }
+    }
+
+    /// Records pin `pin` of the device added as `item` in the logic
+    /// analyser (`on`), or no longer. Either starts a new recording.
+    pub fn record_pin(&mut self, item: ItemId, pin: &str, on: bool) -> Result<(), PinPointError> {
+        let (machine, analyzer) = (&self.setup.machine, self.debugger.analyzer_mut());
+        if on {
+            analyzer.add_channel(machine, item, pin)
+        } else {
+            analyzer.remove_channel(machine, item, pin);
+            Ok(())
+        }
+    }
+
+    /// The logic analyser with the machine its changes need (the levels
+    /// and the cycle of now).
+    pub fn analyzer_and_machine(&mut self) -> (&mut Analyzer, &Machine) {
+        (self.debugger.analyzer_mut(), &self.setup.machine)
+    }
+
+    /// All devices of the machine, for people (e.g. `6522 VIA
+    /// ($8000-$800F)`).
+    pub fn devices(&self) -> Vec<(ItemId, String)> {
+        self.setup
+            .machine
+            .bus()
+            .devices()
+            .map(|entry| {
+                (
+                    entry.item,
+                    format!("{} ({})", entry.device.name(), entry.range),
+                )
+            })
+            .collect()
     }
 
     /// The devices with pins that can stop the program, for people (e.g.

@@ -19,6 +19,7 @@ and all of them before a release.
 | [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
 | [UI-10](#ui-10-font) | Font and its size | not run yet |
 | [UI-11](#ui-11-pin-points) | Pin points | not run yet |
+| [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -365,6 +366,39 @@ test program runs the 100 Hz timer of the VIA with its interrupt.
 | 11 | *File → Power cycle* | The three points stay in *Pins*; the rings and frames are back in the windows |
 | 12 | Right-click the dot of `PA0`, *Do not stop*; *Delete* the other two in *Pins* | The ring is gone, the list is empty |
 | 13 | Set *Stop on any change* on `CB2` (never changes), F5 | The status bar shows the speed at 100 % as without the point |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-12: Logic analyser (plan step 26)
+
+Start the test machine of UI-7 (`crates/sbc-emu/tests/data/ports/ports.cfg`),
+choose *View → Reset layout* and open the tab *6522 VIA ($8000-$80FF)*. The
+test program runs the 100 Hz timer of the VIA with its interrupt. For steps
+11 and 12 install GTKWave and PulseView (development setup, section 11).
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Right-click `IRQ: …` at the top of the VIA window, choose *Record in analyser* | A light blue frame around the IRQ text; the tab *Logic analyser* opens with the lane `IRQ  VIA $8000` |
+| 2 | Drag the tab out of the main window and make it large; zoom out with the wheel until several pulses show | Short low pulses of IRQ, about 10 ms apart (narrow ones as light bars) |
+| 3 | Zoom in on one pulse with the wheel over it, then hover over its falling edge and its rising edge | The pulse is 19 cycles wide; the tooltips: the cycle, `IRQ = 0` or `1`, `IRQ fell at cycle …` `by the device, during … at $84FF check` (the CPU waits there after `WAI`), and `IRQ rose …` `by the program: LDA $8004 at $8534 irq+7` (the handler reads the timer) |
+| 4 | Click at a falling edge, Shift+click at the next one (zoom out between) | A yellow and a violet line; under the lanes `B - A: +61250 cycles (+10.00 ms)` (or close to it, as precise as the clicks) |
+| 5 | Click the name `IRQ`, then *Edge >* twice | Cursor A jumps to the next changes of IRQ (rising, then falling) |
+| 6 | *Channels*: choose `PB (bus of 8 pins) - 6522 VIA ($8000-$80FF)`, *Add*; in the VIA window click the dot of `PB0` | A lane `PB` with `$FF`, then `$FE`; light blue rings around PB0-PB7 in the VIA window; the tooltip of the change says `from outside` |
+| 7 | *Channels*: choose `6522 VIA ($8000-$80FF)`, *Add registers*; zoom in on an IRQ pulse | A lane `Registers` with two blue marks of the handler: `RD=C0` (IFR) and `R4=…` (timer 1) where the pulse ends |
+| 8 | *Trigger*: *Pins*, edge `IRQ - VIA $8000`, `falling`; *Record after the trigger* `2` `ms`, *Stop the program then*; *Arm* | `Armed: waiting for the trigger`, then within 10 ms `Complete: trigger at cycle …`; the program pauses with `Paused: the logic analyser's capture is complete (trigger at cycle …)`; the capture fills the window with a red line `T` at the falling edge and 2 ms after it |
+| 9 | F5, *Trigger*: *Register access*, address `$8004`, `read`, empty value; *Arm* | Complete again: the trigger is the read of the timer in the handler (a blue mark of the register lane at the red line) |
+| 10 | *Export VCD...*, *Save* | `Exported … entries to …/ports-analyser.vcd` |
+| 11 | In a terminal: `gtkwave crates/sbc-emu/tests/data/ports/ports-analyser.vcd`; open the scope `sbc` / `6522_VIA_8000`, add the signals | IRQ, PB0-PB7 and `trigger`; the IRQ pulses 10 ms apart, `trigger` high from the trigger on |
+| 12 | PulseView: *Open* (the arrow next to it) → *Import Value Change Dump data...*, the same file | The same waveforms |
+| 13 | Quit the emulator and start it again with the same configuration | The analyser opens with the lanes IRQ, PB and Registers; the trigger fields are as set |
+| 14 | Right-click the name `PB`, *Remove* | The lane and the light blue rings in the VIA window are gone |
+| 15 | With the channels recorded, look at the status bar | The speed stays at 100 % |
+
+Delete the exported file afterwards (`rm crates/sbc-emu/tests/data/ports/ports-analyser.vcd`).
 
 Results of the last run:
 

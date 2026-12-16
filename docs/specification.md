@@ -690,8 +690,9 @@ as for the stopwatch.
   Saved for the whole program in the user's settings directory
   (`~/.config/sbc-emu/settings` on Linux).
 - **Layout** (window positions, sizes, docking, the position, size and
-  maximised state of the main window, and the VGA scale) is saved per
-  configuration file and
+  maximised state of the main window, the VGA scale, and the lanes, buffer
+  size, units and trigger of the logic analyser) is saved per configuration
+  file and
   restored at the next start. The layout files are kept in the
   user's settings directory (`~/.config/sbc-emu/layouts/` on Linux), not
   next to the configuration.

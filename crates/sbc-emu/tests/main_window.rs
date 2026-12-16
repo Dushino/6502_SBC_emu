@@ -353,3 +353,29 @@ fn a_screenshot_of_the_last_frame_is_saved() {
     assert!(count(0xC0) > 1000, "the title: {} pixels", count(0xC0));
     assert!(count(0x51) > 20_000, "the screen: {} pixels", count(0x51));
 }
+
+#[test]
+fn the_logic_analysers_settings_are_read_and_saved_again() {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-analyser-{}", std::process::id())));
+    run_and_read_layout(&settings);
+    assert!(
+        saved_files(&settings, "analyzer").is_empty(),
+        "nothing to save"
+    );
+
+    // The settings file next to the layout, as the window saves it.
+    let layout = &saved_files(&settings, "ini")[0];
+    let text = "capacity=65536\nunits=time\n\
+        lane=pin IRQ @ 6522 VIA ($8000-$80FF)\n\
+        lane=bus PB PB0,PB1,PB2,PB3,PB4,PB5,PB6,PB7 @ 6522 VIA ($8000-$80FF)\n\
+        lane=registers @ 6551 ACIA ($8100-$81FF)\n\
+        trigger=access\ntrigger_edge=falling IRQ @ 6522 VIA ($8000-$80FF)\n\
+        trigger_address=$8100\ntrigger_access=read\ntrigger_value=\n\
+        trigger_after=2.5\ntrigger_unit=ms\ntrigger_stop=0\n";
+    std::fs::write(layout.with_extension("analyzer"), text).unwrap();
+    // No warnings: the devices and pins are found.
+    run_and_read_layout(&settings);
+    let saved = std::fs::read_to_string(layout.with_extension("analyzer")).unwrap();
+    assert_eq!(saved, text, "saved as read");
+}

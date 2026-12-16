@@ -22,6 +22,7 @@ Follow the sections in order.
 | Visual Studio Code with extensions | Editor with Rust support and a debugger | 7 |
 | Membership in the `dialout` group | Access to the USB serial adapter for the ACIA | 9 |
 | The program `sbc-emu` in `~/.local/bin` (optional) | Start the emulator as `sbc-emu` in any directory, without `cargo` | 10 |
+| GTKWave and PulseView (optional) | View the waveforms the logic analyser exports (VCD files) | 11 |
 
 ## 1. Open a terminal
 
@@ -391,6 +392,42 @@ After changing the emulator's source code, run `scripts/build.sh
 puts the program into `dist/` in the project (`dist/sbc-emu`; not versioned).
 
 To remove the program: `rm ~/.local/bin/sbc-emu`.
+
+## 11. Waveform viewers GTKWave and PulseView (optional)
+
+The logic analyser of the emulator can export what it recorded as a VCD
+file (Value Change Dump; manual, section 3.9). The emulator shows the
+waveforms itself; these two programs are needed only to look at the file
+outside it, e.g. to decode a serial protocol with PulseView. Both are in the
+Ubuntu package archive.
+
+In the terminal:
+
+```bash
+sudo apt install gtkwave pulseview
+```
+
+Type your password when asked and confirm with `Y`.
+
+Check that they are installed:
+
+```bash
+gtkwave --version
+pulseview --version
+```
+
+Each prints its name and version (e.g. `GTKWave Analyzer v3.3...` and
+`PulseView 0.4...`; the exact numbers do not matter).
+
+To look at an exported file:
+
+- **GTKWave:** `gtkwave <file>.vcd`. In the tree at the top left open `sbc`
+  and a device (e.g. `6522_VIA_8000`), select the signals in the list below
+  it and click *Append* (or drag them to the *Signals* column).
+- **PulseView:** start *PulseView* from the application menu (or
+  `pulseview` in the terminal), click the small arrow next to *Open* and
+  choose *Import Value Change Dump data...*, then the file. The default
+  import options are fine.
 
 ## Troubleshooting
 
