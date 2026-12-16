@@ -8,6 +8,7 @@ mod cia_window;
 mod cli;
 mod controls;
 mod disassembly_panel;
+mod display7_window;
 mod file_browser;
 mod font_window;
 mod fonts;

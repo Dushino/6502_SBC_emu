@@ -98,7 +98,8 @@ the file name and line number and the emulator exits with a non-zero exit code.
 | `LABELS <file>` | Load debugger labels. May be repeated. |
 | `LOAD <file.com> BANK <n>` | Load an Atari `.com` program into RAM bank n. Without `MBANK` in the configuration: `LOAD <file.com>`. May be repeated. |
 | `STIMULI <file>` | The stimuli file the pattern generator starts at power-on (section 9.7). Optional, at most once; a mistake in the file is a configuration error. |
-| `KEYPAD <rows>x<columns> ROWS <address> <pins> HIGH\|LOW\|DECODER <first> COLUMNS <address> <pins> HIGH\|LOW KEYS "<row 0>" … [LAYOUT "<line>" …] [EXTRA <label>:RESET\|NMI\|IRQ[:<key>] …] [GHOSTING] [BOUNCE <ms>]` | A keypad matrix on the pins of devices (section 7.10). Pins are named as the devices name them, ranges allowed (`PB0-PB3`); the address picks the device whose range contains it. May be repeated. |
+| `KEYPAD <rows>x<columns> ROWS <address> <pins> HIGH\|LOW\|DECODER <first>[-<last>] COLUMNS <address> <pins> HIGH\|LOW KEYS "<row 0>" … [LAYOUT "<line>" …] [EXTRA <label>:RESET\|NMI\|IRQ[:<key>] …] [GHOSTING] [BOUNCE <ms>]` | A keypad matrix on the pins of devices (section 7.10). Pins are named as the devices name them, ranges allowed (`PB0-PB3`); the address picks the device whose range contains it. May be repeated. |
+| `DISPLAY7 <digits> SEGMENTS <address> <pins a-g [dp]> HIGH\|LOW [DIGITS <address> <pins> HIGH\|LOW\|DECODER <first>[-<last>]] [GROUPS <n> …] [COLOR RED\|GREEN\|YELLOW\|BLUE]` | A seven-segment display on the pins of devices (section 7.11). Pins and addresses as with `KEYPAD`. May be repeated. |
 
 ### 4.3 Address-mapped items
 
@@ -460,7 +461,8 @@ on the bus.
 - **Rows:** the program selects them by output pins, one pin per row (a row
   is active while its pin is at the given level), or binary through a
   decoder (row r is active while the pins, bit 0 first, hold the number
-  `first + r`). Several rows may be active at once (to see whether any key
+  `first + r`; `DECODER <first>-<last>` may also go down, e.g. `3-0`).
+  Several rows may be active at once (to see whether any key
   is pressed).
 - **Columns:** the keypad drives them on input pins: a column is at its
   active level while a pressed key connects it to an active row, otherwise
@@ -496,6 +498,48 @@ on the bus.
   the right one locks it; the keys of the computer press them while the
   window has the focus; a tooltip with the row, the column, their pins and
   the keys of the computer; the rule of the wiring under the keys.
+
+### 7.11 Seven-segment display (`DISPLAY7`)
+
+A multiplexed seven-segment LED display, e.g. the display of a KIM-1,
+wired to the pins of other devices (VIA, PIA, CIA, `PORT_OUT`, later RIOT);
+it is not on the bus and only watches the levels of the pins, so it may
+share them with a keypad (the KIM-1 scans its keypad through the same
+lines).
+
+- **Digits:** 1 to 16, digit 0 on the left. The program selects them by
+  output pins, one pin per digit (a digit is selected while its pin is at
+  the given level), or binary through a decoder (digit d is selected while
+  the pins, bit 0 first, hold `first + d`; with `DECODER <first>-<last>`
+  the outputs may also go down, e.g. `7-0`: the leftmost digit is output
+  7). A display of one digit may go without `DIGITS`: it is always
+  selected (several static digits are several items).
+- **Segments:** 7 or 8 pins in the order a, b, c, d, e, f, g, dp (any
+  pins; listed one by one if need be); a segment of the selected digits is
+  lit while its pin is at the given level.
+- **Polarity** is given as the levels of the pins, not by anodes, cathodes
+  and inverting transistors.
+- **When:** the display looks at its pins after an instruction that wrote
+  to the device of the segments or of the digits (the program multiplexes
+  by writing the output ports), and at reset; a change the device makes by
+  itself is not followed.
+- **Brightness:** the share of the last 20 ms of emulated time (the
+  persistence of the eye) a segment was lit, times the number of digits,
+  at most 1. It does not depend on the frame rate or *Maximum speed*;
+  slow multiplexing flickers as on the real display, uneven scanning and
+  the ghosts of multiplexing (segments changed before the digit) show;
+  while the machine stands, the picture stays. The window shows it with
+  the gamma of the eye (2.2), so that a dim ghost is seen.
+- **Window:** a dark panel with a frame; the digits slanted by 8°, in the
+  groups of `GROUPS` (gaps between them); segments as elongated hexagons,
+  a round decimal point; lit segments in the colour of `COLOR` (red,
+  green, yellow or blue) with a soft glow, unlit ones dark but visible;
+  scale 1-4 and *Show codes* (under each digit the code it showed longest
+  while selected, `dp g f e d c b a` with 1 = lit, bit 0 = a, whatever the
+  polarity; `--` if it was not selected), both saved with the layout; a
+  tooltip per digit: what selects it, the share of the time selected, its
+  code and lit segments; the rule of the wiring under the panel (also
+  written by `--check`).
 
 ## 8. Speed and timing
 
@@ -803,7 +847,8 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   while running, so that it can be read) and
   the debugger panels (section 9.5).
 - **Peripheral windows:** one window per peripheral, including the VGA
-  display, the ACIA terminal and the keypads (section 7.10). Every window can be dragged out of the main
+  display, the ACIA terminal, the keypads and the seven-segment displays
+  (sections 7.10 and 7.11). Every window can be dragged out of the main
   window and becomes a separate desktop window, or docked back into it
   (Dear ImGui multi-viewport and docking).
 - **Font** (*View → Font...*): the font of the user interface, the
@@ -859,8 +904,3 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
 
 - **RIOT:** both the 6530 (RRIOT with mask ROM, as in the KIM-1) and the
   6532 (RAM-I/O-Timer), RS on a chosen address line (section 7.5).
-- **Seven-segment LED display:** multiplexed, attached to the pins of other
-  devices, described on one configuration line (`DISPLAY7`) by the active
-  levels of its pins, with digit lines straight from pins or through a
-  binary decoder; brightness from the duty cycle; its own window (details
-  in `todo.md`).

@@ -135,6 +135,39 @@ fn the_windows_of_the_ports_the_pia_and_the_cia_are_shown() {
     }
 }
 
+#[test]
+fn the_windows_of_the_displays_are_shown_and_their_look_is_saved() {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-display-{}", std::process::id())));
+    let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
+        .args([
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/data/display/display.cfg"
+            ),
+            "--frames",
+            "10",
+        ])
+        .env("SDL_VIDEO_DRIVER", "offscreen")
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .output()
+        .expect("sbc-emu must start");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && stderr.is_empty(), "{stderr}");
+    let layout = std::fs::read_to_string(&saved_files(&settings, "ini")[0]).unwrap();
+    for window in ["display7 0", "display7 1"] {
+        assert!(
+            layout.contains(&format!("[Window][{window}]")),
+            "{window} is in the layout:\n{layout}"
+        );
+    }
+    let window = std::fs::read_to_string(&saved_files(&settings, "window")[0]).unwrap();
+    assert!(
+        window.contains("display0_scale=2\ndisplay0_codes=0\ndisplay1_scale=2\n"),
+        "{window}"
+    );
+}
+
 /// Runs the test machine for a few frames with the settings file `text`;
 /// returns the standard error and the settings file afterwards.
 fn run_with_settings(name: &str, text: &str) -> (String, String) {

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
 use crate::devices::{Acia, Cia, Pia, PortIn, PortOut, Via};
+use crate::display7::{self, Display7};
 use crate::formats::{Labels, parse_com, parse_font, parse_labels, rom_content};
 use crate::generator::Generator;
 use crate::keypad::{self, Keypad};
@@ -296,6 +297,13 @@ pub fn power_on(
         machine.add_keypad(keypad);
     }
 
+    // Seven-segment displays: they only watch pins.
+    for item in &config.displays {
+        let setup = display7::bind(&item.value, machine.bus(), clock_hz)
+            .map_err(|message| config_error(Some(item.line), format!("DISPLAY7: {message}")))?;
+        machine.add_display(Display7::new(setup));
+    }
+
     // The pattern generator starts at power-on.
     if let Some(stimuli) = &config.stimuli {
         let clock_hz = config.clock_hz.unwrap_or(NOMINAL_CLOCK_HZ);
@@ -457,6 +465,17 @@ pub fn summary(setup: &MachineSetup) -> String {
             keys.keys.len(),
             keys.extras.len(),
             keypad.rule()
+        );
+    }
+    for display in setup.machine.displays() {
+        let parts = display.setup();
+        let _ = writeln!(
+            text,
+            "Display:       {} digit{}, {} segments: {}",
+            parts.digits,
+            if parts.digits == 1 { "" } else { "s" },
+            parts.segment_pins.pins.len(),
+            display.rule()
         );
     }
     let bus = setup.machine.bus();

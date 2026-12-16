@@ -2,8 +2,9 @@
 //! section 11), in the user's settings directory: per configuration file a
 //! Dear ImGui settings file with the panels, e.g.
 //! `~/.config/sbc-emu/layouts/Ex65C02SBC_G3-1a2b3c4d5e6f7a8b.ini`, and a
-//! file with the position and size of the main window and the scale of the
-//! VGA window (`….window`), which Dear ImGui does not keep.
+//! file with the position and size of the main window, the scale of the
+//! VGA window and the look of the seven-segment displays (`….window`),
+//! which Dear ImGui does not keep.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -138,13 +139,25 @@ impl SavedScale {
     }
 }
 
+/// The look of the window of a seven-segment display as saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DisplayLook {
+    /// The scale, 1 to 4.
+    pub scale: u32,
+    /// Whether the codes of the digits are shown.
+    pub codes: bool,
+}
+
 /// What a `.window` file holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WindowFile {
     /// The main window.
     pub geometry: Option<WindowGeometry>,
     /// The VGA window.
     pub vga_scale: Option<SavedScale>,
+    /// The windows of the seven-segment displays, in the order of the
+    /// configuration.
+    pub displays: Vec<DisplayLook>,
 }
 
 impl WindowFile {
@@ -160,15 +173,26 @@ impl WindowFile {
         let vga_scale = value("vga_scale")
             .zip(value("vga_scale_config"))
             .map(|(scale, configured)| SavedScale { scale, configured });
+        let displays = (0..)
+            .map_while(|index| {
+                let scale = value(&format!("display{index}_scale"))?;
+                let codes = value(&format!("display{index}_codes"))?;
+                Some(DisplayLook {
+                    scale,
+                    codes: codes == 1,
+                })
+            })
+            .collect();
         Self {
             geometry: WindowGeometry::parse(text),
             vga_scale,
+            displays,
         }
     }
 
     /// The text of a window file; `None` if there is nothing to save.
-    pub fn to_text(self) -> Option<String> {
-        if self.geometry.is_none() && self.vga_scale.is_none() {
+    pub fn to_text(&self) -> Option<String> {
+        if self.geometry.is_none() && self.vga_scale.is_none() && self.displays.is_empty() {
             return None;
         }
         let mut text = self
@@ -179,6 +203,13 @@ impl WindowFile {
             text.push_str(&format!(
                 "vga_scale={}\nvga_scale_config={}\n",
                 saved.scale, saved.configured
+            ));
+        }
+        for (index, look) in self.displays.iter().enumerate() {
+            text.push_str(&format!(
+                "display{index}_scale={}\ndisplay{index}_codes={}\n",
+                look.scale,
+                u8::from(look.codes)
             ));
         }
         Some(text)
@@ -496,11 +527,35 @@ mod tests {
                 scale: 4,
                 configured: 3,
             }),
+            displays: Vec::new(),
         };
-        let text = file.to_text().unwrap();
+        let text = file.clone().to_text().unwrap();
         assert!(
             text.ends_with("vga_scale=4\nvga_scale_config=3\n"),
             "{text}"
+        );
+        assert_eq!(WindowFile::parse(&text), file);
+    }
+
+    #[test]
+    fn the_looks_of_the_displays_are_kept_with_the_window() {
+        let file = WindowFile {
+            displays: vec![
+                DisplayLook {
+                    scale: 3,
+                    codes: true,
+                },
+                DisplayLook {
+                    scale: 1,
+                    codes: false,
+                },
+            ],
+            ..WindowFile::default()
+        };
+        let text = file.clone().to_text().unwrap();
+        assert_eq!(
+            text,
+            "display0_scale=3\ndisplay0_codes=1\ndisplay1_scale=1\ndisplay1_codes=0\n"
         );
         assert_eq!(WindowFile::parse(&text), file);
     }

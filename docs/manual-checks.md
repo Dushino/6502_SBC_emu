@@ -22,6 +22,7 @@ and all of them before a release.
 | [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | not run yet |
 | [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | not run yet |
 | [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | not run yet |
+| [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -467,6 +468,37 @@ not followed until the program writes to the VIA).
 | 10 | Click `RS` | The machine resets (as *Reset*): the disassembly is at the reset vector |
 | 11 | Add ` GHOSTING` to the end of the keypad's second line, start again; click PB0 to 0; lock `1`, `4` and `5` with right clicks | PB4 (key 1) and also PB5 are 0: key 2 is not pressed, but column 1 reaches row 0 through 5, row 1 and 4, 1 (a phantom key); without `GHOSTING` only PB4 |
 | 12 | Delete `try-keypad.cfg` | |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-15: Seven-segment display (plan step 30)
+
+The test machine `crates/sbc-emu/tests/data/display/display.cfg` runs
+`scan.s`: eight digits on the VIA (segments PA0-PA7, digits through a
+decoder on PB0-PB2) show `6502 -SbC.`, one digit on `PORT_OUT` shows the
+low four bits of the switches of `PORT_IN` in hex. Switch D0 makes the
+scanning slow, D1 writes the segments before the digit (ghosts), D2 keeps
+digit 0 four times as long. Start it and choose *View → Reset layout*.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | `sbc-emu crates/sbc-emu/tests/data/display/display.cfg --check` | Two lines `Display: 8 digits, 8 segments: digit d is selected while PB0, PB1, PB2 of 6522 VIA ($8000-$80FF) (bit 0 first) hold 0 + d; …` and `Display: 1 digit, 8 segments: the one digit is always selected; …` |
+| 2 | The tab *Display 1 (6522 VIA ($8000-$80FF))* (also in *View*) | `6502 -SbC.` in red, slanted, in two groups of four with a gap; the unlit segments dark red, the decimal point after C lit; steady, no flicker |
+| 3 | *Show codes* | Under the digits `$7D $6D $3F $5B $40 $6D $7C $B9` |
+| 4 | Hover over the `2` | `Digit 3: selected by decoder output 3 of PB0, PB1, PB2`, `Selected` about 12 % `of the last 20 ms`, `Code $5B: a b d e g` |
+| 5 | *Scale* to 4 | The digits twice as big as at 2 (enlarge the window to see them all) |
+| 6 | The tab *Display 2 (PORT_OUT ($8301-$8301))* | A green `0`; its tooltip: `always selected`, `Selected 100.0 %` |
+| 7 | In the `PORT_IN` window switch D0 and D2 on | Display 2 shows `5` |
+| 8 | Switch D0 off (D2 stays on) | Display 1: digit 0 (`6`) as bright as before, the others a little dimmer; the tooltip of `6`: about 36 %, the others about 9 % |
+| 9 | Switch D2 off, D1 on | Faint ghosts: a digit shows weakly the segments of the digit to its right that it lacks (e.g. a faint middle segment g in the `0`, faint c and g on the `C`) |
+| 10 | Switch D1 off, D0 on | The scanning is slow (16 ms per digit): the digits flicker, one or two lit at a time, running from left to right |
+| 11 | Pause (F6) | The picture stays as it was |
+| 12 | Run again (F5), *Maximum speed* on | It still flickers: the brightness counts emulated time, not frames |
+| 13 | Quit and start again | Display 1 opens with scale 4 and the codes shown |
 
 Results of the last run:
 

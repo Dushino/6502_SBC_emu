@@ -659,6 +659,7 @@ pub fn run(options: &RunOptions) -> Outcome {
         saved_layout,
     );
     window.peripherals.set_vga_scale(vga_scale);
+    window.peripherals.set_display_looks(&saved.displays);
     if let Some(text) = analyzer_path
         .as_ref()
         .and_then(|file| std::fs::read_to_string(file).ok())
@@ -692,6 +693,7 @@ pub fn run(options: &RunOptions) -> Outcome {
                     scale,
                     configured: window.session.config().vga_scale,
                 }),
+                displays: window.peripherals.display_looks(),
             };
             if let (Some(path), Some(text)) = (&window_path, file.to_text())
                 && let Err(error) = std::fs::write(path, text)

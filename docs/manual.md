@@ -126,6 +126,7 @@ peripherals, and the files loaded at power-on.
 | `LOAD <file.com> [BANK <n>]` | Load an Atari `.com` program at power-on. `BANK` is required when the machine has `MBANK` and not allowed otherwise. May be repeated. | — |
 | `STIMULI <file>` | A stimuli file the pattern generator starts at power-on (and after every power cycle); its window opens (section 3.10). A mistake in the file is an error of the configuration, with the line of the file. | — |
 | `KEYPAD …` | A keypad matrix on the pins of devices; see below. May be repeated. | — |
+| `DISPLAY7 …` | A seven-segment display on the pins of devices; see below. May be repeated. | — |
 
 Each of `CPU`, `CLOCK`, `VGA_SCALE` and `STIMULI` may appear only once.
 
@@ -135,6 +136,7 @@ Each of `CPU`, `CLOCK`, `VGA_SCALE` and `STIMULI` may appear only once.
 KEYPAD <rows>x<columns>
        ROWS    <address> <pin per row> HIGH|LOW
     or ROWS    <address> <pins, bit 0 first> DECODER <output of row 0>
+    or ROWS    <address> <pins, bit 0 first> DECODER <first>-<last>
        COLUMNS <address> <pin per column> HIGH|LOW
        KEYS    "<labels of row 0>" "<row 1>" …
        [LAYOUT "<labels of a line of the window>" …]
@@ -146,7 +148,8 @@ KEYPAD <rows>x<columns>
   named as in its window (`PB0`, `CA2`, `D3`); ranges such as `PB0-PB3`.
 - `ROWS … LOW`: the program selects a row by pulling its pin low;
   `DECODER 0`: the pins form a binary number (bit 0 first) into a decoder
-  (e.g. 74138, 74145), whose output r selects row r.
+  (e.g. 74138, 74145), whose output r selects row r; `DECODER 3-0`: output
+  3 selects row 0, output 0 row 3.
 - `COLUMNS … LOW`: a column reads low while a pressed key connects it to a
   selected row, otherwise high (pull-ups). The keypad drives these pins;
   they must be inputs of the device.
@@ -172,6 +175,43 @@ port B of a VIA (rows PB0-PB3 outputs, columns PB4-PB7 inputs):
 $8000 - $80FF VIA
 KEYPAD 4x4 ROWS $8000 PB0-PB3 LOW COLUMNS $8000 PB4-PB7 LOW \
        KEYS "1 2 3 A" "4 5 6 B" "7 8 9 C" "E 0 F D"
+```
+
+**Seven-segment display** (specification, section 7.11):
+
+```
+DISPLAY7 <digits>
+         SEGMENTS <address> <pins a b c d e f g [dp]> HIGH|LOW
+         DIGITS   <address> <pin per digit> HIGH|LOW
+      or DIGITS   <address> <pins, bit 0 first> DECODER <output of digit 0>
+      or DIGITS   <address> <pins, bit 0 first> DECODER <first>-<last>
+         [GROUPS <digits of a group> …] [COLOR RED|GREEN|YELLOW|BLUE]
+```
+
+- 1 to 16 digits, digit 0 on the left; 7 or 8 segment pins in the order
+  a-g, dp.
+- `SEGMENTS … HIGH`: a segment of the selected digit is lit while its pin
+  is high. `DIGITS … LOW`: a digit is selected while its pin is low;
+  `DECODER 4`: the pins form a binary number into a decoder, whose output
+  4 + d selects digit d; `DECODER 7-0`: output 7 is the leftmost digit,
+  output 0 the rightmost.
+- The levels are those at the pins; the transistors that drive the anodes
+  or cathodes (and may invert) are not described.
+- One digit may go without `DIGITS` (always selected), e.g. on a
+  `PORT_OUT`.
+- `GROUPS 4 2`: a gap after the fourth digit (as the address and data of
+  the KIM-1).
+- The display only watches the pins: they may also be the rows and
+  columns of a keypad.
+
+The display looks at its pins after every instruction that writes to the
+device of the segments or the digits. Example, eight digits on a VIA
+(segments on port A, low = lit; digits through a 74138 on PB0-PB2):
+
+```
+$8000 - $80FF VIA
+DISPLAY7 8 SEGMENTS $8000 PA0-PA7 LOW DIGITS $8000 PB0-PB2 DECODER 0 \
+         GROUPS 4 4
 ```
 
 ### 2.3 Address items
@@ -619,6 +659,22 @@ An extra key on RES resets the machine (as *Reset*), on NMI gives an NMI
 (as the *NMI* button), on IRQ holds the IRQ input while held (with the
 *IRQ* button). The column pins belong to the keypad: in the device's window
 they cannot be clicked (the tooltip names the keypad).
+
+**Seven-segment display** (`DISPLAY7`, section 2.2). The digits as on a
+real display: lit segments glow, unlit ones are dark but visible. A segment
+is as bright as it was lit during the last 20 ms of emulated time (times the
+number of digits), so the multiplexing of the program shows: a digit
+scanned less often is dimmer, a faint ghost of the next digit means that
+the program changes the segments before the digit; a program that scans
+too slowly flickers. While the machine is paused, the picture stays.
+
+- *Scale* (1-4) sets the size, *Show codes* writes under each digit the
+  code it showed (`$4F`: bit 0 = segment a … bit 7 = dp, 1 = lit, whatever
+  the polarity of the pins; `--`: the digit was not selected); both are
+  saved with the layout.
+- The tooltip of a digit tells what selects it, how much of the time it
+  was selected and its code with the lit segments; under the panel the
+  rule of the wiring is written (also by `--check`).
 
 ### 3.7 Loading a program and power cycle
 

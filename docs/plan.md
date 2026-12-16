@@ -71,6 +71,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 27 | Pattern generator, part 1: file format and driving the pins | A5, A8 | done |
 | 28 | Pattern generator, part 2: its window and table editor | A9 | done (manual check UI-13 not run yet) |
 | 29 | Keypad matrix | A5, A9 | done |
+| 30 | Seven-segment display | A5, A9 | done |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -454,8 +455,7 @@ configuration, `Session::generator_driven` in the port views and the
 
 Requested by the author (todo.md, 2026-12-16): peripherals that are not on
 the bus but wired to the pins of the devices, so that boards such as the
-KIM-1 can be put together. The seven-segment display and the RIOT are
-decided and deferred (todo.md).
+KIM-1 can be put together. The RIOT is decided and deferred (todo.md).
 
 ### Step 29: Keypad matrix
 
@@ -475,6 +475,24 @@ changes; `Origin::Keypad` and `Cause::Keypad`; the generator leaves the
 columns alone (`GeneratorEventKind::DrivesKeypad`); `keypad_window.rs`,
 `Session::press_key`, `hold_extra`, `pin_owners`; specification section
 7.10, manual sections 2.2 and 3.6; manual check UI-14.
+
+### Step 30: Seven-segment display
+
+The display of the configuration item `DISPLAY7` (the decisions: todo.md):
+segment pins and digits selected straight or through a decoder (also in
+descending order, for the keypad too), a static display of one digit;
+looked at after an instruction that wrote to the devices of its pins;
+brightness over the last 20 ms of emulated time; its window with slanted
+digits, glow, scale and the codes of the digits.
+
+Done: `wiring.rs` (pins and selections shared with the keypad, decoder
+outputs also downwards: `DECODER 7-0`), `config/words.rs`,
+`config/display7.rs` (`Display7Config`), `display7.rs` (`Display7`: spans of
+the last 20 ms, `picture`), `Machine::add_display` (looked at after writes
+to the devices of its pins and at reset); `display7_window.rs`, the looks
+saved in the `.window` file (`DisplayLook`); the test machine
+`crates/sbc-emu/tests/data/display/` (`scan.s`); specification section
+7.11, manual sections 2.2 and 3.6; manual check UI-15.
 
 ## Later
 

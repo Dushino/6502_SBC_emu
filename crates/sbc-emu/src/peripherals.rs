@@ -1,6 +1,6 @@
 //! The windows of the peripherals (specification, section 7.1): one for
 //! every ACIA, PIA, VIA, CIA and port of the machine, the VGA display, the
-//! bank switch and the keypads.
+//! bank switch, the keypads and the seven-segment displays.
 
 use std::time::Duration;
 
@@ -10,7 +10,9 @@ use sbc_core::devices::{Acia, Cia, Pia, PortIn, PortOut, Via};
 
 use crate::acia_window::AciaWindow;
 use crate::cia_window::CiaWindow;
+use crate::display7_window::Display7Window;
 use crate::keypad_window::KeypadWindow;
+use crate::layout::DisplayLook;
 use crate::mbank_window::MbankWindow;
 use crate::pia_window::PiaWindow;
 use crate::port_window::{PortInWindow, PortOutWindow};
@@ -29,6 +31,7 @@ pub struct Peripherals {
     ports_out: Vec<PortOutWindow>,
     mbank: Option<MbankWindow>,
     keypads: Vec<KeypadWindow>,
+    displays: Vec<Display7Window>,
 }
 
 impl Peripherals {
@@ -83,6 +86,26 @@ impl Peripherals {
                 .enumerate()
                 .map(|(index, keypad)| KeypadWindow::new(index, keypad))
                 .collect(),
+            displays: session
+                .machine()
+                .displays()
+                .iter()
+                .enumerate()
+                .map(|(index, display)| Display7Window::new(index, display))
+                .collect(),
+        }
+    }
+
+    /// The looks of the windows of the seven-segment displays.
+    pub fn display_looks(&self) -> Vec<DisplayLook> {
+        self.displays.iter().map(Display7Window::look).collect()
+    }
+
+    /// Sets the looks of the windows of the seven-segment displays, e.g.
+    /// those saved with the layout (in the order of the configuration).
+    pub fn set_display_looks(&mut self, looks: &[DisplayLook]) {
+        for (window, look) in self.displays.iter_mut().zip(looks) {
+            window.set_look(*look);
         }
     }
 
@@ -116,6 +139,7 @@ impl Peripherals {
             .chain(self.ports_out.iter().map(PortOutWindow::key))
             .chain(self.mbank.iter().map(MbankWindow::key))
             .chain(self.keypads.iter().map(KeypadWindow::key))
+            .chain(self.displays.iter().map(Display7Window::key))
             .collect()
     }
 
@@ -147,6 +171,9 @@ impl Peripherals {
             items.push((window.key().default_title().to_string(), &mut window.open));
         }
         for window in &mut self.keypads {
+            items.push((window.key().default_title().to_string(), &mut window.open));
+        }
+        for window in &mut self.displays {
             items.push((window.key().default_title().to_string(), &mut window.open));
         }
         for (title, open) in items {
@@ -212,6 +239,11 @@ impl Peripherals {
                 window.keep_from(old);
             }
         }
+        for window in &mut new.displays {
+            if let Some(old) = self.displays.iter().find(|old| old.key() == window.key()) {
+                window.keep_from(old);
+            }
+        }
         *self = new;
     }
 
@@ -264,6 +296,9 @@ impl Peripherals {
         }
         for window in &mut self.keypads {
             window.draw(ui, session, now);
+        }
+        for window in &mut self.displays {
+            window.draw(ui, session);
         }
     }
 }

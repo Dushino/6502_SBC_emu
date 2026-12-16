@@ -55,6 +55,8 @@ error.
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts, stimuli files of the pattern generator (`stimuli`) |
 | `generator/` | The pattern generator: `Generator` (stimuli files bound to the machine, running files, events) |
 | `keypad.rs` | Keypad matrices on the pins of devices: `Keypad` (`KeypadSetup` bound by `bind` from the configuration's `KeypadConfig`; keys and extra keys, rows straight or through a decoder, columns driven by `Device::drive_pin`, ghosting, deterministic contact bounce), `canonical_key`, `keys_of_label` |
+| `display7.rs` | Seven-segment displays on the pins of devices: `Display7` (`Display7Setup` bound by `bind` from `Display7Config`; looks at its pins after writes to their devices, keeps the spans of the last `PERSISTENCE_MS`, `picture` gives brightness, share selected and code per digit), `SEGMENT_NAMES` |
+| `wiring.rs` | What keypads and displays share: `Pins` (pins of a device, bound), `Selection` (lines selected by pins straight or through a decoder, up or down: `selected`, `rule`, `line_rule`), `bind_pins`, `bind_selection` |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
 | `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Cia` (6526), `Acia` (6551), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
 | `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`), `OfflinePorts` / `OfflineLink` (a device left unconnected) |
@@ -129,8 +131,10 @@ SER-1).
 | `cia_window.rs` | The CIA window: CNT, SP, PC, FLAG under the ports, what the timers and the serial port do (`line_texts`, `timer_text`), the time of day (`tod_text`), registers |
 | `port_window.rs` | `PORT_IN`: switches and push-buttons (`input_value`: a held push-button inverts its switch), set into the port every frame, also while the window is hidden; `PORT_OUT`: LEDs |
 | `mbank_window.rs` | The selected bank (`bank_row`) |
+| `keypad_window.rs` | The window of a keypad: keycaps (`draw_key`), keys held by the mouse, locked by the right button, by the keys of the computer while focused (`imgui_key`), `key_tooltip` |
+| `display7_window.rs` | The window of a seven-segment display: the panel with slanted digits (`segment_polygon`, `digit_offset`, `panel_size`), brightness with gamma (`perceived`), glow, codes (`code_text`), `digit_tooltip`; scale and *Show codes* (`DisplayLook`) |
 | `label_field.rs` | The field for an address or a label with the list of matching labels (`LabelField`; `search`, `fix_case`, `with_name` without drawing), used by the disassembly, memory and breakpoints panels |
-| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui), `….analyzer` (the logic analyser's window, `analyzer_file`), `….generator` (the file of the pattern generator's window, `generator_file`) and `….window` (`WindowFile`: position, size and maximised state of the main window, `WindowGeometry`, and the VGA scale with `VGA_SCALE` at the time, `SavedScale`; Dear ImGui keeps neither); whether a saved position lies on a screen; which VGA scale to start with (`SavedScale::choose`) |
+| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui), `….analyzer` (the logic analyser's window, `analyzer_file`), `….generator` (the file of the pattern generator's window, `generator_file`) and `….window` (`WindowFile`: position, size and maximised state of the main window, `WindowGeometry`, the VGA scale with `VGA_SCALE` at the time, `SavedScale`, and the looks of the seven-segment displays, `DisplayLook`; Dear ImGui keeps none of them); whether a saved position lies on a screen; which VGA scale to start with (`SavedScale::choose`) |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
 
 The logic of the window lives in modules without drawing (`session`,
@@ -926,18 +930,37 @@ commands in one call end the process with an error; at most
 `MAX_PROCESSES` run. `processes(bus)` describes the running files and
 `driven()` the pins driven since the start, for the user interface.
 
+**Configuration.** `STIMULI <file>` (`Config::stimuli`) is loaded by
+`power_on` after the machine is built and started at once; its mistakes
+are a `ConfigError` at the line of the item.
+
+**In the machine.** `Machine::set_generator`, `start_generator`,
+`stop_generator`. While the generator runs, `step()` lets it act at the
+cycle the step begins (before the CPU), then advances the devices of the
+pin watches and of the generator one cycle at a time (`exact_items`),
+letting the generator act after the instruction's changes and after every
+cycle. The pins it changed are found by `check_pins` with
+`Origin::Generator`, so pin points and the logic analyser see them as the
+generator's (`Cause::Generator`). Its events are collected with the bus
+events after every step. While it does not run, nothing changes in the
+machine's loop.
+
 ## Keypads (`sbc-core::keypad`)
 
 Specification, section 7.10. `config/keypad.rs` parses the `KEYPAD` item
-(`KeypadConfig`: size, `RowSelect`, column pins and level, `KeyLabel`s,
+(`KeypadConfig`: size, `LineSelect`, column pins and level, `KeyLabel`s,
 layout, `ExtraKey`s, ghosting, bounce in µs); the configuration parser joins
-lines ending with `\` first. `power_on` binds every keypad
-(`keypad::bind`: devices by address, pin names to numbers, the columns must
+lines ending with `\` first; `config/words.rs` holds what `KEYPAD` and
+`DISPLAY7` share (quoted words, pin ranges, levels, `line_select` for
+`HIGH|LOW|DECODER <first>[-<last>]`). `power_on` binds every keypad
+(`keypad::bind`: devices by address, pin names to numbers through
+`wiring::bind_pins` and `bind_selection`, the columns must
 be in `Device::input_pins` and in no other keypad, the bounce in cycles) and
 adds it to the machine (`Machine::add_keypad`).
 
 `Keypad::update(now, bus)` lets bouncing contacts chatter, finds the active
-rows (`active_rows`: the levels of the row pins, or the decoder's number),
+rows (`active_rows`: `wiring::Selection::selected`, the levels of the row
+pins or the decoder's number),
 the active columns (without ghosting the columns of closed keys in active
 rows; with ghosting what is connected to an active row through closed keys
 and floating rows) and drives the changed column pins. The machine calls it
@@ -955,20 +978,30 @@ gives an edge, IRQ holds the input together with the toolbar's button) and
 `pin_owners` (the generator and the keypads, for the port views and the
 `PORT_IN` window) connect it.
 
-**Configuration.** `STIMULI <file>` (`Config::stimuli`) is loaded by
-`power_on` after the machine is built and started at once; its mistakes
-are a `ConfigError` at the line of the item.
+## Seven-segment displays (`sbc-core::display7`)
 
-**In the machine.** `Machine::set_generator`, `start_generator`,
-`stop_generator`. While the generator runs, `step()` lets it act at the
-cycle the step begins (before the CPU), then advances the devices of the
-pin watches and of the generator one cycle at a time (`exact_items`),
-letting the generator act after the instruction's changes and after every
-cycle. The pins it changed are found by `check_pins` with
-`Origin::Generator`, so pin points and the logic analyser see them as the
-generator's (`Cause::Generator`). Its events are collected with the bus
-events after every step. While it does not run, nothing changes in the
-machine's loop.
+Specification, section 7.11. `config/display7.rs` parses the `DISPLAY7`
+item (`Display7Config`: digits, segment pins and level, `LineSelect` of the
+digits or none, groups, `DisplayColor`); `power_on` binds it
+(`display7::bind`, through `wiring`; the persistence of 20 ms in cycles) and
+adds it to the machine (`Machine::add_display`), which lets it look at its
+pins at once, at reset and after a step when `wants_update` (the program
+wrote to the device of the segments or of the digits: `Bus::device_writes`).
+
+`Display7::update(now, bus)` reads the selected digits and the lit segments
+(logical, bit 0 = a) and starts a `Span` when they changed; the spans older
+than the persistence time are dropped, so a display keeps at most what the
+program changed in the last 20 ms. `picture(now)` adds up, per digit and
+segment, the cycles lit in the last 20 ms (or since power-on) into
+`DigitView`s: brightness (share × digits, at most 1), the share selected,
+the code shown longest. Nothing changes while the machine stands, so the
+picture stays.
+
+In the user interface `display7_window.rs` draws the panel
+(`segment_polygon`: slanted hexagons; `perceived`: gamma 2.2; the glow a
+larger, transparent polygon), the codes and the tooltip (`digit_tooltip`);
+its scale and *Show codes* (`DisplayLook`) are saved in the `.window` file
+of the layout.
 
 ## File formats (`sbc-core::formats`)
 

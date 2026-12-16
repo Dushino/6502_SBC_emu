@@ -146,16 +146,7 @@ pub fn key_tooltip(keypad: &Keypad, key: KeyRef) -> String {
     let text = match key {
         KeyRef::Matrix(index) => {
             let key = &setup.keys[index];
-            let row = match setup.row_mode {
-                sbc_core::keypad::RowMode::Pins { .. } => {
-                    format!("pin {}", setup.row_pins.names[key.row])
-                }
-                sbc_core::keypad::RowMode::Decoder { first } => format!(
-                    "decoder output {} of {}",
-                    u64::from(first) + key.row as u64,
-                    setup.row_pins.names.join(", ")
-                ),
-            };
+            let row = setup.row_select.line_rule(key.row);
             format!(
                 "{}: row {} ({row}), column {} (pin {})\nKeys of the computer: {}",
                 key.label,

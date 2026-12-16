@@ -17,6 +17,7 @@ pub use timing::{Pacer, SpeedMeter};
 
 use crate::bus::{Bus, BusEvent, DeviceWarning, ItemId};
 use crate::cpu::{Cpu, CpuKind, Halt, NextStep, Step};
+use crate::display7::Display7;
 use crate::generator::{Generator, GeneratorEvent};
 use crate::keypad::Keypad;
 
@@ -134,6 +135,9 @@ pub struct Machine {
     keypads: Vec<Keypad>,
     /// Their column pins (device, mask), which the generator must not drive.
     keypad_pins: Vec<(ItemId, u64)>,
+    /// The seven-segment displays, which look at their pins after a write
+    /// to their devices.
+    displays: Vec<Display7>,
 }
 
 impl Machine {
@@ -154,6 +158,7 @@ impl Machine {
             exact_items: Vec::new(),
             keypads: Vec::new(),
             keypad_pins: Vec::new(),
+            displays: Vec::new(),
         };
         machine.reset();
         machine
@@ -168,6 +173,10 @@ impl Machine {
         self.collect_events(self.cpu.registers().pc, self.cpu.cycles());
         // RES changes pins (e.g. outputs become inputs): not reported.
         self.sync_pins();
+        let now = self.cycles();
+        for display in &mut self.displays {
+            display.update(now, &self.bus);
+        }
     }
 
     /// Generates one NMI edge (the NMI button).
@@ -228,6 +237,9 @@ impl Machine {
         if !self.keypads.is_empty() {
             self.update_keypads();
         }
+        if !self.displays.is_empty() {
+            self.update_displays();
+        }
         self.collect_events(pc, start);
         step
     }
@@ -244,6 +256,28 @@ impl Machine {
         if changed {
             self.check_pins(now, Origin::Keypad);
         }
+    }
+
+    /// The displays look at their pins if the program wrote to their
+    /// devices.
+    fn update_displays(&mut self) {
+        let now = self.cycles();
+        for display in &mut self.displays {
+            if display.wants_update(&self.bus) {
+                display.update(now, &self.bus);
+            }
+        }
+    }
+
+    /// Adds a seven-segment display; it looks at its pins at once.
+    pub fn add_display(&mut self, mut display: Display7) {
+        display.update(self.cycles(), &self.bus);
+        self.displays.push(display);
+    }
+
+    /// The seven-segment displays, in the order of the configuration.
+    pub fn displays(&self) -> &[Display7] {
+        &self.displays
     }
 
     /// Adds a keypad; its columns are driven at once.

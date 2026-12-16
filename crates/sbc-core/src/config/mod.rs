@@ -7,8 +7,10 @@
 //! is also the power cycle.
 
 mod build;
+mod display7;
 mod keypad;
 mod parse;
+mod words;
 
 #[cfg(test)]
 mod tests;
@@ -215,24 +217,28 @@ pub struct PinList {
     pub pins: Vec<String>,
 }
 
-/// How the rows of a keypad are selected.
+/// How lines (the rows of a keypad, the digits of a display) are
+/// selected.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RowSelect {
-    /// One pin per row; a row is active while its pin is at this level
+pub enum LineSelect {
+    /// One pin per line; a line is selected while its pin is at this level
     /// (`true`: high).
     Pins {
-        /// The pins, row 0 first.
+        /// The pins, line 0 first.
         pins: PinList,
         /// The active level.
         high: bool,
     },
-    /// The pins form a binary number (bit 0 first) into a decoder; row r
-    /// is active while the number is `first + r`.
+    /// The pins form a binary number (bit 0 first) into a decoder; line l
+    /// is selected while the number is `first + l` (`first - l` with
+    /// `down`).
     Decoder {
         /// The pins, bit 0 first.
         pins: PinList,
-        /// The decoder output of row 0.
+        /// The decoder output of line 0.
         first: u32,
+        /// The outputs go down from `first` (`DECODER 7-0`).
+        down: bool,
     },
 }
 
@@ -274,7 +280,7 @@ pub struct KeypadConfig {
     /// Columns of the matrix.
     pub columns: usize,
     /// How the rows are selected.
-    pub row_select: RowSelect,
+    pub row_select: LineSelect,
     /// The column pins, column 0 first.
     pub column_pins: PinList,
     /// The level of a column while a key of an active row is pressed
@@ -291,6 +297,37 @@ pub struct KeypadConfig {
     /// Contact bounce after a press and a release, in microseconds
     /// (`BOUNCE` is written in milliseconds).
     pub bounce_us: Option<u32>,
+}
+
+/// The colour of the LEDs of a display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplayColor {
+    /// Red (the default).
+    #[default]
+    Red,
+    /// Green.
+    Green,
+    /// Yellow.
+    Yellow,
+    /// Blue.
+    Blue,
+}
+
+/// A `DISPLAY7` item: a seven-segment LED display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Display7Config {
+    /// The number of digits, 1 to 16.
+    pub digits: usize,
+    /// The segment pins: a, b, c, d, e, f, g and maybe dp.
+    pub segments: PinList,
+    /// The level of a pin while its segment is lit (`true`: high).
+    pub segment_high: bool,
+    /// How the digits are selected; `None`: one digit, always selected.
+    pub digit_select: Option<LineSelect>,
+    /// The sizes of the groups of digits, left to right (empty: one group).
+    pub groups: Vec<usize>,
+    /// The colour of the LEDs.
+    pub color: DisplayColor,
 }
 
 /// A parsed configuration file.
@@ -315,6 +352,8 @@ pub struct Config {
     pub stimuli: Option<Located<ConfigPath>>,
     /// `KEYPAD` items, in order.
     pub keypads: Vec<Located<KeypadConfig>>,
+    /// `DISPLAY7` items, in order.
+    pub displays: Vec<Located<Display7Config>>,
 }
 
 /// Reads files for [`power_on`]. The emulator reads from disk

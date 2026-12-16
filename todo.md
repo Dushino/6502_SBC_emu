@@ -16,6 +16,7 @@ Every new bug or requirement is written here first and only then worked on.
       and PulseView (setup guide, section 11)
 - [ ] Manual check UI-13 (pattern generator) by the author
 - [ ] Manual check UI-14 (keypad matrix) by the author
+- [ ] Manual check UI-15 (seven-segment display) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
@@ -32,30 +33,6 @@ _None open._
 
 ## Deferred
 
-- [ ] Seven-segment LED display (author, 2026-12-16; e.g. to build a KIM-1 with the emulator):
-      a multiplexed display attached to the pins of other devices (VIA, PIA, CIA, `PORT_OUT`,
-      later RIOT); it only watches their levels. Decided after the proposal, to be
-      implemented later:
-  - one configuration line, e.g.
-    `DISPLAY7 8 SEGMENTS $8000 PA0-PA7 LOW DIGITS $8000 PB0-PB2 DECODER 0 GROUPS 4 2`:
-    the number of digits; the segment pins a-g [dp] (ranges allowed, by device address and
-    pin names as in the windows); the digit pins, one per digit, or binary into a decoder
-    N to 2^N with the output of the first digit; `GROUPS` (gaps between groups of digits),
-    `COLOR` (red, green, yellow, blue);
-  - polarity as the active levels of the pins (`SEGMENTS … HIGH|LOW`, direct digit pins
-    `HIGH|LOW`), not anodes, cathodes and inverting transistors, which could confuse; with a
-    decoder digit d is selected while the binary value on its pins is the first output + d
-    (the polarity of the decoder outputs and transistors after it does not matter
-    logically); `--check` and the tooltip state the rule;
-  - the pins looked at only after the program wrote to their device (it multiplexes by
-    writing the output port; author, 2026-12-16); the brightness of a segment is its share of the last frame lit, scaled by the
-    number of digits (uneven scanning and ghosting show as on a real display); while paused
-    the last picture stays;
-  - the look as proposed: a dark panel with a frame, digits slanted about 8 degrees,
-    segments as elongated hexagons, a round decimal point, lit segments red with a soft
-    glow, unlit ones dark red (the 8 visible), brightness blended between them, scale 1-4
-    remembered, a tooltip per digit (pins, lit segments, duty), *Show codes* (the segment
-    code under each digit); one window per display in the *View* menu
 - [ ] RIOT: specify and implement it (listed for completeness; later). Decided by the author
       after the proposal (2026-12-16), aiming at the most general solution (no particular
       board):
@@ -79,6 +56,38 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-16): a seven-segment LED display (e.g. to build a KIM-1 with
+      the emulator), plan step 30. Decided after the proposals:
+  - a multiplexed display attached to the pins of other devices (VIA, PIA, CIA, `PORT_OUT`,
+    later RIOT); it only watches their levels and may share pins with a keypad;
+  - one configuration line:
+    `DISPLAY7 <digits> SEGMENTS <address> <pins a-g [dp]> HIGH|LOW
+    [DIGITS <address> <pin per digit> HIGH|LOW | DIGITS <address> <pins> DECODER <first>]
+    [GROUPS <n> …] [COLOR RED|GREEN|YELLOW|BLUE]`; 1 to 16 digits, digit 0 on the left;
+    7 or 8 segment pins in the order a-g, dp (any pins, listed one by one if need be);
+    `GROUPS`: the sizes of the groups of digits, left to right (gaps between them);
+  - polarity as the active levels of the pins, not anodes, cathodes and inverting
+    transistors; with a decoder digit d is selected while the binary value on its pins
+    is the first output + d; `DECODER <first>-<last>` gives the outputs as a range, also
+    downwards (`DECODER 7-0`: the leftmost digit is output 7; author); the keypad
+    accepts it too, as the parsing is shared; `--check` and the tooltip state the rule;
+  - `DIGITS` may be left out for a display of one digit, which is then always selected;
+    several static digits are several items (author);
+  - the pins looked at only after an instruction that wrote to their devices (the
+    program multiplexes by writing the output ports; author);
+  - brightness: the share of the last 20 ms of emulated time a segment was lit, times
+    the number of digits, at most 1 (the persistence of the eye; independent of the
+    frame rate and *Maximum speed*; slow multiplexing flickers as on the real display;
+    author); uneven scanning and the ghosts of multiplexing show; while paused the
+    picture stays;
+  - the look: a dark panel with a frame, digits slanted about 8 degrees, segments as
+    elongated hexagons, a round decimal point, lit segments with a soft glow, unlit
+    ones dark (the 8 visible), brightness blended between them, scale 1-4 remembered, a
+    tooltip per digit (selection, share selected, segments), *Show codes*: the code of
+    each digit under it, logical `dp g f e d c b a` with 1 = lit (bit 0 = a), whatever
+    the polarity (author); one window per display in the *View* menu
+  Done: specification section 7.11, manual sections 2.2 and 3.6, manual check UI-15 with
+  the test machine `crates/sbc-emu/tests/data/display/`
 - [x] Requirement (author, 2026-12-16): a keypad matrix (e.g. the keyboard of a KIM-1), plan
       step 29. Decided after the proposal:
   - attached to the pins of other devices; the program selects rows by output pins, straight

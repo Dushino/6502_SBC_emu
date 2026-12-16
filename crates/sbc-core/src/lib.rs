@@ -13,11 +13,13 @@ pub mod config;
 pub mod cpu;
 pub mod debugger;
 pub mod devices;
+pub mod display7;
 pub mod formats;
 pub mod generator;
 pub mod keypad;
 pub mod machine;
 pub mod serial;
+pub mod wiring;
 
 #[cfg(test)]
 mod test_support;

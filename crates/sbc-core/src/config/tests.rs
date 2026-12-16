@@ -205,7 +205,7 @@ fn error_messages_name_the_file_and_line() {
     let cases = [
         (
             "CPU 6502\nFOO 1",
-            "/machines/g3.cfg:2: unknown item `FOO`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, STIMULI, KEYPAD or an address range",
+            "/machines/g3.cfg:2: unknown item `FOO`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, STIMULI, KEYPAD, DISPLAY7 or an address range",
         ),
         (
             "CPU 6502\n$0000-$00FF RAMM",
@@ -1099,5 +1099,42 @@ fn keypad_mistakes_name_the_first_line_of_the_item() {
         format!(
             "/machines/g3.cfg:{line}: the item goes on with `\\` at the end of a line, but the file ends"
         )
+    );
+}
+
+// ---------------------------------------------------------------------------
+// DISPLAY7
+
+const DISPLAY: &str = "DISPLAY7 8 SEGMENTS $8000 PA0-PA7 LOW \\\n\
+    DIGITS $8000 PB0-PB2 DECODER 7-0 GROUPS 4 4\n";
+
+#[test]
+fn a_display_shares_its_pins_with_a_keypad() {
+    let both = format!("{HEX_KEYPAD}{DISPLAY}");
+    let setup = power_on(&options(), &files_with(&both), &NoSerialPorts).unwrap();
+    let displays = setup.machine.displays();
+    assert_eq!(displays.len(), 1);
+    assert_eq!(displays[0].setup().groups, [4, 4]);
+    assert!(summary(&setup).contains(
+        "Display:       8 digits, 8 segments: digit d is selected while PB0, PB1, PB2 of 6522 VIA ($8000-$80FF) (bit 0 first) hold 7 - d;"
+    ));
+}
+
+#[test]
+fn display_mistakes_name_the_first_line_of_the_item() {
+    let line = G3.lines().count() + 2;
+    assert_eq!(
+        power_on_error(
+            &options(),
+            &files_with(&DISPLAY.replace("PA0-PA7", "PA0-PA5"))
+        ),
+        format!("/machines/g3.cfg:{line}: `SEGMENTS` has 6 pins: 7 (a-g) or 8 (a-g, dp)")
+    );
+    assert_eq!(
+        power_on_error(
+            &options(),
+            &files_with(&DISPLAY.replace("PB0-PB2", "PB0 PB1 PX2"))
+        ),
+        format!("/machines/g3.cfg:{line}: DISPLAY7: 6522 VIA ($8000-$80FF) has no pin `PX2`")
     );
 }

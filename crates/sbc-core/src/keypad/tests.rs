@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bus::BusBuilder;
-use crate::config::{ExtraKey, KeyLabel, KeypadConfig, PinList, RowSelect};
+use crate::config::{ExtraKey, KeyLabel, KeypadConfig, LineSelect, PinList};
 use crate::cpu::CpuKind;
 use crate::devices::Via;
 use crate::formats::Segment;
@@ -52,7 +52,7 @@ fn config() -> KeypadConfig {
     KeypadConfig {
         rows: 4,
         columns: 4,
-        row_select: RowSelect::Pins {
+        row_select: LineSelect::Pins {
             pins: pins(&["PB0", "PB1", "PB2", "PB3"]),
             high: false,
         },
@@ -171,9 +171,10 @@ fn rows_through_a_decoder() {
     let mut config = config();
     config.rows = 3;
     config.keys.truncate(3);
-    config.row_select = RowSelect::Decoder {
+    config.row_select = LineSelect::Decoder {
         pins: pins(&["PB0", "PB1"]),
         first: 1,
+        down: false,
     };
     // PB0-PB1 = 2 (binary 10): row 1.
     let mut machine = with_keypad(&config, &scanning(0x02), 4);

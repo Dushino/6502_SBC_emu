@@ -19,7 +19,8 @@
 mod tests;
 
 use crate::bus::{Bus, ItemId};
-use crate::config::{KeyLine, KeypadConfig, PinList, RowSelect};
+use crate::config::{KeyLine, KeypadConfig};
+use crate::wiring::{Pins, Selection, bind_pins, bind_selection};
 
 /// The keys of the computer that can be bound to keypad keys, by name.
 pub const KEY_NAMES: [&str; 77] = [
@@ -165,22 +166,6 @@ pub fn keys_of_label(label: &str) -> Vec<&'static str> {
     keys
 }
 
-/// How the rows are selected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RowMode {
-    /// One pin per row, active at this level (`true`: high).
-    Pins {
-        /// The active level.
-        high: bool,
-    },
-    /// Binary into a decoder; row r is active while the number is
-    /// `first + r`.
-    Decoder {
-        /// The decoder output of row 0.
-        first: u32,
-    },
-}
-
 /// A key of the matrix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Key {
@@ -214,19 +199,6 @@ pub enum KeyRef {
     Extra(usize),
 }
 
-/// Pins of a device, bound.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pins {
-    /// The configuration item of the device.
-    pub item: ItemId,
-    /// The device for people, e.g. `6522 VIA ($8000-$80FF)`.
-    pub device: String,
-    /// The pins (positions in `Device::pin_names`), in order.
-    pub pins: Vec<usize>,
-    /// Their names.
-    pub names: Vec<String>,
-}
-
 /// The contact bounce of a key: it chatters until `until`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Bounce {
@@ -242,10 +214,8 @@ pub struct KeypadSetup {
     pub rows: usize,
     /// Columns of the matrix.
     pub columns: usize,
-    /// The row pins.
-    pub row_pins: Pins,
-    /// How they select the rows.
-    pub row_mode: RowMode,
+    /// The row pins and how they select the rows.
+    pub row_select: Selection,
     /// The column pins (driven by the keypad).
     pub column_pins: Pins,
     /// The level of a column while a key of an active row is pressed.
@@ -300,7 +270,7 @@ impl Keypad {
     /// program wrote to the device of the rows, or a contact bounces.
     pub fn wants_update(&self, bus: &Bus) -> bool {
         self.driven.is_none()
-            || bus.device_writes(self.setup.row_pins.item) != self.row_writes
+            || bus.device_writes(self.setup.row_select.pins.item) != self.row_writes
             || self.bounce.iter().any(Option::is_some)
     }
 
@@ -327,10 +297,7 @@ impl Keypad {
     /// The column pins (the device and the mask), which the keypad owns.
     pub fn column_mask(&self) -> (ItemId, u64) {
         let pins = &self.setup.column_pins;
-        (
-            pins.item,
-            pins.pins.iter().fold(0, |mask, pin| mask | 1 << pin),
-        )
+        (pins.item, pins.mask())
     }
 
     /// Holds (`true`) or releases key `key` of the matrix at cycle `now`.
@@ -371,32 +338,7 @@ impl Keypad {
 
     /// The active rows now (bit r: row r).
     pub fn active_rows(&self, bus: &Bus) -> u64 {
-        let pins = &self.setup.row_pins;
-        let levels = bus
-            .device(pins.item)
-            .map_or(0, |device| device.pin_levels());
-        let level = |pin: usize| levels & 1 << pin != 0;
-        match self.setup.row_mode {
-            RowMode::Pins { high } => pins
-                .pins
-                .iter()
-                .enumerate()
-                .filter(|(_, pin)| level(**pin) == high)
-                .fold(0, |rows, (row, _)| rows | 1 << row),
-            RowMode::Decoder { first } => {
-                let value = pins
-                    .pins
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, pin)| level(**pin))
-                    .fold(0u64, |value, (bit, _)| value | 1 << bit);
-                let row = value.checked_sub(u64::from(first));
-                match row {
-                    Some(row) if (row as usize) < self.setup.rows => 1 << row,
-                    _ => 0,
-                }
-            }
-        }
+        self.setup.row_select.selected(bus, self.setup.rows)
     }
 
     /// The active columns (bit c: column c) for the active rows `rows`.
@@ -454,7 +396,7 @@ impl Keypad {
                 bounce.next += chatter(&mut bounce.seed, cycles);
             }
         }
-        self.row_writes = bus.device_writes(self.setup.row_pins.item);
+        self.row_writes = bus.device_writes(self.setup.row_select.pins.item);
         let rows = self.active_rows(bus);
         let active = self.active_columns(rows);
         let high = self.setup.column_high;
@@ -486,22 +428,9 @@ impl Keypad {
     pub fn rule(&self) -> String {
         let setup = &self.setup;
         let level = |high: bool| if high { "high" } else { "low" };
-        let rows = &setup.row_pins;
-        let row_rule = match setup.row_mode {
-            RowMode::Pins { high } => format!(
-                "a row is active while its pin ({}) of {} is {}",
-                rows.names.join(", "),
-                rows.device,
-                level(high)
-            ),
-            RowMode::Decoder { first } => format!(
-                "row r is active while {} of {} (bit 0 first) hold {first} + r",
-                rows.names.join(", "),
-                rows.device
-            ),
-        };
         format!(
-            "{row_rule}; a column ({} of {}) is {} while a pressed key connects it to an active row, otherwise {}",
+            "{}; a column ({} of {}) is {} while a pressed key connects it to an active row, otherwise {}",
+            setup.row_select.rule("row", "active", "r"),
             setup.column_pins.names.join(", "),
             setup.column_pins.device,
             level(setup.column_high),
@@ -510,52 +439,10 @@ impl Keypad {
     }
 }
 
-/// The pins `list` of the device with pins at its address; `drivable`:
-/// they must be inputs that can be driven.
-fn bind_pins(list: &PinList, bus: &Bus, drivable: bool) -> Result<Pins, String> {
-    let entry = bus
-        .devices()
-        .find(|entry| entry.range.contains(list.address) && !entry.device.pin_names().is_empty())
-        .ok_or_else(|| format!("no device with pins at ${:04X}", list.address))?;
-    let device = format!("{} ({})", entry.device.name(), entry.range);
-    let names = entry.device.pin_names();
-    let inputs = entry.device.input_pins();
-    let pins = list
-        .pins
-        .iter()
-        .map(|pin| {
-            let index = names
-                .iter()
-                .position(|name| name.eq_ignore_ascii_case(pin))
-                .ok_or_else(|| format!("{device} has no pin `{pin}`"))?;
-            if drivable && inputs & 1 << index == 0 {
-                return Err(format!(
-                    "`{pin}` of {device} cannot be driven: the device drives it itself"
-                ));
-            }
-            Ok(index)
-        })
-        .collect::<Result<Vec<usize>, String>>()?;
-    Ok(Pins {
-        item: entry.item,
-        device,
-        pins,
-        names: list.pins.clone(),
-    })
-}
-
 /// Binds a `KEYPAD` item to the machine of `bus`: the devices and pins are
 /// found, the bounce time counted in cycles at `clock_hz`.
 pub fn bind(config: &KeypadConfig, bus: &Bus, clock_hz: u64) -> Result<KeypadSetup, String> {
-    let (row_pins, row_mode) = match &config.row_select {
-        RowSelect::Pins { pins, high } => {
-            (bind_pins(pins, bus, false)?, RowMode::Pins { high: *high })
-        }
-        RowSelect::Decoder { pins, first } => (
-            bind_pins(pins, bus, false)?,
-            RowMode::Decoder { first: *first },
-        ),
-    };
+    let row_select = bind_selection(&config.row_select, bus)?;
     let column_pins = bind_pins(&config.column_pins, bus, true)?;
     let keys_of = |label: &crate::config::KeyLabel| -> Vec<&'static str> {
         match &label.key {
@@ -625,8 +512,7 @@ pub fn bind(config: &KeypadConfig, bus: &Bus, clock_hz: u64) -> Result<KeypadSet
     Ok(KeypadSetup {
         rows: config.rows,
         columns: config.columns,
-        row_pins,
-        row_mode,
+        row_select,
         column_pins,
         column_high: config.column_high,
         keys,

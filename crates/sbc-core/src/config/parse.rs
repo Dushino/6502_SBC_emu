@@ -7,10 +7,11 @@ use crate::cpu::CpuKind;
 use crate::devices::VgaArea;
 use crate::serial::USUAL_PORT_RATES;
 
+use super::display7::parse_display7;
 use super::keypad::parse_keypad;
 use super::{
-    Config, ConfigError, ConfigPath, DEFAULT_VGA_SCALE, DeviceKind, KeypadConfig, LoadItem,
-    Located, MAX_VGA_SCALE, MapItem, Origin,
+    Config, ConfigError, ConfigPath, DEFAULT_VGA_SCALE, DeviceKind, Display7Config, KeypadConfig,
+    LoadItem, Located, MAX_VGA_SCALE, MapItem, Origin,
 };
 
 /// Address item types that are recognised but not implemented yet, with the
@@ -236,6 +237,7 @@ struct Collector<'p> {
     items: Vec<Located<MapItem>>,
     stimuli: Option<Located<ConfigPath>>,
     keypads: Vec<Located<KeypadConfig>>,
+    displays: Vec<Located<Display7Config>>,
 }
 
 impl Collector<'_> {
@@ -320,9 +322,17 @@ impl Collector<'_> {
                 });
                 Ok(())
             }
+            "DISPLAY7" => {
+                let display = parse_display7(cursor.rest())?;
+                self.displays.push(Located {
+                    line,
+                    value: display,
+                });
+                Ok(())
+            }
             _ => Err(format!(
                 "unknown item `{keyword}`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, \
-                 STIMULI, KEYPAD or an address range"
+                 STIMULI, KEYPAD, DISPLAY7 or an address range"
             )),
         }
     }
@@ -483,6 +493,7 @@ pub fn parse_config(text: &str, file: &Path) -> Result<Config, ConfigError> {
         items: Vec::new(),
         stimuli: None,
         keypads: Vec::new(),
+        displays: Vec::new(),
     };
     // A line ending with `\` goes on on the next line (empty and comment
     // lines between are skipped); an item is reported at its first line.
@@ -546,5 +557,6 @@ pub fn parse_config(text: &str, file: &Path) -> Result<Config, ConfigError> {
         items: collector.items,
         stimuli: collector.stimuli,
         keypads: collector.keypads,
+        displays: collector.displays,
     })
 }

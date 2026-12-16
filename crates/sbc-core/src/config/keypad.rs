@@ -10,146 +10,17 @@
 //! Only the text is checked here; the devices and their pins are found
 //! when the machine is built.
 
-use super::{ExtraKey, KeyLabel, KeyLine, KeypadConfig, PinList, RowSelect};
+use super::words::{Words, level, line_select, pin_list, words};
+use super::{ExtraKey, KeyLabel, KeyLine, KeypadConfig};
 use crate::keypad::canonical_key;
 
 /// The most rows or columns of a keypad.
 const MAX_LINES: usize = 64;
-/// The most pins of a decoder's binary input.
-const MAX_DECODER_PINS: usize = 8;
-
-/// A word of the line: a run of non-space characters, or a quoted text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Word<'a> {
-    text: &'a str,
-    quoted: bool,
-}
-
-/// The words of `text`.
-fn words(text: &str) -> Result<Vec<Word<'_>>, String> {
-    let mut words = Vec::new();
-    let mut rest = text.trim_start();
-    while !rest.is_empty() {
-        if let Some(quoted) = rest.strip_prefix('"') {
-            let end = quoted
-                .find('"')
-                .ok_or_else(|| "missing closing `\"`".to_string())?;
-            words.push(Word {
-                text: &quoted[..end],
-                quoted: true,
-            });
-            rest = quoted[end + 1..].trim_start();
-        } else {
-            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            words.push(Word {
-                text: &rest[..end],
-                quoted: false,
-            });
-            rest = rest[end..].trim_start();
-        }
-    }
-    Ok(words)
-}
 
 /// The keywords that start a part of the item.
 const PARTS: [&str; 7] = [
     "ROWS", "COLUMNS", "KEYS", "LAYOUT", "EXTRA", "GHOSTING", "BOUNCE",
 ];
-
-fn is_part(word: &Word) -> bool {
-    !word.quoted
-        && PARTS
-            .iter()
-            .any(|part| word.text.eq_ignore_ascii_case(part))
-}
-
-/// A number as in the rest of the configuration: `$` hexadecimal, `%`
-/// binary or decimal.
-fn number(text: &str) -> Result<u64, String> {
-    let (digits, radix) = if let Some(hex) = text.strip_prefix('$') {
-        (hex, 16)
-    } else if let Some(binary) = text.strip_prefix('%') {
-        (binary, 2)
-    } else {
-        (text, 10)
-    };
-    u64::from_str_radix(digits, radix).map_err(|_| format!("`{text}` is not a number"))
-}
-
-/// Pin names, a range such as `PB0-PB3` expanded (also downwards).
-fn pin_names(text: &str) -> Result<Vec<String>, String> {
-    let text = text.to_ascii_uppercase();
-    let Some((from, to)) = text.split_once('-') else {
-        return Ok(vec![text]);
-    };
-    let split = |pin: &str| -> Option<(String, u32)> {
-        let digits = pin.len() - pin.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-        let (prefix, number) = pin.split_at(pin.len() - digits);
-        Some((prefix.to_string(), number.parse().ok()?))
-    };
-    let bad = || format!("`{text}` is not a range of pins such as `PB0-PB3`");
-    let (prefix, first) = split(from).ok_or_else(bad)?;
-    let (other, last) = split(to).ok_or_else(bad)?;
-    if prefix != other || prefix.is_empty() {
-        return Err(bad());
-    }
-    let numbers: Vec<u32> = if first <= last {
-        (first..=last).collect()
-    } else {
-        (last..=first).rev().collect()
-    };
-    Ok(numbers
-        .into_iter()
-        .map(|number| format!("{prefix}{number}"))
-        .collect())
-}
-
-/// `<address> <pins>…` up to a word that is not a pin (a level or a
-/// keyword); returns the pins and that word.
-fn pin_list<'a>(
-    words: &mut std::iter::Peekable<impl Iterator<Item = Word<'a>>>,
-    part: &str,
-) -> Result<PinList, String> {
-    let address = words
-        .next()
-        .ok_or_else(|| format!("`{part}` needs the address of a device and pins"))?;
-    let address = number(address.text)
-        .ok()
-        .and_then(|address| u16::try_from(address).ok())
-        .ok_or_else(|| {
-            format!(
-                "`{part}` needs the address of a device, e.g. `$8000`, found `{}`",
-                address.text
-            )
-        })?;
-    let mut pins = Vec::new();
-    while let Some(word) = words.peek() {
-        let level = ["HIGH", "LOW", "DECODER"]
-            .iter()
-            .any(|level| word.text.eq_ignore_ascii_case(level));
-        if word.quoted || level || is_part(word) {
-            break;
-        }
-        pins.extend(pin_names(word.text)?);
-        words.next();
-    }
-    if pins.is_empty() {
-        return Err(format!("`{part}` needs pins after the address"));
-    }
-    Ok(PinList { address, pins })
-}
-
-/// `HIGH` or `LOW`.
-fn level<'a>(words: &mut impl Iterator<Item = Word<'a>>, part: &str) -> Result<bool, String> {
-    match words.next() {
-        Some(word) if word.text.eq_ignore_ascii_case("HIGH") => Ok(true),
-        Some(word) if word.text.eq_ignore_ascii_case("LOW") => Ok(false),
-        _ if part == "ROWS" => {
-            Err("`ROWS` needs `HIGH`, `LOW` or `DECODER <first>` after the pins".to_string())
-        }
-        _ => Err(format!("`{part}` needs `HIGH` or `LOW` after the pins")),
-    }
-}
 
 /// `label` or `label:key`; the key is checked.
 fn key_label(text: &str) -> Result<KeyLabel, String> {
@@ -203,8 +74,7 @@ fn extra_key(text: &str) -> Result<ExtraKey, String> {
 
 /// Parses the text after `KEYPAD`.
 pub(super) fn parse_keypad(text: &str) -> Result<KeypadConfig, String> {
-    let all = words(text)?;
-    let mut words = all.into_iter().peekable();
+    let mut words: Words = words(text)?;
     let size = words
         .next()
         .ok_or_else(|| "`KEYPAD` needs the size, e.g. `KEYPAD 4x4`".to_string())?;
@@ -234,7 +104,7 @@ pub(super) fn parse_keypad(text: &str) -> Result<KeypadConfig, String> {
     let mut bounce_us = None;
     while let Some(word) = words.next() {
         let part = word.text.to_ascii_uppercase();
-        if word.quoted || !is_part(&word) {
+        if !word.is_any(&PARTS) {
             return Err(format!(
                 "unexpected `{}`; expected ROWS, COLUMNS, KEYS, LAYOUT, EXTRA, GHOSTING or BOUNCE",
                 word.text
@@ -242,28 +112,10 @@ pub(super) fn parse_keypad(text: &str) -> Result<KeypadConfig, String> {
         }
         match part.as_str() {
             "ROWS" => {
-                let pins = pin_list(&mut words, "ROWS")?;
-                let decoder = words
-                    .peek()
-                    .is_some_and(|word| word.text.eq_ignore_ascii_case("DECODER"));
-                row_select = Some(if decoder {
-                    words.next();
-                    let first = words
-                        .next()
-                        .and_then(|word| number(word.text).ok())
-                        .and_then(|first| u32::try_from(first).ok())
-                        .ok_or_else(|| {
-                            "`DECODER` needs the output of the first row, e.g. `DECODER 0`"
-                                .to_string()
-                        })?;
-                    RowSelect::Decoder { pins, first }
-                } else {
-                    let high = level(&mut words, "ROWS")?;
-                    RowSelect::Pins { pins, high }
-                });
+                row_select = Some(line_select(&mut words, "ROWS", &PARTS, rows, "rows")?);
             }
             "COLUMNS" => {
-                let pins = pin_list(&mut words, "COLUMNS")?;
+                let pins = pin_list(&mut words, "COLUMNS", &PARTS)?;
                 let high = level(&mut words, "COLUMNS")?;
                 column = Some((pins, high));
             }
@@ -302,7 +154,10 @@ pub(super) fn parse_keypad(text: &str) -> Result<KeypadConfig, String> {
                 }
             }
             "EXTRA" => {
-                while let Some(word) = words.peek().filter(|word| !word.quoted && !is_part(word)) {
+                while let Some(word) = words
+                    .peek()
+                    .filter(|word| !word.quoted && !word.is_any(&PARTS))
+                {
                     extras.push(extra_key(word.text)?);
                     words.next();
                 }
@@ -332,27 +187,6 @@ pub(super) fn parse_keypad(text: &str) -> Result<KeypadConfig, String> {
     let row_select = row_select.ok_or_else(|| "`ROWS` is missing".to_string())?;
     let (column_pins, column_high) = column.ok_or_else(|| "`COLUMNS` is missing".to_string())?;
     let keys = keys.ok_or_else(|| "`KEYS` is missing".to_string())?;
-    match &row_select {
-        RowSelect::Pins { pins, .. } if pins.pins.len() != rows => {
-            return Err(format!(
-                "`ROWS` has {} pins for {rows} rows",
-                pins.pins.len()
-            ));
-        }
-        RowSelect::Decoder { pins, first } => {
-            if pins.pins.len() > MAX_DECODER_PINS {
-                return Err(format!("a decoder takes at most {MAX_DECODER_PINS} pins"));
-            }
-            let outputs = 1u64 << pins.pins.len();
-            if u64::from(*first) + rows as u64 > outputs {
-                return Err(format!(
-                    "a decoder of {} pins has {outputs} outputs: not enough for {rows} rows from output {first}",
-                    pins.pins.len()
-                ));
-            }
-        }
-        RowSelect::Pins { .. } => {}
-    }
     if column_pins.pins.len() != columns {
         return Err(format!(
             "`COLUMNS` has {} pins for {columns} columns",
@@ -419,6 +253,7 @@ pub(super) fn parse_keypad(text: &str) -> Result<KeypadConfig, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{LineSelect, PinList};
 
     const HEX: &str = "4x4 ROWS $8000 PB0-PB3 LOW COLUMNS $8000 PB4-PB7 LOW \
                        KEYS \"1 2 3 A\" \"4 5 6 B\" \"7 8 9 C\" \"E 0 F D\"";
@@ -429,7 +264,7 @@ mod tests {
         assert_eq!((keypad.rows, keypad.columns), (4, 4));
         assert_eq!(
             keypad.row_select,
-            RowSelect::Pins {
+            LineSelect::Pins {
                 pins: PinList {
                     address: 0x8000,
                     pins: ["PB0", "PB1", "PB2", "PB3"].map(String::from).to_vec()
@@ -454,12 +289,13 @@ mod tests {
         let keypad = parse_keypad(text).unwrap();
         assert_eq!(
             keypad.row_select,
-            RowSelect::Decoder {
+            LineSelect::Decoder {
                 pins: PinList {
                     address: 0x1740,
                     pins: ["PB1", "PB2", "PB3", "PB4"].map(String::from).to_vec()
                 },
-                first: 0
+                first: 0,
+                down: false
             }
         );
         assert_eq!(
@@ -496,14 +332,6 @@ mod tests {
         );
         assert!(keypad.ghosting);
         assert_eq!(keypad.bounce_us, Some(2500));
-    }
-
-    #[test]
-    fn pin_ranges_go_both_ways() {
-        assert_eq!(pin_names("pa2-pa0").unwrap(), ["PA2", "PA1", "PA0"]);
-        assert_eq!(pin_names("CA2").unwrap(), ["CA2"]);
-        assert!(pin_names("PA0-PB3").is_err());
-        assert!(pin_names("PA-PB").is_err());
     }
 
     #[test]
