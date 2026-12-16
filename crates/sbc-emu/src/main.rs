@@ -30,6 +30,7 @@ mod points_panel;
 mod port_view;
 mod port_window;
 mod registers_panel;
+mod riot_window;
 mod session;
 mod stack_panel;
 mod status;

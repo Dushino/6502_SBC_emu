@@ -24,6 +24,7 @@ pub use parse::{parse_config, parse_frequency};
 use crate::address::AddressRange;
 use crate::cpu::CpuKind;
 use crate::devices::VgaArea;
+use crate::devices::riot6530::InterruptLine;
 
 /// Default of `VGA_SCALE`.
 pub const DEFAULT_VGA_SCALE: u32 = 2;
@@ -133,6 +134,38 @@ impl DeviceKind {
     }
 }
 
+/// A part of a 6530 RRIOT (`RIOT6530 <chip> ROM|RAM|IO`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RiotPart {
+    /// `ROM <file> [OFFSET <n>]`: the 1 KB mask ROM.
+    Rom {
+        /// The image file.
+        file: ConfigPath,
+        /// First byte of the file used.
+        offset: usize,
+    },
+    /// `RAM`: the 64 bytes of RAM.
+    Ram,
+    /// `IO [CS PB5|PB6 …] [IRQ|NMI]`: the ports and the timer.
+    Io {
+        /// The pins of port B used as chip selects (bits 5 and 6).
+        chip_selects: u8,
+        /// Where PB7, the interrupt output, is wired to.
+        line: Option<InterruptLine>,
+    },
+}
+
+impl RiotPart {
+    /// Its name in the configuration: `ROM`, `RAM` or `IO`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            RiotPart::Rom { .. } => "ROM",
+            RiotPart::Ram => "RAM",
+            RiotPart::Io { .. } => "IO",
+        }
+    }
+}
+
 /// An address-mapped item of the configuration (specification, 4.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MapItem {
@@ -182,6 +215,23 @@ pub enum MapItem {
         /// The banked window.
         window: AddressRange,
     },
+    /// `RIOT6530 <chip> ROM|RAM|IO …`: a part of a 6530.
+    Riot6530 {
+        /// Addresses (the part repeats over them).
+        range: AddressRange,
+        /// The name of the chip, binding its parts.
+        chip: String,
+        /// Which part.
+        part: RiotPart,
+    },
+    /// `MIRROR <from> - <to>`: the range repeats the addresses of
+    /// `target` (address lines not decoded).
+    Mirror {
+        /// Addresses.
+        range: AddressRange,
+        /// The addresses repeated.
+        target: AddressRange,
+    },
 }
 
 impl MapItem {
@@ -192,7 +242,9 @@ impl MapItem {
             | MapItem::RamBank { range, .. }
             | MapItem::Rom { range, .. }
             | MapItem::Device { range, .. }
-            | MapItem::Vga { range, .. } => *range,
+            | MapItem::Vga { range, .. }
+            | MapItem::Riot6530 { range, .. }
+            | MapItem::Mirror { range, .. } => *range,
             MapItem::BankSwitch { register, .. } => *register,
         }
     }

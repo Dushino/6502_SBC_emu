@@ -70,6 +70,13 @@ pub trait Device {
         false
     }
 
+    /// Whether the device pulls the NMI input of the CPU low (e.g. the
+    /// interrupt output of a 6530 wired to NMI). The CPU reacts to the
+    /// change to active.
+    fn nmi(&self) -> bool {
+        false
+    }
+
     /// The pins the debugger can watch, in a fixed order, e.g. `PA0` or
     /// `IRQ`; bit n of [`Device::pin_levels`] is pin n (at most 64).
     fn pin_names(&self) -> &'static [&'static str] {

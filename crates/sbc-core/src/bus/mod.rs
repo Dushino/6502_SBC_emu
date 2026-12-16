@@ -9,7 +9,9 @@
 //!
 //! Every address points through a table of 65536 entries to a region, so an
 //! access costs one table look-up regardless of the layout. A second table
-//! names the VGA area listening at every address.
+//! names the VGA area listening at every address. With incomplete address
+//! decoding (`MIRROR`, or RAM smaller than its range) a third table gives
+//! the address the access reaches.
 
 mod builder;
 mod device;
@@ -113,6 +115,9 @@ pub struct DeviceEntry<'a> {
 pub struct Bus {
     /// Region index for every address; region 0 is "unmapped".
     map: Box<[u16]>,
+    /// For every address the address the access reaches (another one in a
+    /// `MIRROR` or in RAM smaller than its range); `None`: each its own.
+    alias: Option<Box<[u16]>>,
     regions: Vec<Region>,
     devices: Vec<Box<dyn Device>>,
     /// Item and range of every device, in the order of `devices`.
@@ -129,10 +134,23 @@ pub struct Bus {
 }
 
 impl Bus {
-    /// Region at `address` and the offset of `address` within it.
+    /// The address an access to `address` reaches: itself, unless it is
+    /// mirrored.
+    pub fn decode(&self, address: u16) -> u16 {
+        match &self.alias {
+            Some(alias) => alias[usize::from(address)],
+            None => address,
+        }
+    }
+
+    /// Region at `address` and the offset of the address it reaches within
+    /// it.
     fn locate(&self, address: u16) -> (usize, usize) {
         let index = usize::from(self.map[usize::from(address)]);
-        (index, usize::from(address - self.regions[index].start))
+        (
+            index,
+            usize::from(self.decode(address) - self.regions[index].start),
+        )
     }
 
     fn banks(&self) -> &Banks {
@@ -183,8 +201,9 @@ impl Bus {
             &RegionKind::Device {
                 index,
                 register_mask,
-            } if self.devices[index].readable(address & register_mask) => {
-                self.devices[index].read(address & register_mask)
+            } if self.devices[index].readable(self.decode(address) & register_mask) => {
+                let register = self.decode(address) & register_mask;
+                self.devices[index].read(register)
             }
             RegionKind::Unmapped | RegionKind::BankRegister | RegionKind::Device { .. } => {
                 self.event(BusEventKind::UnmappedRead, address, UNMAPPED_VALUE);
@@ -212,7 +231,8 @@ impl Bus {
     /// a VGA area listens to them.
     pub fn write(&mut self, address: u16, value: u8) {
         self.log(AccessKind::Write, address, value);
-        let heard = self.vga_listen(address, value);
+        let heard = self.vga_listen(self.decode(address), value);
+        let register = self.decode(address);
         let (index, offset) = self.locate(address);
         match &mut self.regions[index].kind {
             RegionKind::Ram(memory) => memory[offset] = value,
@@ -240,7 +260,7 @@ impl Bus {
                 register_mask,
             } => {
                 self.device_writes[index] += 1;
-                self.devices[index].write(address & register_mask, value);
+                self.devices[index].write(register & register_mask, value);
             }
             RegionKind::Unmapped => {
                 if !heard {
@@ -268,8 +288,8 @@ impl Bus {
             &RegionKind::Device {
                 index,
                 register_mask,
-            } if self.devices[index].readable(address & register_mask) => {
-                self.devices[index].peek(address & register_mask)
+            } if self.devices[index].readable(self.decode(address) & register_mask) => {
+                self.devices[index].peek(self.decode(address) & register_mask)
             }
             RegionKind::Unmapped | RegionKind::BankRegister | RegionKind::Device { .. } => {
                 UNMAPPED_VALUE
@@ -284,6 +304,7 @@ impl Bus {
         if usize::from(bank) >= banks.count() {
             return None;
         }
+        let address = self.decode(address);
         if banks.window.contains(address) {
             let offset = usize::from(address - banks.window.start());
             Some(banks.memory[banks.index(bank, offset)])
@@ -354,6 +375,11 @@ impl Bus {
     /// input of the CPU.
     pub fn irq(&self) -> bool {
         self.devices.iter().any(|device| device.irq())
+    }
+
+    /// Whether a device pulls the NMI input of the CPU low.
+    pub fn nmi(&self) -> bool {
+        self.devices.iter().any(|device| device.nmi())
     }
 
     /// Hardware reset: resets all devices and selects bank 0. Memory and

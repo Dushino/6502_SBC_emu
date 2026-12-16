@@ -72,6 +72,8 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 28 | Pattern generator, part 2: its window and table editor | A9 | done (manual check UI-13 not run yet) |
 | 29 | Keypad matrix | A5, A9 | done |
 | 30 | Seven-segment display | A5, A9 | done |
+| 31 | 6530 RRIOT and `MIRROR` | A2, A5, A9 | done |
+| 32 | KIM-1 machine | A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -455,7 +457,8 @@ configuration, `Session::generator_driven` in the port views and the
 
 Requested by the author (todo.md, 2026-12-16): peripherals that are not on
 the bus but wired to the pins of the devices, so that boards such as the
-KIM-1 can be put together. The RIOT is decided and deferred (todo.md).
+KIM-1 can be put together. The 6530 RRIOT follows (steps 31 and 32); the
+6532 is decided and deferred (todo.md).
 
 ### Step 29: Keypad matrix
 
@@ -494,10 +497,33 @@ saved in the `.window` file (`DisplayLook`); the test machine
 `crates/sbc-emu/tests/data/display/` (`scan.s`); specification section
 7.11, manual sections 2.2 and 3.6; manual check UI-15.
 
+### Step 31: 6530 RRIOT and `MIRROR`
+
+The 6530 described by its parts (`RIOT6530 <chip> ROM|RAM|IO`; the
+decisions: todo.md): ROM and RAM as memory of the bus, the I/O part a
+device with ports A and B, their DDRs and the interval timer, PB5/PB6 as
+chip selects, PB7 as the interrupt output wired to IRQ or NMI; the item
+`MIRROR` for incomplete address decoding; the window of the chip.
+
+Done: `devices/riot6530/` (`Riot6530`, `InterruptLine`), `Device::nmi` and
+the NMI input of the machine; the bus with the alias table (`decode`),
+`add_mirror`, `add_repeated_rom`, `add_repeated_ram`, `set_name`;
+`MapItem::Riot6530` (`RiotPart`) and `MapItem::Mirror`; `riot_window.rs`;
+the test machine `crates/sbc-emu/tests/data/riot/` (`riot.s`); specification
+sections 4.3, 4.4 and 7.5, manual sections 2.3 and 3.6; manual check UI-16.
+A first run of the real KIM-1 monitor with the author's ROM images (in the
+scratchpad) showed `0000 00` on the display.
+
+### Step 32: KIM-1 machine
+
+A configuration of the KIM-1 in `machines/KIM-1/` with the ROM images of
+the author: the two 6530s, RAM, `MIRROR`, keypad and display, checked
+against the code of the monitor; a manual check that the monitor runs.
+
 ## Later
 
 Not planned in detail yet:
 
-- RIOT (deferred, see `todo.md`).
+- RIOT 6532 (deferred, see `todo.md`).
 - Windows port.
 - Source-level debugging using the ld65 debug file (`.dbg`).

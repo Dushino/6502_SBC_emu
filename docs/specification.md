@@ -113,6 +113,13 @@ the file name and line number and the emulator exits with a non-zero exit code.
   multiple of the device size, and `<from>` must be aligned to the device size;
   otherwise the configuration is rejected. The register is selected by the low
   address bits, as on real hardware.
+- **`MIRROR <from> - <to>`** repeats other addresses (address lines that
+  are not decoded): an access to the item's range reaches the address at the
+  same distance from `<from>`, repeating if the item's range is the larger,
+  e.g. `$2000 - $FFFF MIRROR $0000 - $1FFF` (the KIM-1, whose vectors at
+  `$FFFA-$FFFF` come from `$1FFA-$1FFF`). The mirrored addresses must not
+  lie in the item's range or in another `MIRROR`. Messages and watchpoints
+  name the address the CPU used.
 - **Overlaps** are errors, with these exceptions:
   - VGA areas may overlay RAM (also `RAM BANK` and the `MBANK` window), ROM
     or unused addresses, but not devices, the `MBANK` register or each other
@@ -133,7 +140,9 @@ the file name and line number and the emulator exits with a non-zero exit code.
 | `PIA` | 4 | — | 7.2 |
 | `VIA` | 16 | — | 7.3 |
 | `CIA` | 16 | — | 7.4 |
-| `RIOT` | deferred (section 14) | — | 7.5 |
+| `RIOT6530` | ROM $400, RAM $40, IO 16 | `<chip> ROM <file> [OFFSET <n>]`, `<chip> RAM`, `<chip> IO [CS PB5\|PB6 …] [IRQ\|NMI]` — a part of a 6530 | 7.5 |
+| `RIOT6532` | deferred (section 14) | — | 7.5 |
+| `MIRROR` | range | `<from> - <to>` — the addresses repeated | 4.3 |
 | `ACIA` | 4 | `[<serial-device>] [BAUD <n>]` | 7.6 |
 | `PORT_IN` | 1 | — | 7.7 |
 | `PORT_OUT` | 1 | — | 7.8 |
@@ -247,7 +256,7 @@ To test the machine without the bank 0 mirror, the line
   its type and address range, e.g. `6522 VIA ($8000-$80FF)` (a plain hyphen:
   the default font of the user interface has no en dash). The bank switch
   `MBANK` has a window too: the selected bank.
-- **Port pins** (PIA, VIA, CIA): the window shows every pin with its
+- **Port pins** (PIA, VIA, CIA, 6530): the window shows every pin with its
   direction (input/output) and level, as in the mockup
   `work/image_68132ea7.jpg`. Input pins can be switched by clicking.
   The window also shows the registers and the IRQ state.
@@ -323,13 +332,53 @@ is emulated inside the chip only; it cannot be connected to a PC device.
 - RES clears the registers, stops the timers and sets their latches to
   `$FFFF`.
 
-### 7.5 RIOT
+### 7.5 6530 RRIOT
 
-Deferred (section 14). Decided: both chips, the 6532 (RAM-I/O-Timer) and
-the 6530 (RRIOT with a mask ROM read from a file); the RS input is
-connected to a chosen address line (e.g. `RIOT RS A9`), so that RAM and
-registers may lie apart; the most general description, for no particular
-board.
+The 6530 (ROM-RAM-I/O-Timer, e.g. the 6530-002 and -003 of the KIM-1),
+after the MCS6500 Hardware Manual and the KIM-1 User Manual. A chip is
+described by address items of its parts, bound by the name of the chip;
+each part lies where the decoding (inside the chip by RS0, CS and A6-A9, and
+outside it) puts it, and repeats over a larger range:
+
+```text
+$1C00 - $1FFF RIOT6530 K002 ROM "6530-002.bin"
+$17C0 - $17FF RIOT6530 K002 RAM
+$1740 - $177F RIOT6530 K002 IO CS PB6 [IRQ|NMI]
+```
+
+- **ROM:** 1 KB of mask ROM from a file (`OFFSET` as with `ROM`); writes
+  are ignored with the warning of a write to ROM.
+- **RAM:** 64 bytes, `$00` at power-on, kept by RES.
+- **IO:** 16 registers selected by A0-A3 (A4 and A5 are not decoded):
+  - A2 = 0: A1A0 selects PA, PADD, PB, PBDD; a read of a port gives the
+    levels of its pins (inputs read high until switched in the window).
+  - A2 = 1, write: starts the timer with the count written; A1A0 selects
+    the divider 1, 8, 64 or 1024, A3 enables the interrupt.
+  - A2 = 1, read: A0 = 0 gives the count (A3 enables or disables the
+    interrupt), A0 = 1 the interrupt flag in bit 7 (the other bits 0).
+- **Timer:** the count goes down one cycle after the write, then every
+  divider cycles; when it passes zero the flag is set and the count goes on
+  at one cycle (`$FF`, `$FE`, …), so that after writing N the flag comes
+  N × divider + 1 cycles later. A read or a write of the count clears the
+  flag; a read also restores the divider. Reading the flag does not clear
+  it (the data sheet does not say: chosen).
+- **PB7** is the interrupt output: pulled low (open collector) while the
+  flag is set and the interrupt enabled. `IRQ` or `NMI` wires it to that
+  input of the CPU (both are offered by the application connector of the
+  KIM-1); then PB7 is that wire, also when the program drives it low as an
+  output. An NMI comes when the input becomes active; the NMI button does
+  nothing while a chip holds it.
+- **Chip selects:** `CS PB5` and `CS PB6` (mask options): the pin is a chip
+  select, not a pin of the port: it reads high and cannot be switched.
+- **RES** clears the port registers (all pins inputs) and disables the
+  interrupt; the timer runs on (not stated in the data sheet: chosen). At
+  power-on the count is `$FF` with the divider 1024.
+- **Window:** the pins of both ports as with the PIA, PA/PADD and PB/PBDD,
+  the chip selects, the timer (count, divider, timed out) and the interrupt
+  (flag, enabled, where PB7 goes).
+
+The 6532 (RAM-I/O-Timer) is deferred (section 14); it will be described by
+its parts the same way.
 
 ### 7.6 6551 ACIA (WDC W65C51N)
 
@@ -455,7 +504,7 @@ standard.
 ### 7.10 Keypad matrix (`KEYPAD`)
 
 A keypad matrix such as the keyboard of a KIM-1, wired to the pins of
-other devices (VIA, PIA, CIA, `PORT_IN`, `PORT_OUT`, later RIOT); it is not
+other devices (VIA, PIA, CIA, 6530, `PORT_IN`, `PORT_OUT`); it is not
 on the bus.
 
 - **Rows:** the program selects them by output pins, one pin per row (a row
@@ -502,7 +551,7 @@ on the bus.
 ### 7.11 Seven-segment display (`DISPLAY7`)
 
 A multiplexed seven-segment LED display, e.g. the display of a KIM-1,
-wired to the pins of other devices (VIA, PIA, CIA, `PORT_OUT`, later RIOT);
+wired to the pins of other devices (VIA, PIA, CIA, 6530, `PORT_OUT`);
 it is not on the bus and only watches the levels of the pins, so it may
 share them with a keypad (the KIM-1 scans its keypad through the same
 lines).
@@ -902,5 +951,6 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
 
 ## 14. Deferred items
 
-- **RIOT:** both the 6530 (RRIOT with mask ROM, as in the KIM-1) and the
-  6532 (RAM-I/O-Timer), RS on a chosen address line (section 7.5).
+- **6532 RIOT** (RAM-I/O-Timer: 128 bytes of RAM, ports A and B, interval
+  timer, PA7 edge interrupt), described by its parts like the 6530 (section
+  7.5).

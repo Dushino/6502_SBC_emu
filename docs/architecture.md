@@ -58,7 +58,7 @@ error.
 | `display7.rs` | Seven-segment displays on the pins of devices: `Display7` (`Display7Setup` bound by `bind` from `Display7Config`; looks at its pins after writes to their devices, keeps the spans of the last `PERSISTENCE_MS`, `picture` gives brightness, share selected and code per digit), `SEGMENT_NAMES` |
 | `wiring.rs` | What keypads and displays share: `Pins` (pins of a device, bound), `Selection` (lines selected by pins straight or through a decoder, up or down: `selected`, `rule`, `line_rule`), `bind_pins`, `bind_selection` |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
-| `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Cia` (6526), `Acia` (6551), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
+| `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Cia` (6526), `Acia` (6551), `Riot6530` (the ports and timer of a 6530), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
 | `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`), `OfflinePorts` / `OfflineLink` (a device left unconnected) |
 | `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
 
@@ -129,6 +129,7 @@ SER-1).
 | `via_window.rs` | The VIA window: what its control lines and the shift register do (`line_texts`), registers, IRQ |
 | `pia_window.rs` | The PIA window: what its control lines do (`line_texts`), registers, IRQA and IRQB |
 | `cia_window.rs` | The CIA window: CNT, SP, PC, FLAG under the ports, what the timers and the serial port do (`line_texts`, `timer_text`), the time of day (`tod_text`), registers |
+| `riot_window.rs` | The 6530 window: the ports through `port_view` (no control lines; chip selects marked as driven), `timer_text`, `interrupt_text` |
 | `port_window.rs` | `PORT_IN`: switches and push-buttons (`input_value`: a held push-button inverts its switch), set into the port every frame, also while the window is hidden; `PORT_OUT`: LEDs |
 | `mbank_window.rs` | The selected bank (`bank_row`) |
 | `keypad_window.rs` | The window of a keypad: keycaps (`draw_key`), keys held by the mouse, locked by the right button, by the keys of the computer while focused (`imgui_key`), `key_tooltip` |
@@ -310,7 +311,12 @@ in the order of adding). `build()` checks the whole layout and returns the
 first error in that order as a `MapError` with the `ItemId`, so the
 configuration can report the line. Checks:
 
-- ROM content fills its range exactly.
+- ROM content fills its range exactly; repeated ROM (`add_repeated_rom`, a
+  6530's 1 KB) and repeated RAM (`add_repeated_ram`, its 64 bytes) are
+  aligned to their size and repeat over the range.
+- A `MIRROR` (`add_mirror`) does not repeat its own range or another
+  mirror (`MirrorOfItself`, `MirrorOfMirror`).
+- `set_name` names an item for the messages, e.g. `RAM of 6530 K002`.
 - A device has a power-of-two register count, its range starts on a multiple
   of that count and its size is a multiple of it. The same holds for a VGA
   area with its size `$800`.
@@ -330,7 +336,13 @@ address --> map[address] --> region index --> regions[index]: start + kind
 
 `map` has 65536 entries, so every access is one table look-up whatever the
 layout. Region 0 is "unmapped". The offset into a region is
-`address - start`. The kinds of region:
+`address - start`. With incomplete decoding (a `MIRROR`, repeated RAM) a
+second table `alias` gives the address an access reaches (`Bus::decode`):
+a mirrored address gets the region and the alias of its target address, an
+address of repeated RAM the address in its first bytes; offsets, device
+registers and VGA areas use the decoded address, events and the access log
+the address of the CPU. Without such items the table does not exist. The
+kinds of region:
 
 | Kind | Read | Write |
 | --- | --- | --- |
@@ -572,6 +584,20 @@ of its pins and control lines, and the C2 strobe state. A flag is set by an
 active edge whatever the interrupt enable; enabling the interrupt later
 requests it at once. A C2 strobe in pulse mode lasts until the next `tick`,
 like the pulse outputs of the VIA.
+
+### 6530 RRIOT (`devices/riot6530/`)
+
+Specification, section 7.5. `Riot6530` is only the I/O part (16 registers):
+the ports with their DDRs and outside levels, the chip selects (bits of
+port B that read high and cannot be driven), the timer (`count`, `divider`,
+`until`: cycles to the next decrement, `timed_out`: one per cycle after
+passing zero, `flag`, `enabled`) and where PB7 goes (`InterruptLine`).
+`irq()` / `nmi()` are the level of the PB7 wire (low by the interrupt or by
+the program). The ROM and the RAM of the chip are bus memory: the
+configuration adds them as repeated ROM and RAM named after the chip
+(`MapItem::Riot6530` with a `RiotPart`). `Device::nmi` and `Bus::nmi` give
+the NMI input; the machine passes changes to the CPU before each step
+(`update_nmi`), and the NMI button does nothing while a device holds it.
 
 ### 6526 CIA (`devices/cia/`)
 

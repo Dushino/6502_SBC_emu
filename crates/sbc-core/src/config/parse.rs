@@ -5,22 +5,23 @@ use std::path::Path;
 use crate::address::AddressRange;
 use crate::cpu::CpuKind;
 use crate::devices::VgaArea;
+use crate::devices::riot6530::InterruptLine;
 use crate::serial::USUAL_PORT_RATES;
 
 use super::display7::parse_display7;
 use super::keypad::parse_keypad;
 use super::{
     Config, ConfigError, ConfigPath, DEFAULT_VGA_SCALE, DeviceKind, Display7Config, KeypadConfig,
-    LoadItem, Located, MAX_VGA_SCALE, MapItem, Origin,
+    LoadItem, Located, MAX_VGA_SCALE, MapItem, Origin, RiotPart,
 };
 
 /// Address item types that are recognised but not implemented yet, with the
 /// step of the implementation plan that brings them.
-const LATER_TYPES: [(&str, &str); 1] = [("RIOT", "deferred, see todo.md")];
+const LATER_TYPES: [(&str, &str); 1] = [("RIOT6532", "deferred, see todo.md")];
 
 /// All address item types, for messages.
-const ALL_TYPES: &str = "RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, \
-                         VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT";
+const ALL_TYPES: &str = "RAM, ROM, MBANK, MIRROR, PIA, VIA, CIA, RIOT6530, RIOT6532, ACIA, \
+                         PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT";
 
 /// Reads one line, character by character.
 struct Cursor<'a> {
@@ -415,6 +416,14 @@ impl Collector<'_> {
                     window,
                 }
             }
+            "MIRROR" => MapItem::Mirror {
+                range,
+                target: cursor.range()?,
+            },
+            "RIOT6530" => self.riot6530(cursor, range)?,
+            "RIOT" => {
+                return Err("say which RIOT: RIOT6530 (or RIOT6532, deferred)".to_string());
+            }
             _ => {
                 return Err(match LATER_TYPES.iter().find(|(name, _)| *name == upper) {
                     Some((name, when)) => format!("{name} is not implemented yet ({when})"),
@@ -429,6 +438,75 @@ impl Collector<'_> {
 }
 
 impl Collector<'_> {
+    /// The parameters of `RIOT6530`: `<chip> ROM <file> [OFFSET <n>]`,
+    /// `<chip> RAM` or `<chip> IO [CS PB5|PB6 …] [IRQ|NMI]`. A part may be
+    /// given once per chip.
+    fn riot6530(&self, cursor: &mut Cursor, range: AddressRange) -> Result<MapItem, String> {
+        let usage = "RIOT6530 needs the name of the chip and its part: \
+                     `RIOT6530 <chip> ROM <file>`, `… RAM` or `… IO`";
+        let chip = cursor.token().ok_or(usage)?.to_string();
+        if !chip
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err(format!(
+                "`{chip}` is not a name of a chip (letters, digits, `_` and `-`)"
+            ));
+        }
+        let part = match cursor.token().map(str::to_ascii_uppercase).as_deref() {
+            Some("ROM") => {
+                let file = self.config_path(cursor.path()?);
+                let offset = if cursor.optional_keyword("OFFSET")? {
+                    cursor.number_up_to(u64::from(u32::MAX), "offset")? as usize
+                } else {
+                    0
+                };
+                RiotPart::Rom { file, offset }
+            }
+            Some("RAM") => RiotPart::Ram,
+            Some("IO") => {
+                let mut chip_selects = 0u8;
+                let mut line = None;
+                while let Some(word) = cursor.token() {
+                    match word.to_ascii_uppercase().as_str() {
+                        "CS" => {
+                            let pin = cursor.token().map(str::to_ascii_uppercase);
+                            chip_selects |= match pin.as_deref() {
+                                Some("PB5") => 0x20,
+                                Some("PB6") => 0x40,
+                                _ => return Err("`CS` is followed by PB5 or PB6".to_string()),
+                            };
+                        }
+                        "IRQ" | "NMI" if line.is_some() => {
+                            return Err("PB7 is wired to IRQ or to NMI, not both".to_string());
+                        }
+                        "IRQ" => line = Some(InterruptLine::Irq),
+                        "NMI" => line = Some(InterruptLine::Nmi),
+                        _ => {
+                            return Err(format!(
+                                "unexpected `{word}`; the IO part takes `CS PB5`, `CS PB6`, \
+                                 `IRQ` or `NMI`"
+                            ));
+                        }
+                    }
+                }
+                RiotPart::Io { chip_selects, line }
+            }
+            _ => return Err(usage.to_string()),
+        };
+        if let Some(first) = self.items.iter().find(|item| {
+            matches!(&item.value, MapItem::Riot6530 { chip: other, part: other_part, .. }
+                if *other == chip && other_part.name() == part.name())
+        }) {
+            return Err(format!(
+                "the {} of RIOT6530 `{chip}` is given twice (first on line {})",
+                part.name(),
+                first.line
+            ));
+        }
+        Ok(MapItem::Riot6530 { range, chip, part })
+    }
+
     /// The parameters of `ACIA`: `[<serial-device>] [BAUD <n>]`.
     fn acia(&self, cursor: &mut Cursor) -> Result<DeviceKind, String> {
         let mut device = None;

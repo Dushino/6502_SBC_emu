@@ -8,6 +8,7 @@ pub mod cia;
 pub mod lines;
 pub mod pia;
 pub mod port;
+pub mod riot6530;
 pub mod vga;
 pub mod via;
 
@@ -16,5 +17,6 @@ pub use cia::Cia;
 pub use lines::{ControlLine, LineState};
 pub use pia::Pia;
 pub use port::{PortIn, PortOut};
+pub use riot6530::Riot6530;
 pub use vga::{Vga, VgaArea};
 pub use via::Via;

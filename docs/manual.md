@@ -10,7 +10,9 @@ switching, the 6520 PIA, the 6522 VIA, the 6526 CIA, the 6551 ACIA on the
 terminal or a real serial device, VGA4, simple input and output ports; the
 debugger (section 3), the peripheral windows (section 3.6), loading programs
 and the power cycle (section 3.7). Section 4 shows the typical work on the
-BIOS. Not implemented: `RIOT` (deferred, section 2.3).
+BIOS. Also the 6530 RRIOT, a keypad matrix and seven-segment displays on
+the pins of the chips (e.g. for a KIM-1). Not implemented: the 6532 RIOT
+(deferred, section 2.3).
 
 ## 1. Starting the emulator
 
@@ -246,6 +248,8 @@ DISPLAY7 8 SEGMENTS $8000 PA0-PA7 LOW DIGITS $8000 PB0-PB2 DECODER 0 \
 | `VGA_TEXT` | — | VGA4 character codes, 40 × 30, row by row (`$000-$4AF` of the area). `$00` at power-on. |
 | `VGA_FG` | — | VGA4 foreground colour of every character, `BBGGGRRR`. `$FF` (white) at power-on. |
 | `VGA_BG` | — | VGA4 background colour of every character, `BBGGGRRR`. `$00` (black) at power-on. |
+| `RIOT6530` | `<chip> ROM <file> [OFFSET <n>]`, `<chip> RAM`, `<chip> IO [CS PB5\|PB6 …] [IRQ\|NMI]` | A part of a 6530 RRIOT, see below. |
+| `MIRROR` | `<from> - <to>` | The range repeats the addresses `<from> - <to>`, see below. |
 | `VGA_FONT` | `[<font-file>]` | VGA4 font: 256 characters × 8 bytes, a byte is one pixel row, bit 7 the leftmost pixel. Loaded from the font file (exactly 2048 bytes) at power-on, otherwise all `$00`. |
 
 The ACIA behaves like the W65C51N: the "transmitter empty" status bit is
@@ -295,7 +299,34 @@ its power-on content. Reset does not change the video RAM. The picture is
 described in section 3.6. VGA4's internal registers (`$8304-$8306`) are not
 emulated.
 
-Not implemented yet (the configuration reports it): `RIOT` (deferred).
+**6530 RRIOT** (`RIOT6530`, specification, section 7.5). A chip is given
+by its parts, each on its own line and bound by the name of the chip:
+
+```
+$1C00 - $1FFF RIOT6530 K002 ROM "6530-002.bin"   ; 1 KB mask ROM
+$17C0 - $17FF RIOT6530 K002 RAM                  ; 64 bytes
+$1740 - $177F RIOT6530 K002 IO CS PB6 IRQ        ; ports and timer
+```
+
+- A part repeats over a larger range (the 16 registers over `$1740-$177F`
+  above); the start must be aligned to the size of the part. A part the
+  board does not use may be left out.
+- `IO`: ports A and B with their data direction registers and the interval
+  timer: write the count to A2 = 1 (A1A0: divide by 1, 8, 64, 1024; A3:
+  interrupt enabled), read it at A2 = 1, A0 = 0, the flag (bit 7) at A0 = 1.
+  `CS PB5` / `CS PB6`: the pin is a chip select (a mask option), not a pin
+  of the port. `IRQ` or `NMI`: PB7, the interrupt output, is wired to that
+  input of the CPU; without it, PB7 only goes low.
+
+**Mirror** (`MIRROR`): addresses that repeat other ones because address
+lines are not decoded, e.g. the KIM-1, whose 8 KB repeat up to `$FFFF` so
+that the CPU finds its vectors in the ROM at `$1FFA-$1FFF`:
+
+```
+$2000 - $FFFF MIRROR $0000 - $1FFF
+```
+
+Not implemented yet (the configuration reports it): `RIOT6532` (deferred).
 
 ### 2.4 Example: Ex65C02SBC_G3
 
@@ -636,6 +667,14 @@ a power cycle, as they are outside the computer.
 **MBANK.** The selected bank and the number of banks, the address of the
 register and of the window, and the banks in a row with the selected one in
 brackets.
+
+**6530 RRIOT** (`RIOT6530 … IO`, section 2.3). Ports A and B as in the
+PIA window (inputs switched by a click, pin points and analyser channels by
+a right click), the registers PA, PADD, PB, PBDD; a pin that is a chip
+select (`CS`) cannot be clicked (its tooltip says so). Under the ports the
+timer: the count and the divider, or *timed out: one per cycle* after it
+passed zero; and the interrupt: the flag, whether it is enabled, and where
+PB7 is wired. The RAM and ROM of the chip are seen in the memory panel.
 
 **Keypad** (`KEYPAD`, section 2.2). The keys of the keypad as keycaps,
 arranged as in `LAYOUT` (or as the matrix), the extra keys (`EXTRA`, on

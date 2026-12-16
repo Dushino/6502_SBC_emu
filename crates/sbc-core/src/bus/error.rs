@@ -95,6 +95,15 @@ pub enum MapErrorKind {
         /// Size of the `MBANK` window.
         window_size: u32,
     },
+    /// A `MIRROR` repeats addresses of its own range.
+    MirrorOfItself,
+    /// A `MIRROR` repeats addresses of another `MIRROR`.
+    MirrorOfMirror {
+        /// The other mirror.
+        other: ItemId,
+        /// Its addresses.
+        other_range: AddressRange,
+    },
 }
 
 impl fmt::Display for MapError {
@@ -152,6 +161,13 @@ impl fmt::Display for MapError {
             } => write!(
                 f,
                 "range size ${range_size:04X} differs from the MBANK window size ${window_size:04X}"
+            ),
+            MapErrorKind::MirrorOfItself => {
+                write!(f, "the mirrored addresses lie in the range of the MIRROR")
+            }
+            MapErrorKind::MirrorOfMirror { other_range, .. } => write!(
+                f,
+                "the mirrored addresses lie in the MIRROR {other_range}; mirror the item itself"
             ),
         }
     }

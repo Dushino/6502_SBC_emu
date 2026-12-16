@@ -3,7 +3,7 @@
 A simulator of a single-board computer (SBC) with a **MOS 6502** or
 **WDC 65C02** CPU. The following can be attached to the CPU:
 
-- peripheral chips from the 6502 family (e.g. 6520 PIA, 6522 VIA, 6526 CIA, 6530 RIOT, 6551 ACIA),
+- peripheral chips from the 6502 family (e.g. 6520 PIA, 6522 VIA, 6526 CIA, 6530 RRIOT, 6551 ACIA),
 - simple input and output ports,
 - a VGA adapter.
 
@@ -19,7 +19,8 @@ The [specification](docs/specification.md), the
 done, and so is phase 7, a logic analyser and a pattern generator (its
 stimuli files: [docs/stimuli.md](docs/stimuli.md)); phase 8, peripherals
 on the pins of other devices, has a keypad matrix and a seven-segment
-display (steps 29 and 30); the work goes on with [todo.md](todo.md). The emulation core (CPU, memory, bank switching,
+display (steps 29 and 30) and the 6530 RRIOT with `MIRROR` (step 31), next
+a KIM-1 machine (step 32); the work goes on with [todo.md](todo.md). The emulation core (CPU, memory, bank switching,
 file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
 (the ESP32 peripheral through a USB serial adapter). The emulator can check a
@@ -32,7 +33,8 @@ paused and the machine power cycled after rebuilding the BIOS. It runs the
 real BIOS with the ESP32 peripheral. The other peripherals of the
 specification (6520 PIA, 6526 CIA, input and output ports) are there too,
 and a keypad matrix and seven-segment displays on the pins of devices (e.g.
-the keyboard and display of a KIM-1); only the RIOT is deferred. How to use it:
+the keyboard and display of a KIM-1), and the 6530 RRIOT; only the 6532
+RIOT is deferred. How to use it:
 [docs/manual.md](docs/manual.md).
 Current tasks are in [todo.md](todo.md).
 

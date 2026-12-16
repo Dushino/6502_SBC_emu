@@ -209,11 +209,11 @@ fn error_messages_name_the_file_and_line() {
         ),
         (
             "CPU 6502\n$0000-$00FF RAMM",
-            "/machines/g3.cfg:2: unknown type `RAMM`; types: RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
+            "/machines/g3.cfg:2: unknown type `RAMM`; types: RAM, ROM, MBANK, MIRROR, PIA, VIA, CIA, RIOT6530, RIOT6532, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
         ),
         (
             "CPU 6502\n$8000-$80FF RIOT",
-            "/machines/g3.cfg:2: RIOT is not implemented yet (deferred, see todo.md)",
+            "/machines/g3.cfg:2: say which RIOT: RIOT6530 (or RIOT6532, deferred)",
         ),
         (
             "CPU 6502\n$6800-$6FFF VGA_TEXT font.bin",
@@ -241,11 +241,11 @@ fn error_messages_name_the_file_and_line() {
         ),
         (
             "CPU 6502\n$8000-$80FF riot",
-            "/machines/g3.cfg:2: RIOT is not implemented yet (deferred, see todo.md)",
+            "/machines/g3.cfg:2: say which RIOT: RIOT6530 (or RIOT6532, deferred)",
         ),
         (
             "CPU 6502\n$8000-$80FF",
-            "/machines/g3.cfg:2: expected a type after the range; types: RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
+            "/machines/g3.cfg:2: expected a type after the range; types: RAM, ROM, MBANK, MIRROR, PIA, VIA, CIA, RIOT6530, RIOT6532, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
         ),
         (
             "$0000-$00FF RAM",
@@ -1136,5 +1136,144 @@ fn display_mistakes_name_the_first_line_of_the_item() {
             &files_with(&DISPLAY.replace("PB0-PB2", "PB0 PB1 PX2"))
         ),
         format!("/machines/g3.cfg:{line}: DISPLAY7: 6522 VIA ($8000-$80FF) has no pin `PX2`")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// RIOT6530 and MIRROR
+
+/// The core of a KIM-1: two 6530s, RAM and the mirror of the 8 KB.
+const KIM: &str = "CPU 6502\nCLOCK 1MHz\n\
+    $0000 - $03FF RAM\n\
+    $1700 - $173F RIOT6530 K003 IO CS PB6 IRQ\n\
+    $1740 - $177F riot6530 K002 io cs pb6\n\
+    $1780 - $17BF RIOT6530 K003 RAM\n\
+    $17C0 - $17FF RIOT6530 K002 RAM\n\
+    $1800 - $1BFF RIOT6530 K003 ROM 003.bin\n\
+    $1C00 - $1FFF RIOT6530 K002 ROM 002.bin\n\
+    $2000 - $FFFF MIRROR $0000 - $1FFF\n";
+
+fn kim_files(config: &str) -> MemoryFiles {
+    let mut files = MemoryFiles::default();
+    files.add(CONFIG_FILE, config);
+    let rom = |fill: u8| {
+        let mut rom = vec![fill; 0x400];
+        rom[0x3FC] = 0x22; // RST vector of the 002: $1C22
+        rom[0x3FD] = 0x1C;
+        rom
+    };
+    files.add("/machines/002.bin", rom(0x02));
+    files.add("/machines/003.bin", rom(0x03));
+    files
+}
+
+#[test]
+fn a_6530_by_its_parts_and_the_vectors_through_the_mirror() {
+    let setup = power_on(&options(), &kim_files(KIM), &NoSerialPorts).unwrap();
+    let bus = setup.machine.bus();
+    assert_eq!(bus.peek(0x1C00), 0x02);
+    assert_eq!(bus.peek(0x1800), 0x03);
+    // The vectors at $FFFA-$FFFF come from $1FFA-$1FFF.
+    assert_eq!(bus.peek(0xFFFC), 0x22);
+    assert_eq!(bus.peek(0xFFFD), 0x1C);
+    assert_eq!(setup.machine.cpu().registers().pc, 0x1C22);
+    let names: Vec<&str> = bus.devices().map(|entry| entry.device.name()).collect();
+    assert_eq!(names, ["6530 RRIOT K003", "6530 RRIOT K002"]);
+    let summary = summary(&setup);
+    for line in [
+        "$1700-$173F  6530 RRIOT K003: ports and timer, PB6 chip select, PB7 to IRQ",
+        "$1740-$177F  6530 RRIOT K002: ports and timer, PB6 chip select",
+        "$1780-$17BF  6530 RRIOT K003: RAM, 64 bytes",
+        "$1C00-$1FFF  6530 RRIOT K002: ROM 002.bin",
+        "$2000-$FFFF  MIRROR of $0000-$1FFF",
+    ] {
+        assert!(summary.contains(line), "{line}\n{summary}");
+    }
+}
+
+#[test]
+fn the_parts_repeat_over_larger_ranges() {
+    let config = KIM
+        .replace(
+            "$17C0 - $17FF RIOT6530 K002 RAM",
+            "$1600 - $16FF RIOT6530 K002 RAM",
+        )
+        .replace("$1800 - $1BFF RIOT6530 K003 ROM 003.bin\n", "")
+        .replace(
+            "$1C00 - $1FFF RIOT6530 K002 ROM",
+            "$1800 - $1FFF RIOT6530 K002 ROM",
+        );
+    let mut setup = power_on(&options(), &kim_files(&config), &NoSerialPorts).unwrap();
+    let bus = setup.machine.bus_mut();
+    assert_eq!(bus.peek(0x1BFC), 0x22, "1 KB of ROM repeats");
+    assert_eq!(bus.peek(0x1FFC), 0x22);
+    bus.write(0x1600, 0x42);
+    assert_eq!(bus.peek(0x1640), 0x42, "64 bytes of RAM repeat");
+    assert_eq!(bus.peek(0x16C0), 0x42);
+    assert_eq!(bus.peek(0x3640), 0x42, "and through the mirror");
+    // The 16 registers repeat over the 64 bytes of the I/O part.
+    bus.write(0x1741, 0xFF); // PADD of the 002
+    assert_eq!(bus.peek(0x1751), 0xFF);
+    assert_eq!(bus.peek(0xF751), 0xFF);
+}
+
+#[test]
+fn mistakes_in_6530_parts_and_mirrors() {
+    let line_of = |text: &str| KIM.lines().position(|line| line.contains(text)).unwrap() + 1;
+    let error = |config: String| power_on_error(&options(), &kim_files(&config));
+    assert_eq!(
+        error(KIM.replace("K003 RAM", "K002 RAM")),
+        format!(
+            "/machines/g3.cfg:{}: the RAM of RIOT6530 `K002` is given twice (first on line {})",
+            line_of("$17C0"),
+            line_of("$1780")
+        )
+    );
+    assert!(error(KIM.replace("CS PB6 IRQ", "CS PB7")).ends_with("`CS` is followed by PB5 or PB6"));
+    assert!(
+        error(KIM.replace("CS PB6 IRQ", "IRQ NMI"))
+            .ends_with("PB7 is wired to IRQ or to NMI, not both")
+    );
+    assert!(
+        error(KIM.replace("K003 ROM 003.bin", "K003 EPROM"))
+            .contains("RIOT6530 needs the name of the chip and its part")
+    );
+    assert_eq!(
+        error(KIM.replace(
+            "$1780 - $17BF RIOT6530 K003 RAM",
+            "$1790 - $17BF RIOT6530 K003 RAM"
+        )),
+        format!(
+            "/machines/g3.cfg:{}: start address $1790 is not aligned to the device size $0040",
+            line_of("$1780")
+        )
+    );
+    assert_eq!(
+        error(KIM.replace("MIRROR $0000 - $1FFF", "MIRROR $0000 - $2FFF")),
+        format!(
+            "/machines/g3.cfg:{}: the mirrored addresses lie in the range of the MIRROR",
+            line_of("MIRROR")
+        )
+    );
+    assert_eq!(
+        error(KIM.replace(
+            "$2000 - $FFFF MIRROR $0000 - $1FFF",
+            "$2000 - $3FFF MIRROR $0000 - $1FFF\n$4000 - $5FFF MIRROR $2000 - $3FFF"
+        )),
+        format!(
+            "/machines/g3.cfg:{}: the mirrored addresses lie in the MIRROR $2000-$3FFF; mirror the item itself",
+            line_of("MIRROR") + 1
+        )
+    );
+    assert_eq!(
+        error(KIM.replace("$2000 - $FFFF MIRROR", "$1F00 - $FFFF MIRROR")),
+        format!(
+            "/machines/g3.cfg:{}: the mirrored addresses lie in the range of the MIRROR",
+            line_of("MIRROR")
+        )
+    );
+    assert_eq!(
+        error_of("$0000 - $03FF RIOT6532 A RAM"),
+        "/machines/g3.cfg:1: RIOT6532 is not implemented yet (deferred, see todo.md)"
     );
 }

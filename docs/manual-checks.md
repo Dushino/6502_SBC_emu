@@ -23,6 +23,7 @@ and all of them before a release.
 | [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | not run yet |
 | [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | not run yet |
 | [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | not run yet |
+| [UI-16](#ui-16-6530-rriot-and-mirror-plan-step-31) | 6530 RRIOT and `MIRROR` | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -499,6 +500,33 @@ digit 0 four times as long. Start it and choose *View → Reset layout*.
 | 11 | Pause (F6) | The picture stays as it was |
 | 12 | Run again (F5), *Maximum speed* on | It still flickers: the brightness counts emulated time, not frames |
 | 13 | Quit and start again | Display 1 opens with scale 4 and the codes shown |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-16: 6530 RRIOT and `MIRROR` (plan step 31)
+
+The test machine `crates/sbc-emu/tests/data/riot/riot.cfg` has one 6530
+"A" (ports and timer at `$1740`, RAM at `$17C0`, ROM `riot.s` at `$1C00`,
+PB6 a chip select, PB7 wired to IRQ) and `$2000 - $FFFF MIRROR $0000 -
+$1FFF`. Its timer interrupts four times a second; the handler counts in the
+RAM of the chip and shows the count on port A. Start it and choose
+*View → Reset layout*.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | `sbc-emu crates/sbc-emu/tests/data/riot/riot.cfg --check` | `$1740-$177F  6530 RRIOT A: ports and timer, PB6 chip select, PB7 to IRQ`, `RAM, 64 bytes`, `ROM riot.bin`, `$2000-$FFFF  MIRROR of $0000-$1FFF`, `Reset vector:  $1C00` |
+| 2 | The tab *6530 RRIOT A ($1740-$177F)* (also in *View*) | Port A: 8 outputs counting up 4 times a second; port B: 8 inputs, high; `Timer: count $…, divide by 1024` with the count going down; `Interrupt flag clear, enabled; PB7 wired to IRQ` |
+| 3 | Hover over PB6, click it | `PB6: input, 1; driven by the address decoder (a chip select of the 6530)`; the click changes nothing |
+| 4 | Click PB0 | PB0 goes to 0 (`$FE` next to *Port B*); click again: 1 |
+| 5 | Right-click the dot of PB7, *Record in analyser*; in the tab *Logic analyser* choose *Arm* | Short low pulses of PB7 four times a second (the interrupt, until the handler starts the timer again) |
+| 6 | Memory panel at `$17C0` | The count, the same as port A |
+| 7 | Memory panel at `$FFFA` | The same six bytes as at `$1FFA` (the vectors through the mirror) |
+| 8 | Pause (F6); in the memory panel write `$55` to `$37C0` | `$17C0` shows `$55` too (the mirror reaches the RAM of the chip) |
+| 9 | Reset | Port A all inputs again (`In`), then outputs counting from 0 |
 
 Results of the last run:
 

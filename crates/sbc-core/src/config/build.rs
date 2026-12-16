@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
-use crate::devices::{Acia, Cia, Pia, PortIn, PortOut, Via};
+use crate::devices::{Acia, Cia, Pia, PortIn, PortOut, Riot6530, Via};
 use crate::display7::{self, Display7};
 use crate::formats::{Labels, parse_com, parse_font, parse_labels, rom_content};
 use crate::generator::Generator;
@@ -14,8 +14,14 @@ use crate::machine::Machine;
 use crate::serial::{SerialPorts, TerminalLink};
 
 use super::{
-    Config, ConfigError, DeviceKind, FileSource, MapItem, NOMINAL_CLOCK_HZ, Origin, parse_config,
+    Config, ConfigError, DeviceKind, FileSource, MapItem, NOMINAL_CLOCK_HZ, Origin, RiotPart,
+    parse_config,
 };
+
+/// The size of the mask ROM of a 6530.
+const RIOT_ROM_SIZE: usize = 0x400;
+/// The size of the RAM of a 6530.
+const RIOT_RAM_SIZE: u16 = 0x40;
 
 /// Creates the chip of a configuration item in its power-on state, in a
 /// machine with the CPU clock `clock_hz`; serial devices are opened through
@@ -185,6 +191,35 @@ pub fn power_on(
                 let device = create_device(kind, clock_hz, serial)
                     .map_err(|message| config_error(Some(item.line), message))?;
                 builder.add_device(*range, device);
+            }
+            MapItem::Riot6530 { range, chip, part } => match part {
+                RiotPart::Rom { file, offset } => {
+                    let content = files
+                        .read(&file.resolved)
+                        .map_err(|error| error.to_string())
+                        .and_then(|bytes| {
+                            rom_content(&bytes, *offset, RIOT_ROM_SIZE as u32)
+                                .map_err(|e| e.to_string())
+                        })
+                        .map_err(|message| {
+                            config_error(
+                                Some(item.line),
+                                format!("ROM file `{}`: {message}", file.written),
+                            )
+                        })?;
+                    let id = builder.add_repeated_rom(*range, content);
+                    builder.set_name(id, &format!("ROM of 6530 {chip}"));
+                }
+                RiotPart::Ram => {
+                    let id = builder.add_repeated_ram(*range, RIOT_RAM_SIZE);
+                    builder.set_name(id, &format!("RAM of 6530 {chip}"));
+                }
+                RiotPart::Io { chip_selects, line } => {
+                    builder.add_device(*range, Box::new(Riot6530::new(chip, *chip_selects, *line)));
+                }
+            },
+            MapItem::Mirror { range, target } => {
+                builder.add_mirror(*range, *target);
             }
         }
     }
@@ -428,6 +463,35 @@ pub fn summary(setup: &MachineSetup) -> String {
                     .as_ref()
                     .map_or(String::new(), |file| format!(", font {}", file.written));
                 lines.push((range.start(), format!("{range}  {}{font}", area.name())));
+            }
+            MapItem::Riot6530 { range, chip, part } => {
+                let what = match part {
+                    RiotPart::Rom { file, offset } => {
+                        let offset = if *offset == 0 {
+                            String::new()
+                        } else {
+                            format!(" from offset ${offset:04X}")
+                        };
+                        format!("ROM {}{offset}", file.written)
+                    }
+                    RiotPart::Ram => "RAM, 64 bytes".to_string(),
+                    RiotPart::Io { chip_selects, line } => {
+                        let mut text = "ports and timer".to_string();
+                        for (mask, pin) in [(0x20, "PB5"), (0x40, "PB6")] {
+                            if chip_selects & mask != 0 {
+                                let _ = write!(text, ", {pin} chip select");
+                            }
+                        }
+                        if let Some(line) = line {
+                            let _ = write!(text, ", PB7 to {}", line.name());
+                        }
+                        text
+                    }
+                };
+                lines.push((range.start(), format!("{range}  6530 RRIOT {chip}: {what}")));
+            }
+            MapItem::Mirror { range, target } => {
+                lines.push((range.start(), format!("{range}  MIRROR of {target}")));
             }
         }
     }

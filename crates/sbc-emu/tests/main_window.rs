@@ -136,6 +136,26 @@ fn the_windows_of_the_ports_the_pia_and_the_cia_are_shown() {
 }
 
 #[test]
+fn the_window_of_a_6530_is_shown() {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-riot-{}", std::process::id())));
+    let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
+        .args([
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/riot/riot.cfg"),
+            "--frames",
+            "10",
+        ])
+        .env("SDL_VIDEO_DRIVER", "offscreen")
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .output()
+        .expect("sbc-emu must start");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && stderr.is_empty(), "{stderr}");
+    let layout = std::fs::read_to_string(&saved_files(&settings, "ini")[0]).unwrap();
+    assert!(layout.contains("[Window][riot 1740]"), "{layout}");
+}
+
+#[test]
 fn the_windows_of_the_displays_are_shown_and_their_look_is_saved() {
     let settings =
         SettingsDir(std::env::temp_dir().join(format!("sbc-emu-display-{}", std::process::id())));

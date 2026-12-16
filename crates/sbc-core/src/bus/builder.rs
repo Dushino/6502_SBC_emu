@@ -13,7 +13,13 @@ const WINDOW_NAME: &str = "MBANK window";
 /// What an item of the address space is.
 enum ItemKind {
     Ram,
+    /// RAM of `size` bytes repeating over the range.
+    RepeatedRam {
+        size: u16,
+    },
     Rom(Vec<u8>),
+    /// ROM content (a power of two in size) repeating over the range.
+    RepeatedRom(Vec<u8>),
     BankSwitch {
         mask: u8,
         window: AddressRange,
@@ -26,24 +32,34 @@ enum ItemKind {
         area: VgaArea,
         content: Option<Box<[u8; AREA_SIZE]>>,
     },
+    /// The range repeats the addresses of `target`.
+    Mirror {
+        target: AddressRange,
+    },
 }
 
 /// One item of the address space, as added to the builder.
 struct Item {
     range: AddressRange,
     kind: ItemKind,
+    /// Its name in messages, if not that of its kind.
+    name: Option<String>,
 }
 
 impl Item {
     /// Name of the item in messages.
     fn name(&self) -> String {
+        if let Some(name) = &self.name {
+            return name.clone();
+        }
         match &self.kind {
-            ItemKind::Ram => "RAM".to_string(),
-            ItemKind::Rom(_) => "ROM".to_string(),
+            ItemKind::Ram | ItemKind::RepeatedRam { .. } => "RAM".to_string(),
+            ItemKind::Rom(_) | ItemKind::RepeatedRom(_) => "ROM".to_string(),
             ItemKind::BankSwitch { .. } => "MBANK".to_string(),
             ItemKind::BankMirror { bank } => format!("RAM BANK {bank}"),
             ItemKind::Device(device) => device.name().to_string(),
             ItemKind::Vga { area, .. } => area.name().to_string(),
+            ItemKind::Mirror { .. } => "MIRROR".to_string(),
         }
     }
 }
@@ -102,13 +118,44 @@ impl BusBuilder {
     }
 
     fn add(&mut self, range: AddressRange, kind: ItemKind) -> ItemId {
-        self.items.push(Item { range, kind });
+        self.items.push(Item {
+            range,
+            kind,
+            name: None,
+        });
         ItemId(self.items.len() - 1)
+    }
+
+    /// Gives `item` a name for messages, e.g. `RAM of 6530 K002`.
+    pub fn set_name(&mut self, item: ItemId, name: &str) {
+        if let Some(item) = self.items.get_mut(item.0) {
+            item.name = Some(name.to_string());
+        }
     }
 
     /// Adds RAM; its content is all `$00`.
     pub fn add_ram(&mut self, range: AddressRange) -> ItemId {
         self.add(range, ItemKind::Ram)
+    }
+
+    /// Adds ROM whose content (a power of two in size) repeats over the
+    /// range, as the ROM of a chip with incomplete address decoding.
+    pub fn add_repeated_rom(&mut self, range: AddressRange, content: Vec<u8>) -> ItemId {
+        self.add(range, ItemKind::RepeatedRom(content))
+    }
+
+    /// Adds RAM of `size` bytes (a power of two) that repeats over the
+    /// range, as the RAM of a chip with incomplete address decoding; its
+    /// content is all `$00`.
+    pub fn add_repeated_ram(&mut self, range: AddressRange, size: u16) -> ItemId {
+        self.add(range, ItemKind::RepeatedRam { size })
+    }
+
+    /// Adds a mirror: an access to `range` reaches the address of `target`
+    /// at the same distance from its start (repeating if `range` is the
+    /// larger), as with address lines that are not decoded.
+    pub fn add_mirror(&mut self, range: AddressRange, target: AddressRange) -> ItemId {
+        self.add(range, ItemKind::Mirror { target })
     }
 
     /// Adds ROM with the given content, which must fill the range exactly.
@@ -204,6 +251,23 @@ impl BusBuilder {
                     }
                     bank_switch = Some((id, *mask, *window));
                 }
+                ItemKind::RepeatedRam { size } => {
+                    check_repeated_range(item.range, *size).map_err(error)?;
+                }
+                ItemKind::RepeatedRom(content) => {
+                    let size = u16::try_from(content.len()).unwrap_or(0);
+                    if !size.is_power_of_two() {
+                        return Err(error(MapErrorKind::DeviceSize {
+                            register_count: size,
+                        }));
+                    }
+                    check_repeated_range(item.range, size).map_err(error)?;
+                }
+                ItemKind::Mirror { target } => {
+                    if target.overlaps(item.range) {
+                        return Err(error(MapErrorKind::MirrorOfItself));
+                    }
+                }
                 ItemKind::Ram | ItemKind::BankMirror { .. } => {}
             }
 
@@ -212,9 +276,14 @@ impl BusBuilder {
                 range: item.range,
                 kind: match item.kind {
                     ItemKind::Ram => AreaKind::Ram,
-                    ItemKind::Rom(_) | ItemKind::BankMirror { .. } => AreaKind::Memory,
+                    ItemKind::Rom(_)
+                    | ItemKind::RepeatedRom(_)
+                    | ItemKind::BankMirror { .. }
+                    | ItemKind::RepeatedRam { .. } => AreaKind::Memory,
                     ItemKind::Vga { .. } => AreaKind::Listener,
-                    ItemKind::BankSwitch { .. } | ItemKind::Device(_) => AreaKind::Exclusive,
+                    ItemKind::BankSwitch { .. } | ItemKind::Device(_) | ItemKind::Mirror { .. } => {
+                        AreaKind::Exclusive
+                    }
                 },
                 name: item.name(),
             }];
@@ -238,6 +307,28 @@ impl BusBuilder {
                     }));
                 }
                 areas.push(area);
+            }
+        }
+
+        // A mirror repeats items, not other mirrors.
+        for (index, item) in self.items.iter().enumerate() {
+            let ItemKind::Mirror { target } = item.kind else {
+                continue;
+            };
+            if let Some((other, other_item)) =
+                self.items.iter().enumerate().find(|(other, other_item)| {
+                    *other != index
+                        && matches!(other_item.kind, ItemKind::Mirror { .. })
+                        && other_item.range.overlaps(target)
+                })
+            {
+                return Err(MapError {
+                    item: ItemId(index),
+                    kind: MapErrorKind::MirrorOfMirror {
+                        other: ItemId(other),
+                        other_range: other_item.range,
+                    },
+                });
             }
         }
 
@@ -279,6 +370,9 @@ impl BusBuilder {
         let mut device_places = Vec::new();
         let mut banks = None;
         let mut vga: Option<VgaPort> = None;
+        let mut alias: Option<Box<[u16]>> = None;
+        let mut mirrors = Vec::new();
+        let identity = || (0..=u16::MAX).collect::<Vec<u16>>().into_boxed_slice();
 
         let mut place = |regions: &mut Vec<Region>, range: AddressRange, kind| {
             let index = u16::try_from(regions.len()).expect("fewer than 65536 regions");
@@ -306,9 +400,26 @@ impl BusBuilder {
                 }
                 continue;
             }
+            if let ItemKind::Mirror { target } = item.kind {
+                // Placed when everything else is there.
+                mirrors.push((item.range, target));
+                continue;
+            }
             let kind = match item.kind {
                 ItemKind::Ram => RegionKind::Ram(vec![0; item.range.size() as usize]),
+                ItemKind::RepeatedRam { size } => {
+                    let table = alias.get_or_insert_with(identity);
+                    let start = item.range.start();
+                    for address in item.range.addresses() {
+                        table[usize::from(address)] = start + (address - start) % size;
+                    }
+                    RegionKind::Ram(vec![0; usize::from(size)])
+                }
                 ItemKind::Rom(content) => RegionKind::Rom(content),
+                ItemKind::RepeatedRom(content) => {
+                    let times = item.range.size() as usize / content.len();
+                    RegionKind::Rom(content.repeat(times))
+                }
                 ItemKind::BankSwitch { mask, window } => {
                     banks = Some(Banks::new(mask, window));
                     RegionKind::BankRegister
@@ -323,7 +434,7 @@ impl BusBuilder {
                         register_mask,
                     }
                 }
-                ItemKind::Vga { .. } => unreachable!("handled above"),
+                ItemKind::Vga { .. } | ItemKind::Mirror { .. } => unreachable!("handled above"),
             };
             place(&mut regions, item.range, kind);
         }
@@ -331,9 +442,23 @@ impl BusBuilder {
         if let Some(banks) = &banks {
             place(&mut regions, banks.window, RegionKind::BankWindow);
         }
+        // A mirrored address leads where its target address leads.
+        for (range, target) in mirrors {
+            let table = alias.get_or_insert_with(identity);
+            for address in range.addresses() {
+                let offset = u32::from(address - range.start()) % target.size();
+                let real = usize::from(target.start()) + offset as usize;
+                map[usize::from(address)] = map[real];
+                table[usize::from(address)] = table[real];
+                if let Some(port) = &mut vga {
+                    port.areas[usize::from(address)] = port.areas[real];
+                }
+            }
+        }
 
         Bus {
             map,
+            alias,
             regions,
             device_writes: vec![0; devices.len()],
             devices,

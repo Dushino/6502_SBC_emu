@@ -8,7 +8,7 @@
 use dear_imgui_rs::{TableColumnFlags, TableFlags, TableOptions, TableSizingPolicy, Ui};
 use sbc_core::bus::ItemId;
 use sbc_core::devices::cia::CiaLine;
-use sbc_core::devices::{Cia, ControlLine, LineState, Pia, Via};
+use sbc_core::devices::{Cia, ControlLine, LineState, Pia, Riot6530, Via};
 
 use crate::panel::px;
 use crate::pin_watch::{self, PinMarks, PinRequest};
@@ -233,6 +233,23 @@ impl PortChip for Cia {
 
     fn set_line_input(&mut self, line: CiaLine, high: bool) {
         Cia::set_line_input(self, line, high);
+    }
+}
+
+impl PortChip for Riot6530 {
+    /// The 6530 has no control lines.
+    type Line = std::convert::Infallible;
+
+    fn set_port_input(&mut self, port: char, levels: u8) {
+        if port == 'A' {
+            self.set_port_a_input(levels);
+        } else {
+            self.set_port_b_input(levels);
+        }
+    }
+
+    fn set_line_input(&mut self, line: Self::Line, _high: bool) {
+        match line {}
     }
 }
 

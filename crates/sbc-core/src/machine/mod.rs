@@ -118,6 +118,8 @@ pub struct Machine {
     /// The IRQ button of the user interface: one more input of the wired
     /// AND of all IRQ outputs.
     irq_button: bool,
+    /// Whether a device pulls the NMI input low (e.g. a 6530 wired to NMI).
+    device_nmi: bool,
     events: Vec<MachineEvent>,
     /// Cycles the CPU spent waiting for an interrupt (`WAI`).
     waiting_cycles: u64,
@@ -149,6 +151,7 @@ impl Machine {
             cpu: Cpu::new(kind),
             bus,
             irq_button: false,
+            device_nmi: false,
             events: Vec::new(),
             waiting_cycles: 0,
             pin_watches: Vec::new(),
@@ -181,8 +184,21 @@ impl Machine {
 
     /// Generates one NMI edge (the NMI button).
     pub fn trigger_nmi(&mut self) {
-        self.cpu.set_nmi(true);
-        self.cpu.set_nmi(false);
+        // While a device holds the input low, the button changes nothing.
+        if !self.device_nmi {
+            self.cpu.set_nmi(true);
+            self.cpu.set_nmi(false);
+        }
+    }
+
+    /// The NMI input follows the devices: a device that starts pulling it
+    /// low gives an NMI.
+    fn update_nmi(&mut self) {
+        let nmi = self.bus.nmi();
+        if nmi != self.device_nmi {
+            self.device_nmi = nmi;
+            self.cpu.set_nmi(nmi);
+        }
     }
 
     /// Presses (`true`) or releases the IRQ button.
@@ -217,6 +233,7 @@ impl Machine {
             self.run_generator(start);
         }
         self.cpu.set_irq(self.irq_active());
+        self.update_nmi();
         let step = self.cpu.step(&mut self.bus);
         if let Step::Halted {
             halt: Halt::Waiting,
