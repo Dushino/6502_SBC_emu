@@ -5,7 +5,13 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 13 of the plan: debugger core, part 2 (watchpoints, warnings, trace, stopwatch)
+- [ ] Step 14 of the plan: end-to-end test of the G3 machine
+- [ ] For step 16: in the dev profile (`cargo run` without `--release`) the emulation is too slow
+      for real time: the G3 BIOS runs at 4.5 MHz through `Debugger::run` (release: 52 MHz;
+      needed: 6.125 MHz). Probably `[profile.dev.package.sbc-core] opt-level = 2` in `Cargo.toml`;
+      measure again then.
+- [ ] For step 17: editing memory in the memory panel must not leave bus events behind (they
+      would be reported for the next instruction); write through a debugger path without events.
 
 ## Environment
 
@@ -35,6 +41,10 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 13: debugger core part 2: watchpoints on data accesses (the CPU tells
+      instruction fetches apart, `CpuBus::fetch`; the bus logs data accesses on request), events of
+      the specification 9.3 with switchable message and stop, messages list counting repeats,
+      trace of the last 1000 steps, stopwatch, `Debugger::power_cycled`
 - [x] Plan step 12: debugger core part 1 (`sbc-core::debugger`): disassembler checked against
       ca65 for every opcode, run / step into / step over / step out / run to cursor, breakpoints
       at addresses or labels with an optional bank; step over and step out recognise processes

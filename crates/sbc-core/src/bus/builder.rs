@@ -340,6 +340,7 @@ impl BusBuilder {
             banks,
             vga,
             events: Vec::new(),
+            access_log: None,
         }
     }
 }

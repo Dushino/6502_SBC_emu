@@ -802,3 +802,74 @@ fn memory_may_be_added_after_the_vga_area() {
     assert_eq!(vga(&bus).area(VgaArea::Font)[0], 0x01);
     assert_eq!(vga(&bus).area(VgaArea::Text)[0], 0x02);
 }
+
+// ---------------------------------------------------------------------------
+// Access log
+
+#[test]
+fn access_log_is_off_at_power_on() {
+    let mut bus = g3_bus();
+    bus.write(0x4000, 1);
+    bus.read(0x4000);
+    assert!(bus.accesses().is_empty());
+}
+
+#[test]
+fn access_log_records_data_accesses_with_the_bank() {
+    let mut bus = g3_bus();
+    bus.set_access_log(true);
+    bus.write(0x8200, 0x02); // selects bank 2; logged with the bank before
+    bus.write(0x0010, 0x55);
+    let value = bus.read(0x0010);
+    bus.fetch(0x8400);
+    bus.peek(0x0010);
+    bus.load(
+        &[crate::formats::Segment {
+            start: 0x0300,
+            data: vec![1],
+        }],
+        Some(1),
+    )
+    .unwrap();
+    let access = |kind, address, value, bank| Access {
+        kind,
+        address,
+        value,
+        bank: Some(bank),
+    };
+    assert_eq!(
+        bus.accesses(),
+        [
+            access(AccessKind::Write, 0x8200, 0x02, 0),
+            access(AccessKind::Write, 0x0010, 0x55, 2),
+            access(AccessKind::Read, 0x0010, value, 2),
+        ],
+        "fetch, peek and load are not data accesses of the CPU"
+    );
+    bus.clear_accesses();
+    assert!(bus.accesses().is_empty());
+
+    bus.read(0x0010);
+    bus.set_access_log(true);
+    assert_eq!(bus.accesses().len(), 1, "turning it on again keeps the log");
+    bus.set_access_log(false);
+    assert!(bus.accesses().is_empty(), "turning it off discards the log");
+}
+
+#[test]
+fn fetch_reads_like_read() {
+    let mut bus = g3_bus();
+    assert_eq!(bus.fetch(0x8400), bus.peek(0x8400));
+    assert_eq!(bus.fetch(0x8300), 0xFF, "unmapped");
+    assert_eq!(bus.take_events().len(), 1, "with the unmapped read event");
+}
+
+#[test]
+fn access_log_without_mbank_has_no_bank() {
+    let mut builder = BusBuilder::new();
+    builder.add_ram(range(0x0000, 0x7FFF));
+    let mut bus = builder.build().unwrap();
+    bus.set_access_log(true);
+    bus.write(0x0001, 7);
+    assert_eq!(bus.accesses()[0].bank, None);
+}

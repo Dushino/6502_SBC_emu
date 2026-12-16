@@ -622,3 +622,64 @@ fn next_step_predicts_wai_and_stp() {
     cpu.set_nmi(true);
     assert_eq!(cpu.next_step(true), NextStep::Halted(Halt::Stopped));
 }
+
+// ---------------------------------------------------------------------------
+// Instruction stream and data accesses
+
+/// Memory that records which addresses were fetched and which were read
+/// as data.
+struct RecordingBus {
+    memory: FlatMemory,
+    fetched: Vec<u16>,
+    read: Vec<u16>,
+}
+
+impl CpuBus for RecordingBus {
+    fn read(&mut self, address: u16) -> u8 {
+        self.read.push(address);
+        self.memory.read(address)
+    }
+
+    fn write(&mut self, address: u16, value: u8) {
+        self.memory.write(address, value);
+    }
+
+    fn fetch(&mut self, address: u16) -> u8 {
+        self.fetched.push(address);
+        self.memory.read(address)
+    }
+}
+
+#[test]
+fn opcodes_and_operands_are_fetched_data_is_read() {
+    for kind in [CpuKind::Nmos6502, CpuKind::Wdc65c02] {
+        for opcode in 0..=255u8 {
+            let Some(info) = kind.opcodes()[usize::from(opcode)] else {
+                continue;
+            };
+            // Operand $44 / $4455: data lies far from the instruction at
+            // $0200; the zero-page pointers at $44 point to $3000.
+            let mut memory = memory_with(&[opcode, 0x44, 0x44]);
+            memory.load(0x0044, &[0x00, 0x30, 0x00, 0x30]);
+            let mut cpu = Cpu::new(kind);
+            cpu.reset(&mut memory);
+            let mut bus = RecordingBus {
+                memory,
+                fetched: Vec::new(),
+                read: Vec::new(),
+            };
+            let step = cpu.step(&mut bus);
+            assert!(matches!(step, Step::Instruction { .. }), "${opcode:02X}");
+            let length = 1 + info.mode.operand_len();
+            let instruction: Vec<u16> = (ORIGIN..ORIGIN + length).collect();
+            assert_eq!(bus.fetched, instruction, "{kind:?} ${opcode:02X}: fetches");
+            assert!(
+                bus.read
+                    .iter()
+                    .all(|address| !instruction.contains(address)),
+                "{kind:?} ${opcode:02X}: data reads {:04X?}",
+                bus.read
+            );
+        }
+    }
+}

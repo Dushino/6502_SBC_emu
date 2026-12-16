@@ -51,7 +51,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 10 | 6551 ACIA (W65C51N) | A5 | done |
 | 11 | VGA4 | A5 | done |
 | 12 | Debugger core, part 1: disassembler, execution control, breakpoints | A8 | done |
-| 13 | Debugger core, part 2: watchpoints, warnings, trace, stopwatch | A8 | planned |
+| 13 | Debugger core, part 2: watchpoints, warnings, trace, stopwatch | A8 | done |
 | 14 | End-to-end test of the G3 machine | A10 | planned |
 | 15 | Serial port | A6 | planned |
 | 16 | Main window and run loop | A9 | planned |

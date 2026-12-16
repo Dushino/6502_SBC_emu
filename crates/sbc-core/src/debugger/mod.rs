@@ -1,10 +1,13 @@
 //! The debugger core (specification, section 9): execution control,
-//! breakpoints, the disassembler and addresses entered by the user.
+//! breakpoints and watchpoints, automatic stops and warnings with the
+//! messages list, the trace, the stopwatch, the disassembler and addresses
+//! entered by the user.
 //!
 //! The [`Debugger`] runs a [`Machine`] for the user interface: it carries
 //! out a [`Command`] (run, step into, step over, step out, run to cursor)
 //! in slices of cycles given by the caller, e.g. once per frame as much as
-//! the real-time pacer allows, and stops at breakpoints.
+//! the real-time pacer allows. It stops at breakpoints, watchpoints and the
+//! events set to stop, writes messages and keeps the trace.
 //!
 //! # Stack frames and processes
 //!
@@ -17,20 +20,29 @@
 
 pub mod breakpoints;
 pub mod disasm;
+pub mod events;
 pub mod location;
+pub mod stopwatch;
+pub mod trace;
+pub mod watchpoints;
 
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
 
-pub use breakpoints::{Breakpoint, BreakpointError, BreakpointId, Breakpoints};
+pub use breakpoints::{Breakpoint, BreakpointId, Breakpoints, PointError};
 pub use disasm::{Instruction, disassemble, disassemble_around, disassemble_from};
+pub use events::{Detail, Event, EventSetting, EventSettings, Message, Messages};
 pub use location::{Location, parse_location};
+pub use stopwatch::Stopwatch;
+pub use trace::{Trace, TraceEntry, TraceKind};
+pub use watchpoints::{WatchKind, Watchpoint, WatchpointId, Watchpoints};
 
-use crate::bus::Bus;
+use crate::bus::{Access, AccessKind, Bus, BusEvent, BusEventKind, DeviceWarningKind, ItemId};
 use crate::cpu::{Halt, Mnemonic, NextStep, Step};
-use crate::machine::Machine;
+use crate::formats::Labels;
+use crate::machine::{EventKind, Machine};
 
 /// What the user asks the debugger to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +95,17 @@ pub enum Stop {
     /// A step command or run to cursor cannot complete: the CPU is stopped
     /// by `STP` until reset.
     CpuStopped,
+    /// An instruction made an access a watchpoint waits for; the
+    /// instruction is executed.
+    Watchpoint {
+        /// The watchpoint.
+        id: WatchpointId,
+        /// The access.
+        access: Access,
+    },
+    /// An event set to stop happened (its message is the newest one); the
+    /// instruction is executed.
+    Event(Event),
 }
 
 /// Result of [`Debugger::run`].
@@ -152,15 +175,31 @@ struct Running {
     resume: Option<(u16, Frame)>,
 }
 
-/// Execution control and breakpoints.
+/// Breakpoints and watchpoints whose labels were lost by a power cycle.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lost {
+    /// Breakpoints without an address now.
+    pub breakpoints: Vec<BreakpointId>,
+    /// Watchpoints without a range now.
+    pub watchpoints: Vec<WatchpointId>,
+}
+
+/// The debugger: execution control, breakpoints, watchpoints, events and
+/// messages, trace and stopwatch.
 #[derive(Debug, Clone, Default)]
 pub struct Debugger {
     breakpoints: Breakpoints,
+    watchpoints: Watchpoints,
+    settings: EventSettings,
+    messages: Messages,
+    trace: Trace,
+    stopwatch: Stopwatch,
     running: Option<Running>,
 }
 
 impl Debugger {
-    /// A paused debugger without breakpoints.
+    /// A paused debugger without breakpoints and watchpoints, with the
+    /// default event settings.
     pub fn new() -> Self {
         Self::default()
     }
@@ -173,6 +212,78 @@ impl Debugger {
     /// The breakpoints, for adding and changing them.
     pub fn breakpoints_mut(&mut self) -> &mut Breakpoints {
         &mut self.breakpoints
+    }
+
+    /// The watchpoints.
+    pub fn watchpoints(&self) -> &Watchpoints {
+        &self.watchpoints
+    }
+
+    /// The watchpoints, for adding and changing them.
+    pub fn watchpoints_mut(&mut self) -> &mut Watchpoints {
+        &mut self.watchpoints
+    }
+
+    /// What every event does.
+    pub fn settings(&self) -> &EventSettings {
+        &self.settings
+    }
+
+    /// What every event does, for changing it.
+    pub fn settings_mut(&mut self) -> &mut EventSettings {
+        &mut self.settings
+    }
+
+    /// The messages list.
+    pub fn messages(&self) -> &Messages {
+        &self.messages
+    }
+
+    /// The messages list, e.g. for clearing it.
+    pub fn messages_mut(&mut self) -> &mut Messages {
+        &mut self.messages
+    }
+
+    /// The trace of the last steps.
+    pub fn trace(&self) -> &Trace {
+        &self.trace
+    }
+
+    /// The trace, e.g. for changing its length.
+    pub fn trace_mut(&mut self) -> &mut Trace {
+        &mut self.trace
+    }
+
+    /// The stopwatch.
+    pub fn stopwatch(&self) -> &Stopwatch {
+        &self.stopwatch
+    }
+
+    /// The stopwatch, for resetting it.
+    pub fn stopwatch_mut(&mut self) -> &mut Stopwatch {
+        &mut self.stopwatch
+    }
+
+    /// After a power cycle (a new machine and new labels): pauses, finds
+    /// the addresses of breakpoints and watchpoints set at labels again,
+    /// empties the trace and starts the stopwatch at cycle 0. Messages,
+    /// settings, breakpoints and watchpoints stay. Returns those whose
+    /// label is gone.
+    pub fn power_cycled(&mut self, labels: &Labels) -> Lost {
+        self.running = None;
+        self.trace.clear();
+        self.stopwatch.reset(0);
+        Lost {
+            breakpoints: self.breakpoints.resolve(labels),
+            watchpoints: self.watchpoints.resolve(labels),
+        }
+    }
+
+    /// Turns the machine's pending events (e.g. after a reset or a change
+    /// by the user) into messages, without stopping. [`Debugger::run`] does
+    /// this itself.
+    pub fn collect_events(&mut self, machine: &mut Machine) {
+        self.report_machine_events(machine);
     }
 
     /// The command being carried out; `None` while paused.
@@ -228,44 +339,186 @@ impl Debugger {
     }
 
     /// Carries out the current command for at least `budget` cycles, or
-    /// until it stops. Does nothing while paused.
+    /// until it stops. Does nothing while paused, except turning pending
+    /// events into messages.
     pub fn run(&mut self, machine: &mut Machine, budget: u64) -> RunReport {
+        self.collect_events(machine);
         let start = machine.cycles();
+        let Some(mut running) = self.running.take() else {
+            return RunReport {
+                cycles: 0,
+                stop: None,
+            };
+        };
+        machine
+            .bus_mut()
+            .set_access_log(self.watchpoints.any_active());
         let mut stop = None;
-        while let Some(running) = &mut self.running {
-            if machine.cycles() - start >= budget {
-                break;
-            }
-            if let Some(reason) = check_before(running, &self.breakpoints, machine) {
-                stop = Some(reason);
-                break;
-            }
-            let frame = current_frame(machine);
-            let step = machine.step();
-            if let Step::Instruction { address, .. } = step
-                && running.resume == Some((address, frame))
-            {
-                running.resume = None;
-            }
-            if let Some(reason) = check_after(&mut running.goal, step, frame, machine) {
-                stop = Some(reason);
+        while machine.cycles() - start < budget {
+            stop = self.step(&mut running, machine);
+            if stop.is_some() {
                 break;
             }
         }
-        if stop.is_some() {
-            self.running = None;
+        machine.bus_mut().set_access_log(false);
+        if stop.is_none() {
+            self.running = Some(running);
         }
         RunReport {
             cycles: machine.cycles() - start,
             stop,
         }
     }
+
+    /// One step of the running command, with everything around it.
+    fn step(&mut self, running: &mut Running, machine: &mut Machine) -> Option<Stop> {
+        let next = machine.next_step();
+        if let Some(stop) = check_before(running, next, &self.breakpoints, machine) {
+            return Some(stop);
+        }
+        let frame = current_frame(machine);
+        let cycle = machine.cycles();
+        let registers = machine.cpu().registers();
+        let bank = machine.bus().selected_bank();
+        // The bytes before the instruction can change them.
+        let bus = machine.bus();
+        let bytes = [0, 1, 2].map(|offset| bus.peek(registers.pc.wrapping_add(offset)));
+        let step = machine.step();
+
+        // The trace.
+        let kind = match step {
+            Step::Instruction { .. } => Some(TraceKind::Instruction { bytes }),
+            Step::Interrupt { kind, .. } => Some(TraceKind::Interrupt(kind)),
+            Step::InvalidOpcode { .. } | Step::Halted { .. } => None,
+        };
+        if let Some(kind) = kind {
+            self.trace.push(TraceEntry {
+                cycle,
+                registers,
+                bank,
+                kind,
+            });
+        }
+        if let Step::Instruction { address, .. } = step
+            && running.resume == Some((address, frame))
+        {
+            running.resume = None;
+        }
+
+        // Watchpoints, events, the goal; the most specific stop wins.
+        let window = machine.bus().bank_window();
+        let watched = machine.bus().accesses().iter().find_map(|access| {
+            self.watchpoints
+                .hit(access, window)
+                .map(|id| Stop::Watchpoint {
+                    id,
+                    access: *access,
+                })
+        });
+        machine.bus_mut().clear_accesses();
+        let event = self.report_machine_events(machine);
+        let event = self.report_step(step, cycle, machine).or(event);
+        let goal = check_after(&mut running.goal, step, frame, machine);
+        match goal {
+            Some(Stop::InvalidOpcode { .. }) => goal,
+            _ => watched.or(event.map(Stop::Event)).or(goal),
+        }
+    }
+
+    /// Writes a message for `event` if set so; returns whether it stops.
+    fn report(&mut self, event: Event, pc: u16, cycle: u64, detail: Detail) -> bool {
+        let setting = self.settings.get(event);
+        if setting.message || setting.stop {
+            self.messages.push(event, pc, cycle, detail);
+        }
+        setting.stop
+    }
+
+    /// Reports the events of the machine (bus events, device warnings);
+    /// returns the first one set to stop.
+    fn report_machine_events(&mut self, machine: &mut Machine) -> Option<Event> {
+        let mut stop = None;
+        for machine_event in machine.take_events() {
+            let (event, detail) = match machine_event.kind {
+                EventKind::Bus(BusEvent { kind, address, .. }) => match kind {
+                    BusEventKind::UnmappedRead => (
+                        Event::UnmappedAccess,
+                        Detail::Access {
+                            kind: AccessKind::Read,
+                            address,
+                        },
+                    ),
+                    BusEventKind::UnmappedWrite => (
+                        Event::UnmappedAccess,
+                        Detail::Access {
+                            kind: AccessKind::Write,
+                            address,
+                        },
+                    ),
+                    BusEventKind::RomWrite => (
+                        Event::RomWrite,
+                        Detail::Access {
+                            kind: AccessKind::Write,
+                            address,
+                        },
+                    ),
+                },
+                EventKind::Device { item, warning } => {
+                    let event = match warning.kind {
+                        DeviceWarningKind::AciaTransmitOverrun => Event::AciaTransmitOverrun,
+                        DeviceWarningKind::AciaUnsupportedBaudRate => {
+                            Event::AciaUnsupportedBaudRate
+                        }
+                    };
+                    let text = format!("{}: {}", device_place(machine.bus(), item), warning);
+                    (event, Detail::Device { item, text })
+                }
+            };
+            if self.report(event, machine_event.pc, machine_event.cycle, detail) && stop.is_none() {
+                stop = Some(event);
+            }
+        }
+        stop
+    }
+
+    /// Reports what the step itself did: an invalid opcode, `STP`, `BRK`;
+    /// returns the event if it is set to stop.
+    fn report_step(&mut self, step: Step, cycle: u64, machine: &Machine) -> Option<Event> {
+        let (event, pc, detail) = match step {
+            Step::InvalidOpcode { address, opcode } => {
+                (Event::InvalidOpcode, address, Detail::Opcode(opcode))
+            }
+            Step::Instruction {
+                address, opcode, ..
+            } => match machine.cpu().kind().opcodes()[usize::from(opcode)].map(|op| op.mnemonic) {
+                Some(Mnemonic::Stp) => (Event::Stp, address, Detail::None),
+                Some(Mnemonic::Brk) => (Event::Brk, address, Detail::None),
+                _ => return None,
+            },
+            Step::Interrupt { .. } | Step::Halted { .. } => return None,
+        };
+        self.report(event, pc, cycle, detail).then_some(event)
+    }
 }
 
-/// Whether the command stops before the next step: at a breakpoint or the
-/// run to cursor target, or because the CPU is stopped by `STP`.
-fn check_before(running: &Running, breakpoints: &Breakpoints, machine: &Machine) -> Option<Stop> {
-    let next = machine.next_step();
+/// Name and addresses of the device added as `item`, e.g.
+/// `6551 ACIA $8100-$81FF`.
+fn device_place(bus: &Bus, item: ItemId) -> String {
+    bus.devices().find(|entry| entry.item == item).map_or_else(
+        || "device".to_string(),
+        |entry| format!("{} {}", entry.device.name(), entry.range),
+    )
+}
+
+/// Whether the command stops before the next step (which will do `next`):
+/// at a breakpoint or the run to cursor target, or because the CPU is
+/// stopped by `STP`.
+fn check_before(
+    running: &Running,
+    next: NextStep,
+    breakpoints: &Breakpoints,
+    machine: &Machine,
+) -> Option<Stop> {
     if next == NextStep::Halted(Halt::Stopped) && running.goal != Goal::None {
         return Some(Stop::CpuStopped);
     }

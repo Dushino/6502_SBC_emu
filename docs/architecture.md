@@ -51,7 +51,7 @@ error.
 | `bus/` | The address space: `Bus`, `BusBuilder`, the `Device` trait, bus events and layout errors |
 | `cpu/` | The CPU: `Cpu`, the `CpuBus` trait, opcode tables, `FlatMemory` for tests |
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
-| `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, the disassembler, `Location` (address or label entered by the user) |
+| `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, `Watchpoints`, events and `Messages`, `Trace`, `Stopwatch`, the disassembler, `Location` (address or label entered by the user) |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
 | `devices/` | Peripheral chips: `Via` (6522), `Acia` (6551); the VGA4 adapter `Vga` (video RAM and picture) |
@@ -137,6 +137,8 @@ through ROM (`$F000-$F7FF` read and written back) is silent.
 | Operation | Purpose |
 | --- | --- |
 | `peek`, `peek_in_bank` | Read without side effects and without events, for the debugger; `peek_in_bank` shows a chosen bank in the window |
+| `fetch` | Like `read`, for the instruction stream: not a data access |
+| `set_access_log(on)`, `accesses()`, `clear_accesses()` | Log of the CPU's data accesses (`Access`: read or write, address, value, selected bank), kept only while the debugger has watchpoints; `peek`, `fetch` and `load` are not logged |
 | `tick(cycles)` | Advances all devices |
 | `irq()` | True while any device requests an interrupt (wired AND of active-low outputs) |
 | `reset()` | RES line: resets devices, selects bank 0; memory and video RAM keep their content |
@@ -195,9 +197,11 @@ is halted.
 
 `CpuKind` selects the CPU: `Nmos6502` or `Wdc65c02`.
 
-The CPU reaches memory only through the `CpuBus` trait (`read`, `write`).
-The machine's `Bus` implements it; `FlatMemory` (64 KiB of plain RAM)
-implements it for tests.
+The CPU reaches memory only through the `CpuBus` trait (`read`, `write`,
+`fetch`). Opcodes and operand bytes, also an immediate operand, are read by
+`fetch`, data by `read`; `fetch` defaults to `read`, the machine's `Bus` tells
+them apart for the watchpoints. `FlatMemory` (64 KiB of plain RAM)
+implements the trait for tests.
 
 ### Instruction tables
 
@@ -397,8 +401,14 @@ executes steps until the budget of cycles is used or the command stops, and
 returns a `RunReport` (cycles, `Stop`). The user interface calls `run` every
 frame with the cycles the `Pacer` allows, so a long step over takes several
 frames; `pause()` abandons the command. A stop pauses the debugger. `Stop`
-is `Done` (the goal was reached), `Breakpoint`, `InvalidOpcode` or
-`CpuStopped` (a step cannot complete after `STP`).
+is `Done` (the goal was reached), `Breakpoint`, `InvalidOpcode`,
+`CpuStopped` (a step cannot complete after `STP`), `Watchpoint` or `Event`.
+
+Around every step `run` also records the trace entry, checks the
+watchpoints against the bus's access log and turns the machine's events
+and the step itself (invalid opcode, `STP`, `BRK`) into messages. When
+several stops come from one step, the invalid opcode wins, then a
+watchpoint, then an event, then the goal.
 
 Before each step the debugger asks `Machine::next_step()`: breakpoints and
 the run to cursor target count only when an instruction is about to be
@@ -438,6 +448,41 @@ stops there with the current bank.
 `parse_location` reads `$8400`, `%1000`, `33792` (as in the configuration),
 or a label with an optional offset (`_CH_PTR+1`). `Location::resolve`
 gives the address with the current labels.
+
+### Watchpoints
+
+`Watchpoints` works like `Breakpoints`, with a range (`start` and an
+optional `end`, both `Location`s) and a `WatchKind` (`Read`, `Write`,
+`Access`). While any watchpoint is active, `run` turns on the bus's access
+log; after each step it looks for the first logged access a watchpoint
+waits for (`hit`, with the bank at the time of the access) and stops with
+the access. Instruction fetches are not logged, so a read watchpoint over
+code does not fire when the code runs.
+
+### Events and messages
+
+`Event` lists the automatic stops and warnings of the specification
+(section 9.3); `EventSettings` holds for each whether it writes a message
+and whether it stops (the invalid opcode always does both). Bus events
+(unmapped read or write, ROM write) and device warnings come from
+`Machine::take_events`; the device warning's text is prefixed by the
+device's name and range. `Messages` keeps the last 1000 `Message`s
+(event, PC, first and last cycle, count, `Detail`); a message equal in
+event, PC and details to one of the last eight is counted there instead.
+`collect_events` turns events that happened outside `run` into messages.
+
+### Trace and stopwatch
+
+`Trace` keeps the last 1000 `TraceEntry`s: cycle, registers and selected
+bank before the step, and either the instruction bytes (read before the
+step, so self-modifying code shows what was executed) or the interrupt
+kind; `instruction(cpu)` disassembles an entry. Waiting after `WAI` is not
+traced. `Stopwatch` counts cycles from its reset; `Stopwatch::micros`
+converts cycles at a clock.
+
+`power_cycled(labels)` is called with the new labels after a power cycle:
+it pauses, resolves breakpoints and watchpoints again (returning those
+lost), empties the trace and starts the stopwatch at 0.
 
 ### Disassembler
 

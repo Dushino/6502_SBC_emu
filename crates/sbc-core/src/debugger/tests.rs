@@ -723,3 +723,480 @@ fn step_out_is_not_ended_by_another_process() {
     assert_eq!(pc(&machine), 0x0403);
     assert_eq!(machine.bus().selected_bank(), Some(1));
 }
+
+// ---------------------------------------------------------------------------
+// Watchpoints
+
+/// ```text
+/// 0200  A9 41     LDA #$41
+/// 0202  8D 00 81  STA $8100
+/// 0205  AD 00 81  LDA $8100
+/// 0208  80 FE     BRA $0208
+/// ```
+const STORE_LOAD: [(u16, &[u8]); 1] = [(
+    0x0200,
+    &[0xA9, 0x41, 0x8D, 0x00, 0x81, 0xAD, 0x00, 0x81, 0x80, 0xFE],
+)];
+
+fn watch(
+    debugger: &mut Debugger,
+    machine: &Machine,
+    start: u16,
+    end: Option<u16>,
+    kind: WatchKind,
+) -> WatchpointId {
+    debugger
+        .watchpoints_mut()
+        .add(
+            Location::Address(start),
+            end.map(Location::Address),
+            kind,
+            None,
+            &Labels::new(),
+            machine.bus(),
+        )
+        .unwrap()
+}
+
+#[test]
+fn write_watchpoint_stops_after_the_instruction() {
+    let mut machine = machine_with(CpuKind::Wdc65c02, &STORE_LOAD);
+    let mut debugger = Debugger::new();
+    let id = watch(&mut debugger, &machine, 0x8100, None, WatchKind::Write);
+    let report = finish(&mut debugger, &mut machine, Command::Run);
+    assert_eq!(
+        report.stop,
+        Some(Stop::Watchpoint {
+            id,
+            access: Access {
+                kind: AccessKind::Write,
+                address: 0x8100,
+                value: 0x41,
+                bank: None
+            }
+        })
+    );
+    assert_eq!(pc(&machine), 0x0205, "the STA is executed");
+    assert!(machine.bus().accesses().is_empty(), "the log is off again");
+
+    debugger.start(Command::Run, &machine);
+    assert_eq!(debugger.run(&mut machine, 1000).stop, None, "the LDA reads");
+}
+
+#[test]
+fn read_and_access_watchpoints() {
+    let mut machine = machine_with(CpuKind::Wdc65c02, &STORE_LOAD);
+    let mut debugger = Debugger::new();
+    watch(&mut debugger, &machine, 0x8100, None, WatchKind::Read);
+    finish(&mut debugger, &mut machine, Command::Run);
+    assert_eq!(pc(&machine), 0x0208, "after the LDA");
+
+    let mut machine = machine_with(CpuKind::Wdc65c02, &STORE_LOAD);
+    let mut debugger = Debugger::new();
+    watch(
+        &mut debugger,
+        &machine,
+        0x8000,
+        Some(0x81FF),
+        WatchKind::Access,
+    );
+    finish(&mut debugger, &mut machine, Command::Run);
+    assert_eq!(pc(&machine), 0x0205, "after the STA");
+    finish(&mut debugger, &mut machine, Command::Run);
+    assert_eq!(pc(&machine), 0x0208, "after the LDA");
+}
+
+#[test]
+fn fetching_instructions_does_not_trigger_read_watchpoints() {
+    let mut machine = machine_with(CpuKind::Wdc65c02, &STORE_LOAD);
+    let mut debugger = Debugger::new();
+    watch(
+        &mut debugger,
+        &machine,
+        0x0200,
+        Some(0x0209),
+        WatchKind::Read,
+    );
+    debugger.start(Command::Run, &machine);
+    assert_eq!(debugger.run(&mut machine, 1000).stop, None);
+}
+
+#[test]
+fn stack_accesses_trigger_watchpoints() {
+    let mut machine = program();
+    let mut debugger = Debugger::new();
+    watch(
+        &mut debugger,
+        &machine,
+        0x0100,
+        Some(0x01FF),
+        WatchKind::Write,
+    );
+    let report = finish(&mut debugger, &mut machine, Command::Run);
+    assert!(matches!(
+        report.stop,
+        Some(Stop::Watchpoint {
+            access: Access {
+                address: 0x01FD,
+                value: 0x02,
+                ..
+            },
+            ..
+        })
+    ));
+    assert_eq!(pc(&machine), 0x0210, "after the JSR");
+}
+
+#[test]
+fn disabled_watchpoint_does_not_stop_and_stops_steps_when_enabled() {
+    let mut machine = program();
+    let mut debugger = Debugger::new();
+    let id = watch(
+        &mut debugger,
+        &machine,
+        0x0100,
+        Some(0x01FF),
+        WatchKind::Write,
+    );
+    debugger.watchpoints_mut().set_enabled(id, false);
+    debugger.start(Command::Run, &machine);
+    assert_eq!(debugger.run(&mut machine, 1000).stop, None);
+
+    let mut machine = program();
+    debugger.watchpoints_mut().set_enabled(id, true);
+    step_into(&mut debugger, &mut machine, 2);
+    let report = finish(&mut debugger, &mut machine, Command::StepOver);
+    assert!(
+        matches!(report.stop, Some(Stop::Watchpoint { .. })),
+        "the JSR writes the stack"
+    );
+}
+
+#[test]
+fn watchpoint_limited_to_a_bank() {
+    // 8300 LDA #1; STA $8200; STA $10; LDA #2; STA $8200; STA $10; BRA *
+    let main: &[u8] = &[
+        0xA9, 0x01, 0x8D, 0x00, 0x82, 0x85, 0x10, 0xA9, 0x02, 0x8D, 0x00, 0x82, 0x85, 0x10, 0x80,
+        0xFE,
+    ];
+    let mut machine = banked_machine(0x8300, &[(0, 0x8300, main)]);
+    let mut debugger = Debugger::new();
+    debugger
+        .watchpoints_mut()
+        .add(
+            Location::Address(0x0010),
+            None,
+            WatchKind::Write,
+            Some(2),
+            &Labels::new(),
+            machine.bus(),
+        )
+        .unwrap();
+    let report = finish(&mut debugger, &mut machine, Command::Run);
+    let Some(Stop::Watchpoint { access, .. }) = report.stop else {
+        panic!("expected a watchpoint, got {:?}", report.stop);
+    };
+    assert_eq!((access.value, access.bank), (2, Some(2)));
+    assert_eq!(pc(&machine), 0x830E);
+}
+
+// ---------------------------------------------------------------------------
+// Events and messages
+
+/// A machine with RAM at `$0000-$7FFF` and ROM at `$F000-$FFFF` holding
+/// `code` at `$F000`, reset vector `$F000`, NMI and IRQ vectors `$F010`
+/// (an `RTI` there), and `device` at `$8100-$81FF` if given.
+fn rom_machine(code: &[u8], device: Option<Box<dyn crate::bus::Device>>) -> Machine {
+    let mut rom = vec![0xEA; 0x1000];
+    rom[..code.len()].copy_from_slice(code);
+    rom[0x010] = 0x40;
+    rom[0xFFA..].copy_from_slice(&[0x10, 0xF0, 0x00, 0xF0, 0x10, 0xF0]);
+    let mut builder = BusBuilder::new();
+    builder.add_ram(range(0x0000, 0x7FFF));
+    if let Some(device) = device {
+        builder.add_device(range(0x8100, 0x81FF), device);
+    }
+    builder.add_rom(range(0xF000, 0xFFFF), rom);
+    Machine::new(CpuKind::Wdc65c02, builder.build().unwrap())
+}
+
+/// ```text
+/// F000  AD 00 90  LDA $9000      ; unmapped read
+/// F003  8D 00 F8  STA $F800      ; write to ROM
+/// F006  8D 00 90  STA $9000      ; unmapped write
+/// F009  00 EA     BRK            ; to the RTI at $F010, back to $F00B
+/// F00B  DB        STP
+/// ```
+const EVENTS: [u8; 12] = [
+    0xAD, 0x00, 0x90, 0x8D, 0x00, 0xF8, 0x8D, 0x00, 0x90, 0x00, 0xEA, 0xDB,
+];
+
+fn texts(debugger: &Debugger) -> Vec<String> {
+    debugger
+        .messages()
+        .iter()
+        .map(|message| format!("${:04X} {}", message.pc, message.text()))
+        .collect()
+}
+
+#[test]
+fn events_write_messages_by_default_without_stopping() {
+    let mut machine = rom_machine(&EVENTS, None);
+    let mut debugger = Debugger::new();
+    debugger.start(Command::Run, &machine);
+    let report = debugger.run(&mut machine, 1000);
+    assert_eq!(report.stop, None, "nothing stops by default");
+    assert_eq!(machine.cpu().halt(), Some(Halt::Stopped));
+    assert_eq!(
+        texts(&debugger),
+        [
+            "$F000 read of $9000, where nothing can be read",
+            "$F003 write to ROM at $F800",
+            "$F006 write to $9000, where nothing is connected",
+            "$F00B STP: the CPU is stopped until reset",
+        ],
+        "no message for BRK by default"
+    );
+    let first = debugger.messages().iter().next().unwrap();
+    assert_eq!(first.cycle, 7, "after the reset sequence");
+    assert_eq!(first.address(), Some(0x9000));
+}
+
+#[test]
+fn events_set_to_stop_stop_after_the_instruction() {
+    let stop = EventSetting {
+        message: true,
+        stop: true,
+    };
+    let cases = [
+        (Event::UnmappedAccess, 0xF003),
+        (Event::RomWrite, 0xF006),
+        (Event::Brk, 0xF010),
+        (Event::Stp, 0xF00C),
+    ];
+    for (event, stopped_at) in cases {
+        let mut machine = rom_machine(&EVENTS, None);
+        let mut debugger = Debugger::new();
+        debugger.settings_mut().set(event, stop);
+        let report = finish(&mut debugger, &mut machine, Command::Run);
+        assert_eq!(report.stop, Some(Stop::Event(event)), "{event:?}");
+        assert_eq!(pc(&machine), stopped_at, "{event:?}");
+        assert_eq!(debugger.messages().last().unwrap().event, event);
+    }
+}
+
+#[test]
+fn events_without_message_are_silent() {
+    let mut machine = rom_machine(&EVENTS, None);
+    let mut debugger = Debugger::new();
+    let quiet = EventSetting {
+        message: false,
+        stop: false,
+    };
+    debugger.settings_mut().set(Event::UnmappedAccess, quiet);
+    debugger.settings_mut().set(Event::RomWrite, quiet);
+    debugger.start(Command::Run, &machine);
+    debugger.run(&mut machine, 1000);
+    assert_eq!(
+        texts(&debugger),
+        ["$F00B STP: the CPU is stopped until reset"]
+    );
+}
+
+#[test]
+fn invalid_opcode_writes_a_message() {
+    let mut machine = machine_with(CpuKind::Nmos6502, &[(0x0200, &[0x02])]);
+    let mut debugger = Debugger::new();
+    finish(&mut debugger, &mut machine, Command::Run);
+    assert_eq!(
+        texts(&debugger),
+        ["$0200 undocumented or reserved opcode $02"]
+    );
+}
+
+#[test]
+fn repeated_warnings_are_counted() {
+    // F000 LDA $9000; BRA $F000
+    let mut machine = rom_machine(&[0xAD, 0x00, 0x90, 0x80, 0xFB], None);
+    let mut debugger = Debugger::new();
+    debugger.start(Command::Run, &machine);
+    debugger.run(&mut machine, 700); // 100 rounds of 7 cycles
+    assert_eq!(debugger.messages().len(), 1);
+    assert_eq!(debugger.messages().last().unwrap().count, 100);
+}
+
+#[test]
+fn device_warnings_name_the_device() {
+    use crate::devices::Acia;
+    use crate::serial::TerminalLink;
+
+    // F000 LDA #$0B; STA $8102 (command: DTR, transmitter on)
+    // F005 LDA #$1F; STA $8103 (control: 19200 baud 8N1)
+    // F00A LDA #'A'; STA $8100; STA $8100 (too early); BRA *
+    let code = [
+        0xA9, 0x0B, 0x8D, 0x02, 0x81, 0xA9, 0x1F, 0x8D, 0x03, 0x81, 0xA9, 0x41, 0x8D, 0x00, 0x81,
+        0x8D, 0x00, 0x81, 0x80, 0xFE,
+    ];
+    let (link, _buffer) = TerminalLink::new();
+    let acia = Box::new(Acia::new(1_000_000, Box::new(link)));
+    let mut machine = rom_machine(&code, Some(acia));
+    let mut debugger = Debugger::new();
+    debugger.settings_mut().set(
+        Event::AciaTransmitOverrun,
+        EventSetting {
+            message: true,
+            stop: true,
+        },
+    );
+    let report = finish(&mut debugger, &mut machine, Command::Run);
+    assert_eq!(report.stop, Some(Stop::Event(Event::AciaTransmitOverrun)));
+    assert_eq!(pc(&machine), 0xF012, "after the second STA");
+    let message = debugger.messages().last().unwrap();
+    assert_eq!(message.pc, 0xF00F);
+    assert!(
+        message
+            .text()
+            .starts_with("6551 ACIA $8100-$81FF: byte $41 written"),
+        "{}",
+        message.text()
+    );
+}
+
+#[test]
+fn events_outside_a_run_become_messages_without_a_stop() {
+    let mut machine = rom_machine(&EVENTS, None);
+    let mut debugger = Debugger::new();
+    debugger.settings_mut().set(
+        Event::UnmappedAccess,
+        EventSetting {
+            message: true,
+            stop: true,
+        },
+    );
+    machine.step(); // LDA $9000, not through the debugger
+    debugger.collect_events(&mut machine);
+    assert_eq!(debugger.messages().len(), 1);
+    assert!(!debugger.is_running());
+}
+
+// ---------------------------------------------------------------------------
+// Trace, stopwatch, power cycle
+
+#[test]
+fn trace_keeps_instructions_and_interrupts_with_the_registers_before() {
+    let mut machine = program();
+    let mut debugger = Debugger::new();
+    step_into(&mut debugger, &mut machine, 2);
+    machine.trigger_nmi();
+    step_into(&mut debugger, &mut machine, 2);
+
+    let entries: Vec<&TraceEntry> = debugger.trace().iter().collect();
+    assert_eq!(entries.len(), 4);
+    let kind = CpuKind::Wdc65c02;
+    let texts: Vec<String> = entries
+        .iter()
+        .map(|entry| match entry.instruction(kind) {
+            Some(instruction) => instruction.text(&Labels::new()),
+            None => format!("{:?}", entry.kind),
+        })
+        .collect();
+    assert_eq!(texts, ["CLI", "LDA #$01", "Interrupt(Nmi)", "INC $10"]);
+    assert_eq!(entries[1].registers.a, 0, "A before LDA");
+    assert_eq!(entries[2].registers.pc, 0x0203, "where the NMI came");
+    assert_eq!(entries[0].cycle, 7);
+    assert_eq!(entries[1].cycle, 9);
+}
+
+#[test]
+fn trace_keeps_the_bytes_before_the_instruction_changed_them() {
+    // 0200 INC $0201 -- increments its own operand
+    let mut machine = machine_with(CpuKind::Wdc65c02, &[(0x0200, &[0xEE, 0x01, 0x02])]);
+    let mut debugger = Debugger::new();
+    step_into(&mut debugger, &mut machine, 1);
+    let entry = debugger.trace().iter().next().unwrap();
+    assert_eq!(
+        entry.kind,
+        TraceKind::Instruction {
+            bytes: [0xEE, 0x01, 0x02]
+        }
+    );
+    assert_eq!(machine.bus().peek(0x0201), 0x02, "changed afterwards");
+}
+
+#[test]
+fn waiting_is_not_traced() {
+    let wai = [(0x0200, [0x58, 0xCB, 0xEA].as_slice())];
+    let mut machine = machine_with(CpuKind::Wdc65c02, &wai);
+    let mut debugger = Debugger::new();
+    debugger.start(Command::Run, &machine);
+    debugger.run(&mut machine, 100);
+    assert_eq!(debugger.trace().len(), 2, "CLI and WAI only");
+}
+
+#[test]
+fn stopwatch_measures_between_two_points() {
+    let mut machine = program();
+    let mut debugger = Debugger::new();
+    debugger.stopwatch_mut().reset(machine.cycles());
+    finish(
+        &mut debugger,
+        &mut machine,
+        Command::RunTo {
+            address: 0x0206,
+            bank: None,
+        },
+    );
+    // CLI 2, LDA 2, JSR 6, INX 2, JSR 6, INY 2, RTS 6, INX 2, RTS 6
+    assert_eq!(debugger.stopwatch().elapsed(machine.cycles()), 34);
+}
+
+#[test]
+fn power_cycle_keeps_points_and_finds_labels_again() {
+    let mut machine = program();
+    let mut debugger = Debugger::new();
+    let mut labels = Labels::new();
+    labels.add("sub2", 0x0220);
+    labels.add("counter", 0x0010);
+    let breakpoint = debugger
+        .breakpoints_mut()
+        .add(
+            parse_location("sub2").unwrap(),
+            None,
+            &labels,
+            machine.bus(),
+        )
+        .unwrap();
+    let watchpoint = debugger
+        .watchpoints_mut()
+        .add(
+            parse_location("counter").unwrap(),
+            None,
+            WatchKind::Write,
+            None,
+            &labels,
+            machine.bus(),
+        )
+        .unwrap();
+    debugger.start(Command::Run, &machine);
+    debugger.run(&mut machine, 5);
+    debugger.stopwatch_mut().reset(5);
+    assert!(!debugger.trace().is_empty());
+
+    let mut rebuilt = Labels::new();
+    rebuilt.add("sub2", 0x0221);
+    let lost = debugger.power_cycled(&rebuilt);
+    assert_eq!(
+        lost,
+        Lost {
+            breakpoints: vec![],
+            watchpoints: vec![watchpoint]
+        }
+    );
+    assert!(!debugger.is_running());
+    assert!(debugger.trace().is_empty());
+    assert_eq!(debugger.stopwatch().elapsed(7), 7);
+    assert_eq!(
+        debugger.breakpoints().get(breakpoint).unwrap().address,
+        Some(0x0221)
+    );
+}

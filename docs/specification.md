@@ -403,6 +403,11 @@ decided much later (section 14).
   have changed.
 - **Watchpoint:** stops after an instruction that reads, writes or accesses
   (reads or writes) a given address or address range, e.g. a write to `$8100`.
+  Only data accesses count, including the stack and the interrupt vectors;
+  fetching the instruction (opcode and operand bytes, also an immediate
+  operand) does not. Like a breakpoint, a watchpoint may be limited to one
+  bank of the `MBANK` window and finds its addresses again after a power
+  cycle.
 - Each can be enabled, disabled and deleted; all are listed in one panel.
 
 ### 9.3 Automatic stops and warnings
@@ -410,7 +415,7 @@ decided much later (section 14).
 | Event | Default |
 | --- | --- |
 | Undocumented or reserved opcode | always stops |
-| `STP` executed | CPU halted until reset |
+| `STP` executed | CPU halted until reset; message |
 | ACIA transmit overrun | warning, stop optional |
 | ACIA baud rate not supported by the serial device | warning |
 | Access to an unmapped address | warning, stop optional |
@@ -419,6 +424,14 @@ decided much later (section 14).
 
 Warnings are written to the **messages** panel with the PC, the address and
 the cycle count.
+
+- For every event except the invalid opcode, both the message and the stop
+  can be switched on and off; the defaults are those of the table (`BRK`
+  writes no message by default). A stop comes after the instruction that
+  caused the event, and its message is always written.
+- A message repeated by a loop (same event, PC and address) is counted in
+  the earlier message instead of filling the list. The list keeps the last
+  1000 messages.
 
 ### 9.4 Labels
 
@@ -444,9 +457,12 @@ the cycle count.
   CPU view (with the currently selected bank) or a chosen bank.
 - **Stack:** page 1 around S.
 - **Cycle counter:** total cycles since power-on, and a resettable stopwatch
-  for measuring the time between two points (in cycles and microseconds).
+  for measuring the time between two points (in cycles and microseconds; the
+  microseconds at `CLOCK`, or at 1 MHz without it, as for the peripherals).
 - **Trace:** the last executed instructions (e.g. 1000), to see how the
-  program got to the current point.
+  program got to the current point. Each entry shows the instruction as its
+  bytes were before it was executed, the registers before it and the cycle
+  count; interrupts are listed too, the waiting after `WAI` is not.
 - **Messages:** warnings and errors (section 9.3).
 
 ## 10. Loading programs
@@ -487,7 +503,9 @@ the cycle count.
 - **Power cycle** (*File → Power cycle*): reloads ROM files, labels and
   programs from the configuration and the command line, initialises RAM and
   video RAM as at power-on and resets the machine. Use it after rebuilding the
-  BIOS.
+  BIOS. Breakpoints, watchpoints, event settings and messages stay;
+  breakpoints and watchpoints set at labels take their new addresses. The
+  trace is emptied and the stopwatch starts at 0.
 - Closing the main window ends the emulator.
 
 ## 12. Messages and errors

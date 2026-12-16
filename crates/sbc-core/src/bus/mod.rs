@@ -23,7 +23,7 @@ mod tests;
 pub use builder::BusBuilder;
 pub use device::{Device, DeviceWarning, DeviceWarningKind};
 pub use error::{ItemId, MapError, MapErrorKind};
-pub use event::{BusEvent, BusEventKind};
+pub use event::{Access, AccessKind, BusEvent, BusEventKind};
 pub use load::LoadError;
 
 use crate::address::AddressRange;
@@ -121,6 +121,8 @@ pub struct Bus {
     /// The VGA adapter, if the layout has at least one VGA area.
     vga: Option<VgaPort>,
     events: Vec<BusEvent>,
+    /// Data accesses of the CPU, while the debugger needs them.
+    access_log: Option<Vec<Access>>,
 }
 
 impl Bus {
@@ -151,8 +153,18 @@ impl Bus {
     }
 
     /// Reads a byte as the CPU does: device reads may have side effects;
-    /// reading an unmapped address returns `$FF` and records an event.
+    /// reading an unmapped address returns `$FF` and records an event. The
+    /// read is a data access (see [`Bus::fetch`]).
     pub fn read(&mut self, address: u16) -> u8 {
+        let value = self.fetch(address);
+        self.log(AccessKind::Read, address, value);
+        value
+    }
+
+    /// Reads a byte of the instruction stream (an opcode or operand): like
+    /// [`Bus::read`], but not recorded in the access log, so watchpoints see
+    /// data accesses only.
+    pub fn fetch(&mut self, address: u16) -> u8 {
         let (index, offset) = self.locate(address);
         match &self.regions[index].kind {
             RegionKind::Ram(memory) => memory[offset],
@@ -194,6 +206,7 @@ impl Bus {
     /// unmapped addresses have no effect there and record an event, unless
     /// a VGA area listens to them.
     pub fn write(&mut self, address: u16, value: u8) {
+        self.log(AccessKind::Write, address, value);
         let heard = self.vga_listen(address, value);
         let (index, offset) = self.locate(address);
         match &mut self.regions[index].kind {
@@ -316,6 +329,42 @@ impl Bus {
         }
         for device in &mut self.devices {
             device.reset();
+        }
+    }
+
+    /// Records a data access if the access log is on.
+    fn log(&mut self, kind: AccessKind, address: u16, value: u8) {
+        if let Some(log) = &mut self.access_log {
+            log.push(Access {
+                kind,
+                address,
+                value,
+                bank: self.banks.as_ref().map(|banks| banks.selected),
+            });
+        }
+    }
+
+    /// Turns the log of the CPU's data accesses on or off (off at power-on;
+    /// the debugger turns it on while it has watchpoints). Turning it off
+    /// discards the log.
+    pub fn set_access_log(&mut self, on: bool) {
+        match (on, &self.access_log) {
+            (true, None) => self.access_log = Some(Vec::new()),
+            (false, Some(_)) => self.access_log = None,
+            _ => {}
+        }
+    }
+
+    /// The data accesses logged since the last [`Bus::clear_accesses`];
+    /// empty while the log is off.
+    pub fn accesses(&self) -> &[Access] {
+        self.access_log.as_deref().unwrap_or_default()
+    }
+
+    /// Empties the access log.
+    pub fn clear_accesses(&mut self) {
+        if let Some(log) = &mut self.access_log {
+            log.clear();
         }
     }
 

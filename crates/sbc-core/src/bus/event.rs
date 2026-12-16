@@ -24,3 +24,28 @@ pub struct BusEvent {
     /// The value read (as returned to the CPU) or written.
     pub value: u8,
 }
+
+/// Direction of a data access of the CPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AccessKind {
+    /// The CPU read a byte.
+    Read,
+    /// The CPU wrote a byte.
+    Write,
+}
+
+/// A data access of the CPU, recorded for the debugger's watchpoints when
+/// the access log is on (see [`Bus::set_access_log`](super::Bus::set_access_log)).
+/// Reads of the instruction stream (opcodes and operands) are not data
+/// accesses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Access {
+    /// Read or write.
+    pub kind: AccessKind,
+    /// The address.
+    pub address: u16,
+    /// The value read or written.
+    pub value: u8,
+    /// The bank selected by `MBANK` at the time; `None` without `MBANK`.
+    pub bank: Option<u8>,
+}

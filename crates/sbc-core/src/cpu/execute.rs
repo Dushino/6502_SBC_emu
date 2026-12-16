@@ -201,7 +201,7 @@ impl Cpu {
                 // address and only then reads the high byte.
                 let low = self.fetch(bus);
                 self.push_word(bus, self.pc);
-                let high = bus.read(self.pc);
+                let high = bus.fetch(self.pc);
                 self.pc = u16::from_le_bytes([low, high]);
             }
             Rts => {
@@ -302,7 +302,7 @@ impl Cpu {
 
     /// Reads the byte at PC and advances PC.
     fn fetch(&mut self, bus: &mut impl CpuBus) -> u8 {
-        let value = bus.read(self.pc);
+        let value = bus.fetch(self.pc);
         self.pc = self.pc.wrapping_add(1);
         value
     }
@@ -386,7 +386,12 @@ impl Cpu {
     fn load(&mut self, bus: &mut impl CpuBus, info: OpInfo) -> (u8, u32) {
         let (address, crossed) = self.effective_address(bus, info.mode);
         let extra = u32::from(info.page_penalty && crossed);
-        (bus.read(address), extra)
+        let value = if info.mode == AddressingMode::Immediate {
+            bus.fetch(address)
+        } else {
+            bus.read(address)
+        };
+        (value, extra)
     }
 
     fn store(&mut self, bus: &mut impl CpuBus, mode: AddressingMode, value: u8) {

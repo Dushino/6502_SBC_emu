@@ -19,15 +19,25 @@ use crate::bus::Bus;
 
 /// Memory as seen by the CPU.
 pub trait CpuBus {
-    /// Reads a byte; may have side effects in peripherals.
+    /// Reads a byte of data; may have side effects in peripherals.
     fn read(&mut self, address: u16) -> u8;
     /// Writes a byte.
     fn write(&mut self, address: u16, value: u8);
+    /// Reads a byte of the instruction stream: an opcode or an operand. The
+    /// same as [`CpuBus::read`], but a bus may tell the two apart (the
+    /// debugger's watchpoints count data accesses only).
+    fn fetch(&mut self, address: u16) -> u8 {
+        self.read(address)
+    }
 }
 
 impl CpuBus for Bus {
     fn read(&mut self, address: u16) -> u8 {
         Bus::read(self, address)
+    }
+
+    fn fetch(&mut self, address: u16) -> u8 {
+        Bus::fetch(self, address)
     }
 
     fn write(&mut self, address: u16, value: u8) {
@@ -344,7 +354,7 @@ impl Cpu {
         }
 
         let address = self.pc;
-        let opcode = bus.read(address);
+        let opcode = bus.fetch(address);
         let Some(info) = self.kind.opcodes()[usize::from(opcode)] else {
             return Step::InvalidOpcode { address, opcode };
         };

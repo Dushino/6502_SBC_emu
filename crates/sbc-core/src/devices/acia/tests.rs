@@ -157,7 +157,7 @@ fn writing_too_early_is_a_transmit_overrun() {
     assert_eq!(warnings[0].kind, DeviceWarningKind::AciaTransmitOverrun);
     assert_eq!(
         warnings[0].message,
-        "ACIA: byte $42 written 2191 cycles before the previous byte was sent; \
+        "byte $42 written 2191 cycles before the previous byte was sent; \
          the real W65C51N corrupts it"
     );
     assert_eq!(link.borrow().sent, b"AB", "the byte is still sent");

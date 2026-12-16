@@ -330,7 +330,7 @@ impl Device for Acia {
                     self.warnings.push(DeviceWarning {
                         kind: DeviceWarningKind::AciaTransmitOverrun,
                         message: format!(
-                            "ACIA: byte ${value:02X} written {} cycles before the previous \
+                            "byte ${value:02X} written {} cycles before the previous \
                              byte was sent; the real W65C51N corrupts it",
                             self.tx_remaining
                         ),

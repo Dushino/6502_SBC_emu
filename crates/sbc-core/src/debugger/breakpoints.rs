@@ -34,11 +34,18 @@ pub struct Breakpoint {
     pub address: Option<u16>,
 }
 
-/// Why a breakpoint could not be added.
+/// Why a breakpoint or watchpoint could not be added.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BreakpointError {
+pub enum PointError {
     /// The label is not known.
     UnknownLabel(String),
+    /// The end of a range lies before its start.
+    EndBeforeStart {
+        /// Start of the range.
+        start: u16,
+        /// End of the range.
+        end: u16,
+    },
     /// A bank was given, but the machine has no `MBANK`.
     NoBankSwitch,
     /// The bank does not exist.
@@ -48,39 +55,80 @@ pub enum BreakpointError {
         /// Number of banks.
         bank_count: usize,
     },
-    /// A bank was given for an address outside the `MBANK` window.
+    /// A bank was given for addresses outside the `MBANK` window.
     OutsideWindow {
-        /// The address.
-        address: u16,
+        /// The addresses.
+        range: AddressRange,
         /// The window.
         window: AddressRange,
     },
-    /// The same breakpoint exists already.
-    Duplicate(BreakpointId),
+    /// The same breakpoint or watchpoint exists already.
+    Duplicate,
 }
 
-impl fmt::Display for BreakpointError {
+impl fmt::Display for PointError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BreakpointError::UnknownLabel(name) => write!(f, "unknown label `{name}`"),
-            BreakpointError::NoBankSwitch => {
+            PointError::UnknownLabel(name) => write!(f, "unknown label `{name}`"),
+            PointError::EndBeforeStart { start, end } => {
+                write!(f, "the end ${end:04X} lies before the start ${start:04X}")
+            }
+            PointError::NoBankSwitch => {
                 write!(f, "a bank was given, but the machine has no MBANK")
             }
-            BreakpointError::BankOutOfRange { bank, bank_count } => write!(
+            PointError::BankOutOfRange { bank, bank_count } => write!(
                 f,
                 "bank {bank} does not exist; MBANK has {bank_count} banks (0-{})",
                 bank_count - 1
             ),
-            BreakpointError::OutsideWindow { address, window } => write!(
-                f,
-                "${address:04X} is outside the MBANK window {window}; a bank applies only there"
-            ),
-            BreakpointError::Duplicate(_) => write!(f, "this breakpoint exists already"),
+            PointError::OutsideWindow { range, window } => {
+                let what = if range.size() == 1 {
+                    format!("${:04X} is outside", range.start())
+                } else {
+                    format!("{range} is not entirely inside")
+                };
+                write!(
+                    f,
+                    "{what} the MBANK window {window}; a bank applies only there"
+                )
+            }
+            PointError::Duplicate => write!(f, "the same one exists already"),
         }
     }
 }
 
-impl std::error::Error for BreakpointError {}
+impl std::error::Error for PointError {}
+
+/// Resolves a location to an address; an unknown label is an error.
+pub(super) fn resolve(location: &Location, labels: &Labels) -> Result<u16, PointError> {
+    location.resolve(labels).ok_or_else(|| match location {
+        Location::Label { name, .. } => PointError::UnknownLabel(name.clone()),
+        Location::Address(_) => unreachable!("an address always resolves"),
+    })
+}
+
+/// Checks a bank condition for `range`: the machine has `MBANK`, the bank
+/// exists and the range lies in the window.
+pub(super) fn check_bank(
+    bank: Option<u8>,
+    range: AddressRange,
+    bus: &Bus,
+) -> Result<(), PointError> {
+    let Some(bank) = bank else {
+        return Ok(());
+    };
+    let window = bus.bank_window().ok_or(PointError::NoBankSwitch)?;
+    if usize::from(bank) >= bus.bank_count() {
+        return Err(PointError::BankOutOfRange {
+            bank,
+            bank_count: bus.bank_count(),
+        });
+    }
+    if !(window.contains(range.start()) && window.contains(range.end())) {
+        return Err(PointError::OutsideWindow { range, window });
+    }
+    Ok(())
+}
 
 /// All breakpoints, in the order they were added.
 #[derive(Debug, Clone, Default)]
@@ -104,29 +152,16 @@ impl Breakpoints {
         bank: Option<u8>,
         labels: &Labels,
         bus: &Bus,
-    ) -> Result<BreakpointId, BreakpointError> {
-        let address = location.resolve(labels).ok_or_else(|| match &location {
-            Location::Label { name, .. } => BreakpointError::UnknownLabel(name.clone()),
-            Location::Address(_) => unreachable!("an address always resolves"),
-        })?;
-        if let Some(bank) = bank {
-            let window = bus.bank_window().ok_or(BreakpointError::NoBankSwitch)?;
-            if usize::from(bank) >= bus.bank_count() {
-                return Err(BreakpointError::BankOutOfRange {
-                    bank,
-                    bank_count: bus.bank_count(),
-                });
-            }
-            if !window.contains(address) {
-                return Err(BreakpointError::OutsideWindow { address, window });
-            }
-        }
-        if let Some(existing) = self
+    ) -> Result<BreakpointId, PointError> {
+        let address = resolve(&location, labels)?;
+        let single = AddressRange::new(address, address).expect("one address");
+        check_bank(bank, single, bus)?;
+        if self
             .list
             .iter()
-            .find(|breakpoint| breakpoint.location == location && breakpoint.bank == bank)
+            .any(|breakpoint| breakpoint.location == location && breakpoint.bank == bank)
         {
-            return Err(BreakpointError::Duplicate(existing.id));
+            return Err(PointError::Duplicate);
         }
         let id = BreakpointId(self.next_id);
         self.next_id += 1;
@@ -324,10 +359,10 @@ mod tests {
     fn the_same_breakpoint_is_added_once() {
         let bus = banked_bus();
         let mut list = Breakpoints::new();
-        let id = list.add(label("TASK"), Some(1), &labels(), &bus).unwrap();
+        list.add(label("TASK"), Some(1), &labels(), &bus).unwrap();
         assert_eq!(
             list.add(label("TASK"), Some(1), &labels(), &bus),
-            Err(BreakpointError::Duplicate(id))
+            Err(PointError::Duplicate)
         );
         // Another bank, or the address instead of the label, is another one.
         list.add(label("TASK"), Some(2), &labels(), &bus).unwrap();
