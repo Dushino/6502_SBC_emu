@@ -108,7 +108,7 @@ peripherals, and the files loaded at power-on.
 | --- | --- | --- |
 | `CPU 6502` or `CPU 65C02` | The CPU: MOS 6502 (NMOS) or WDC 65C02. | mandatory |
 | `CLOCK <frequency>` | The CPU clock; the emulator keeps real time. Written as `6.125MHz`, `6.125 MHz`, `500kHz` or `6125000` (hertz). Without it, the timing of peripherals (e.g. ACIA bit times) assumes 1 MHz. | maximum speed |
-| `VGA_SCALE <n>` | Size of the VGA window: one VGA pixel as n × n screen pixels, 1 to 8. | 2 |
+| `VGA_SCALE <n>` | Size of the VGA window: one VGA pixel as n × n screen pixels, 1 to 8. The scale chosen in the window is remembered (section 3.6); `VGA_SCALE` applies at the first start and again when it is changed here. | 2 |
 | `LABELS <file>` | Debugger labels from `ld65 -Ln`. May be repeated. | — |
 | `LOAD <file.com> [BANK <n>]` | Load an Atari `.com` program at power-on. `BANK` is required when the machine has `MBANK` and not allowed otherwise. May be repeated. | — |
 
@@ -393,8 +393,10 @@ Every peripheral of the configuration has its own window (*View* menu),
 titled with its type and address range, e.g. `6522 VIA ($8000-$80FF)`.
 
 **VGA4 (320 x 240).** The picture of the VGA adapter, made anew in every
-frame from its video RAM. *Scale* enlarges it by a whole factor (1 to 8;
-the default is `VGA_SCALE`); the pixels stay sharp. A picture larger than
+frame from its video RAM. *Scale* enlarges it by a whole factor (1 to 8);
+the pixels stay sharp. The scale is remembered with the window layout of the
+configuration: the next start uses it again, unless `VGA_SCALE` in the
+configuration was changed meanwhile (then the new `VGA_SCALE` applies). A picture larger than
 the window can be scrolled, or drag the window out of the main window and
 enlarge it.
 

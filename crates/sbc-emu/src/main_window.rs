@@ -14,7 +14,7 @@ use sbc_host::HostSerialPorts;
 use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
 use crate::controls::{Control, ShortcutKey, control_for_key};
 use crate::disassembly_panel::{DisassemblyPanel, Request};
-use crate::layout::{WindowGeometry, layout_file, settings_home, window_file};
+use crate::layout::{SavedScale, WindowFile, layout_file, settings_home, window_file};
 use crate::load_dialog::LoadDialog;
 use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
@@ -516,15 +516,17 @@ pub fn run(options: &RunOptions) -> Outcome {
         || config.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
-    let geometry_file = layout.as_deref().map(window_file);
-    let geometry = geometry_file
+    let window_path = layout.as_deref().map(window_file);
+    let saved = window_path
         .as_ref()
         .and_then(|file| std::fs::read_to_string(file).ok())
-        .and_then(|text| WindowGeometry::parse(&text));
+        .map(|text| WindowFile::parse(&text))
+        .unwrap_or_default();
+    let vga_scale = SavedScale::choose(saved.vga_scale, setup.config.vga_scale);
     let settings = WindowSettings {
         title: format!("sbc-emu - {name}"),
         size: (1280, 800),
-        geometry,
+        geometry: saved.geometry,
         layout_file: layout,
         max_frames: options.max_frames,
         screenshot: options.screenshot.clone(),
@@ -540,10 +542,19 @@ pub fn run(options: &RunOptions) -> Outcome {
         started,
         saved_layout,
     );
+    window.peripherals.set_vga_scale(vga_scale);
     match platform::run(&settings, &mut window) {
         Ok(finished) => {
-            if let (Some(file), Some(geometry)) = (&geometry_file, finished.geometry)
-                && let Err(error) = std::fs::write(file, geometry.to_text())
+            let file = WindowFile {
+                // A minimised window keeps the place it had.
+                geometry: finished.geometry.or(saved.geometry),
+                vga_scale: window.peripherals.vga_scale().map(|scale| SavedScale {
+                    scale,
+                    configured: window.session.config().vga_scale,
+                }),
+            };
+            if let (Some(path), Some(text)) = (&window_path, file.to_text())
+                && let Err(error) = std::fs::write(path, text)
             {
                 stderr.push_str(&format!(
                     "warning: the window position is not saved: {error}\n"

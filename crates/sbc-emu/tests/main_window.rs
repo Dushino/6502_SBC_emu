@@ -215,14 +215,38 @@ fn the_main_window_opens_where_it_was_closed() {
         SettingsDir(std::env::temp_dir().join(format!("sbc-emu-geometry-{}", std::process::id())));
     run_and_read_layout(&settings);
     let file = &saved_files(&settings, "window")[0];
-    // It fits on the screen of SDL's offscreen driver (1024 × 768).
-    let saved = "x=50\ny=40\nwidth=800\nheight=600\nmaximized=0\n";
+    // It fits on the screen of SDL's offscreen driver (1024 × 768); the
+    // VGA window was set to 5 while the configuration said 3.
+    let saved = "x=50\ny=40\nwidth=800\nheight=600\nmaximized=0\n\
+                 vga_scale=5\nvga_scale_config=3\n";
     std::fs::write(file, saved).unwrap();
     run_and_read_layout(&settings);
     assert_eq!(
         std::fs::read_to_string(file).unwrap(),
         saved,
-        "opened at the saved place and size, saved again unchanged"
+        "opened at the saved place, size and scale, saved again unchanged"
+    );
+}
+
+#[test]
+fn a_changed_vga_scale_of_the_configuration_wins() {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-scale-{}", std::process::id())));
+    run_and_read_layout(&settings);
+    let file = &saved_files(&settings, "window")[0];
+    assert!(
+        std::fs::read_to_string(file)
+            .unwrap()
+            .ends_with("vga_scale=3\nvga_scale_config=3\n"),
+        "the scale of the configuration at the first start"
+    );
+    // Saved when the configuration said 2; it says 3 now.
+    std::fs::write(file, "vga_scale=6\nvga_scale_config=2\n").unwrap();
+    run_and_read_layout(&settings);
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(
+        text.ends_with("vga_scale=3\nvga_scale_config=3\n"),
+        "{text}"
     );
 }
 

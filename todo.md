@@ -35,6 +35,9 @@ Every new bug or requirement is written here first and only then worked on.
       picks one. The search ignores upper and lower case. Limit the list to a sensible number of
       entries, so that typing a single letter (e.g. `a`) does not flood it; but an exact match
       (a label named `a`) must still be found and shown. (Author, 2026-12-16.)
+- [ ] A bash script that builds the program into one executable file. The manual shows how to call
+      `sbc-emu <config-file> ...`, but there is no such program to call yet, only
+      `cargo run -p sbc-emu -- ...`; the script closes that gap. (Author, 2026-12-16.)
 
 ## Environment
 
@@ -52,11 +55,15 @@ _Nothing pending._
 
 ## Bugs
 
-- [ ] The VGA window does not remember its scale: after a restart it is `VGA_SCALE` of the
-      configuration again. (Author, 2026-12-16.) It should be saved per configuration with the
-      layout (e.g. in the `.window` file).
+_None open._
 
 ## Done
+
+- [x] Bug (author, 2026-12-16): the VGA window did not remember its scale. It is now saved in the
+      `.window` file of the configuration (`vga_scale`), with `VGA_SCALE` at that time
+      (`vga_scale_config`): the saved scale is used unless `VGA_SCALE` was changed in the
+      configuration since. Dear ImGui's `.ini` cannot hold own settings in dear-imgui-rs.
+      Smoke tests in `tests/main_window.rs`; manual check UI-4, step 3a
 
 - [x] Plan step 24, the last one: 6526 CIA (as the MOS chip behaves; no data sheet in the author's
       projects): ports with PB6/PB7 timer outputs, timers A and B, time of day with alarm, serial

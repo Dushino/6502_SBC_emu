@@ -138,6 +138,7 @@ on the VGA picture are patterns.
 | 1 | Look at the window | *VGA4 (320 x 240)* in front of *Memory* on the right; at the bottom the tabs *Messages* (in front), *6551 ACIA ($8100-$81FF)*, *6522 VIA ($8000-$80FF)*, *MBANK ($8200-$82FF)*, *Trace*, *Breakpoints* |
 | 2 | Look at the VGA picture | Top left the title `G3 TEST` as yellow-on-blue patterns, the rest of the screen light patterns on dark teal; the pixels are sharp squares |
 | 3 | Move *Scale* to 1, then to 4 | The picture shrinks to 320 × 240 pixels, then grows to 1280 × 960 (scroll bars appear) |
+| 3a | Close the emulator and start it again | *Scale* is still 4 (added after a bug report, 2026-12-16) |
 | 4 | Drag the VGA tab out of the main window and enlarge it | A separate desktop window with the picture, still updated |
 | 5 | Open the *6551 ACIA* tab | Registers, `Line 19200 baud, 8N1`, `Device terminal`, an empty text area and the input line |
 | 6 | Click the input line and type `Hello` | `Hello` appears in the text area (the echo of the test program), the input line stays empty; five new patterns appear in row 2 of the VGA picture |

@@ -119,7 +119,7 @@ SER-1).
 | `cia_window.rs` | The CIA window: CNT, SP, PC, FLAG under the ports, what the timers and the serial port do (`line_texts`, `timer_text`), the time of day (`tod_text`), registers |
 | `port_window.rs` | `PORT_IN`: switches and push-buttons (`input_value`: a held push-button inverts its switch), set into the port every frame, also while the window is hidden; `PORT_OUT`: LEDs |
 | `mbank_window.rs` | The selected bank (`bank_row`) |
-| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui) and `….window` (position, size and maximised state of the main window, `WindowGeometry`, which Dear ImGui does not keep); whether a saved position lies on a screen |
+| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui) and `….window` (`WindowFile`: position, size and maximised state of the main window, `WindowGeometry`, and the VGA scale with `VGA_SCALE` at the time, `SavedScale`; Dear ImGui keeps neither); whether a saved position lies on a screen; which VGA scale to start with (`SavedScale::choose`) |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
 
 The logic of the window lives in modules without drawing (`session`,

@@ -425,7 +425,9 @@ decided much later (section 14).
   `$00` (black). The font is loaded from the optional font file (exactly
   2048 bytes), otherwise all `$00`. Reset does not change video RAM.
 - **Window:** shows the picture at about 60 frames per second, scaled by an
-  integer factor (`VGA_SCALE`, changeable in the window).
+  integer factor (`VGA_SCALE`, changeable in the window). The scale chosen
+  in the window is saved with the layout and used at the next start, unless
+  `VGA_SCALE` was changed in the configuration since.
 
 ## 8. Speed and timing
 
@@ -583,8 +585,9 @@ the cycle count.
   display and the ACIA terminal. Every window can be dragged out of the main
   window and becomes a separate desktop window, or docked back into it
   (Dear ImGui multi-viewport and docking).
-- **Layout** (window positions, sizes, docking, and the position, size and
-  maximised state of the main window) is saved per configuration file and
+- **Layout** (window positions, sizes, docking, the position, size and
+  maximised state of the main window, and the VGA scale) is saved per
+  configuration file and
   restored at the next start. The layout files are kept in the
   user's settings directory (`~/.config/sbc-emu/layouts/` on Linux), not
   next to the configuration.

@@ -48,6 +48,16 @@ impl VgaWindow {
         &self.key
     }
 
+    /// The scale of the picture.
+    pub fn scale(&self) -> u32 {
+        self.scale
+    }
+
+    /// Sets the scale of the picture (1 to [`MAX_VGA_SCALE`]).
+    pub fn set_scale(&mut self, scale: u32) {
+        self.scale = scale.clamp(1, MAX_VGA_SCALE);
+    }
+
     /// Deletes the texture.
     ///
     /// # Safety
@@ -106,6 +116,18 @@ impl VgaWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_scale_stays_in_its_range() {
+        let mut window = VgaWindow::new(3);
+        assert_eq!(window.scale(), 3);
+        window.set_scale(5);
+        assert_eq!(window.scale(), 5);
+        window.set_scale(0);
+        assert_eq!(window.scale(), 1);
+        window.set_scale(99);
+        assert_eq!(window.scale(), MAX_VGA_SCALE);
+    }
 
     #[test]
     fn picture_sizes() {

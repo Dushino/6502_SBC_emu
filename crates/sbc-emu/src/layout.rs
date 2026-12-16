@@ -2,7 +2,8 @@
 //! section 11), in the user's settings directory: per configuration file a
 //! Dear ImGui settings file with the panels, e.g.
 //! `~/.config/sbc-emu/layouts/Ex65C02SBC_G3-1a2b3c4d5e6f7a8b.ini`, and a
-//! file with the position and size of the main window (`….window`).
+//! file with the position and size of the main window and the scale of the
+//! VGA window (`….window`), which Dear ImGui does not keep.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -33,8 +34,8 @@ pub fn layout_file(home: &Path, config: &Path) -> PathBuf {
         .join(format!("{stem}-{hash:016x}.ini"))
 }
 
-/// The file with the main window's position and size, next to the layout
-/// file `layout` (same name, extension `window`).
+/// The file with the main window's position and size and the VGA scale,
+/// next to the layout file `layout` (same name, extension `window`).
 pub fn window_file(layout: &Path) -> PathBuf {
     layout.with_extension("window")
 }
@@ -101,6 +102,75 @@ pub struct Placement {
     pub height: u32,
     /// Whether the window opens maximised.
     pub maximized: bool,
+}
+
+/// The scale of the VGA window as saved: the one chosen in the window, and
+/// `VGA_SCALE` of the configuration when it was saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedScale {
+    /// The scale chosen in the window.
+    pub scale: u32,
+    /// `VGA_SCALE` of the configuration at that time.
+    pub configured: u32,
+}
+
+impl SavedScale {
+    /// The scale to start with when the configuration says `configured`:
+    /// the saved one, unless `VGA_SCALE` was changed in the configuration
+    /// since (then the configuration wins).
+    pub fn choose(saved: Option<SavedScale>, configured: u32) -> u32 {
+        match saved {
+            Some(saved) if saved.configured == configured => saved.scale,
+            _ => configured,
+        }
+    }
+}
+
+/// What a `.window` file holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WindowFile {
+    /// The main window.
+    pub geometry: Option<WindowGeometry>,
+    /// The VGA window.
+    pub vga_scale: Option<SavedScale>,
+}
+
+impl WindowFile {
+    /// Reads the text of a window file; what is missing or not valid is
+    /// `None`.
+    pub fn parse(text: &str) -> Self {
+        let value = |key: &str| {
+            text.lines()
+                .filter_map(|line| line.split_once('='))
+                .find(|(name, _)| name.trim() == key)
+                .and_then(|(_, value)| value.trim().parse::<u32>().ok())
+        };
+        let vga_scale = value("vga_scale")
+            .zip(value("vga_scale_config"))
+            .map(|(scale, configured)| SavedScale { scale, configured });
+        Self {
+            geometry: WindowGeometry::parse(text),
+            vga_scale,
+        }
+    }
+
+    /// The text of a window file; `None` if there is nothing to save.
+    pub fn to_text(self) -> Option<String> {
+        if self.geometry.is_none() && self.vga_scale.is_none() {
+            return None;
+        }
+        let mut text = self
+            .geometry
+            .map(WindowGeometry::to_text)
+            .unwrap_or_default();
+        if let Some(saved) = self.vga_scale {
+            text.push_str(&format!(
+                "vga_scale={}\nvga_scale_config={}\n",
+                saved.scale, saved.configured
+            ));
+        }
+        Some(text)
+    }
 }
 
 impl WindowGeometry {
@@ -398,5 +468,53 @@ mod tests {
     fn fnv1a_reference_values() {
         assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
+    }
+
+    #[test]
+    fn the_vga_scale_is_kept_with_the_window() {
+        let file = WindowFile {
+            geometry: Some(WindowGeometry {
+                x: 10,
+                y: 20,
+                width: 800,
+                height: 600,
+                maximized: false,
+            }),
+            vga_scale: Some(SavedScale {
+                scale: 4,
+                configured: 3,
+            }),
+        };
+        let text = file.to_text().unwrap();
+        assert!(
+            text.ends_with("vga_scale=4\nvga_scale_config=3\n"),
+            "{text}"
+        );
+        assert_eq!(WindowFile::parse(&text), file);
+    }
+
+    #[test]
+    fn a_window_file_of_an_older_version_has_no_scale() {
+        let file = WindowFile::parse("x=1\ny=2\nwidth=800\nheight=600\nmaximized=0\n");
+        assert!(file.geometry.is_some());
+        assert_eq!(file.vga_scale, None);
+        let only_scale = WindowFile::parse("vga_scale=2\nvga_scale_config=3\n");
+        assert_eq!(only_scale.geometry, None);
+        assert_eq!(
+            only_scale.to_text().unwrap(),
+            "vga_scale=2\nvga_scale_config=3\n"
+        );
+        assert_eq!(WindowFile::default().to_text(), None, "nothing to save");
+    }
+
+    #[test]
+    fn the_saved_scale_unless_vga_scale_was_changed() {
+        let saved = Some(SavedScale {
+            scale: 5,
+            configured: 3,
+        });
+        assert_eq!(SavedScale::choose(saved, 3), 5, "chosen in the window");
+        assert_eq!(SavedScale::choose(saved, 2), 2, "VGA_SCALE changed since");
+        assert_eq!(SavedScale::choose(None, 3), 3, "first start");
     }
 }

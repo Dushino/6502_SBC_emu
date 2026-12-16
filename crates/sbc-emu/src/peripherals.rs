@@ -75,6 +75,19 @@ impl Peripherals {
         }
     }
 
+    /// The scale of the VGA window, if there is one.
+    pub fn vga_scale(&self) -> Option<u32> {
+        self.vga.as_ref().map(VgaWindow::scale)
+    }
+
+    /// Sets the scale of the VGA window, e.g. the one saved with the
+    /// layout.
+    pub fn set_vga_scale(&mut self, scale: u32) {
+        if let Some(window) = &mut self.vga {
+            window.set_scale(scale);
+        }
+    }
+
     /// The key of the VGA window, if there is one.
     pub fn vga_key(&self) -> Option<&WindowKey> {
         self.vga.as_ref().map(VgaWindow::key)
