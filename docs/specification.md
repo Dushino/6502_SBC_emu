@@ -108,7 +108,10 @@ the file name and line number and the emulator exits with a non-zero exit code.
   otherwise the configuration is rejected. The register is selected by the low
   address bits, as on real hardware.
 - **Overlaps** are errors, with these exceptions:
-  - VGA areas may overlay RAM or ROM (section 7.9).
+  - VGA areas may overlay RAM (also `RAM BANK` and the `MBANK` window), ROM
+    or unused addresses, but not devices, the `MBANK` register or each other
+    (section 7.9). Like devices, they must be aligned to their size `$800`
+    and repeat over a larger range.
   - The banked window of `MBANK` may overlay a `RAM` area; inside the window
     the banked memory wins.
 - More devices of the same type may be present (e.g. two ACIAs), except
@@ -194,8 +197,8 @@ To test the machine without the bank 0 mirror, the line
 - The content is read from a binary file. The file is used from byte
   `OFFSET` (default 0); the remaining length must equal the size of the
   range, otherwise the configuration is rejected.
-- Writes are ignored. A write to ROM that is not covered by `VGA_FONT` is
-  reported as a warning (section 9.3).
+- Writes are ignored. A write to ROM that is not covered by a VGA area (in
+  practice `VGA_FONT`) is reported as a warning (section 9.3).
 
 ### 6.3 Bank switching (`MBANK`)
 
@@ -334,11 +337,15 @@ decided much later (section 14).
   | `VGA_BG` | Background colour per character | `$000–$4AF` |
   | `VGA_FONT` | 256 characters × 8 bytes; byte = one row, bit 7 = leftmost pixel | all |
 
-- **Colours:** one byte per colour, bits `BBGGGRRR`.
+- **Colours:** one byte per colour, bits `BBGGGRRR`. The levels of each
+  component are spread evenly from black to full intensity (8 levels of red
+  and green, 4 of blue), as by the resistor ladder of VGA4.
 - **Bus behaviour:** VGA areas only listen to writes. A write goes both to the
   VGA video RAM and to the RAM under the area (if any). Reads are served by
-  the RAM or ROM under the area. VGA4's internal registers (`$8304–$8306`)
-  are not emulated.
+  the RAM or ROM under the area; a VGA area over unused addresses reads like
+  an unmapped address. A write heard by a VGA area is never reported as a
+  write to ROM or to an unmapped address. VGA4's internal registers
+  (`$8304–$8306`) are not emulated.
 - **Content at power-on:** text `$00`, foreground `$FF` (white), background
   `$00` (black). The font is loaded from the optional font file (exactly
   2048 bytes), otherwise all `$00`. Reset does not change video RAM.
@@ -388,7 +395,7 @@ decided much later (section 14).
 | ACIA transmit overrun | warning, stop optional |
 | ACIA baud rate not supported by the serial device | warning |
 | Access to an unmapped address | warning, stop optional |
-| Write to ROM (outside `VGA_FONT`) | warning, stop optional |
+| Write to ROM (outside the VGA areas) | warning, stop optional |
 | `BRK` executed | runs normally, stop optional |
 
 Warnings are written to the **messages** panel with the PC, the address and
@@ -428,8 +435,11 @@ the cycle count.
 - **Bank:** every load names a RAM bank. Segments are written as if that bank
   were selected; the bank select register itself is not changed. Without
   `MBANK` in the configuration the bank is not given.
+- **VGA areas:** a segment in a VGA area over RAM also reaches the VGA video
+  RAM, as a CPU write would.
 - **Errors:** a segment that touches ROM, a peripheral or an unmapped address
-  rejects the whole file; nothing is loaded.
+  rejects the whole file; nothing is loaded. A VGA area does not change
+  this: what counts is the memory under it.
 - **Three ways to load:**
   1. command line `--load <file.com>:<bank>`,
   2. configuration file `LOAD <file.com> BANK <n>`,

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
 use crate::devices::{Acia, Via};
-use crate::formats::{Labels, parse_com, parse_labels, rom_content};
+use crate::formats::{Labels, parse_com, parse_font, parse_labels, rom_content};
 use crate::machine::Machine;
 use crate::serial::TerminalLink;
 
@@ -142,6 +142,24 @@ pub fn power_on(
                 window,
             } => {
                 builder.add_bank_switch(*register, *mask, *window);
+            }
+            MapItem::Vga { range, area, font } => {
+                let content = match font {
+                    None => None,
+                    Some(file) => Some(
+                        files
+                            .read(&file.resolved)
+                            .map_err(|error| error.to_string())
+                            .and_then(|bytes| parse_font(&bytes).map_err(|e| e.to_string()))
+                            .map_err(|message| {
+                                config_error(
+                                    Some(item.line),
+                                    format!("font file `{}`: {message}", file.written),
+                                )
+                            })?,
+                    ),
+                };
+                builder.add_vga_area(*range, *area, content);
             }
             MapItem::Device { range, kind } => {
                 let clock_hz = config.clock_hz.unwrap_or(NOMINAL_CLOCK_HZ);
@@ -320,6 +338,12 @@ pub fn summary(setup: &MachineSetup) -> String {
                     range.start(),
                     format!("{range}  {}{connection}", kind.name()),
                 ));
+            }
+            MapItem::Vga { range, area, font } => {
+                let font = font
+                    .as_ref()
+                    .map_or(String::new(), |file| format!(", font {}", file.written));
+                lines.push((range.start(), format!("{range}  {}{font}", area.name())));
             }
         }
     }

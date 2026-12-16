@@ -1,10 +1,11 @@
 //! Building the bus: items of the address space and their validation.
 
 use crate::address::AddressRange;
+use crate::devices::vga::{AREA_SIZE, Vga, VgaArea};
 
 use super::device::Device;
 use super::error::{ItemId, MapError, MapErrorKind};
-use super::{Banks, Bus, Region, RegionKind};
+use super::{Banks, Bus, Region, RegionKind, VgaPort};
 
 /// Name of the banked window of `MBANK` in messages.
 const WINDOW_NAME: &str = "MBANK window";
@@ -13,9 +14,18 @@ const WINDOW_NAME: &str = "MBANK window";
 enum ItemKind {
     Ram,
     Rom(Vec<u8>),
-    BankSwitch { mask: u8, window: AddressRange },
-    BankMirror { bank: u8 },
+    BankSwitch {
+        mask: u8,
+        window: AddressRange,
+    },
+    BankMirror {
+        bank: u8,
+    },
     Device(Box<dyn Device>),
+    Vga {
+        area: VgaArea,
+        content: Option<Box<[u8; AREA_SIZE]>>,
+    },
 }
 
 /// One item of the address space, as added to the builder.
@@ -33,6 +43,7 @@ impl Item {
             ItemKind::BankSwitch { .. } => "MBANK".to_string(),
             ItemKind::BankMirror { bank } => format!("RAM BANK {bank}"),
             ItemKind::Device(device) => device.name().to_string(),
+            ItemKind::Vga { area, .. } => area.name().to_string(),
         }
     }
 }
@@ -40,10 +51,14 @@ impl Item {
 /// How an area may share addresses with other areas.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AreaKind {
-    /// Plain RAM: the `MBANK` window may lie over it.
+    /// Plain RAM: the `MBANK` window and VGA areas may lie over it.
     Ram,
-    /// The `MBANK` window: may lie over plain RAM.
+    /// The `MBANK` window: may lie over plain RAM; VGA areas may lie over it.
     Window,
+    /// ROM or `RAM BANK`: VGA areas may lie over it.
+    Memory,
+    /// A VGA area: may lie over any memory.
+    Listener,
     /// Anything else: must not share addresses.
     Exclusive,
 }
@@ -60,9 +75,13 @@ struct Area {
 impl Area {
     /// Whether the two areas may share addresses.
     fn may_overlap(&self, other: &Area) -> bool {
+        use AreaKind::{Listener, Memory, Ram, Window};
         matches!(
             (self.kind, other.kind),
-            (AreaKind::Ram, AreaKind::Window) | (AreaKind::Window, AreaKind::Ram)
+            (Ram, Window)
+                | (Window, Ram)
+                | (Listener, Ram | Window | Memory)
+                | (Ram | Window | Memory, Listener)
         )
     }
 }
@@ -120,6 +139,23 @@ impl BusBuilder {
         self.add(range, ItemKind::Device(device))
     }
 
+    /// Adds an area of the VGA adapter. It listens to writes: a write goes
+    /// to the VGA video RAM and to the memory under the area, if any. It
+    /// may lie over RAM, ROM, `RAM BANK`, the `MBANK` window or unmapped
+    /// addresses. Like a device, it repeats over its range, which must be
+    /// aligned to `$800` and a multiple of it. Each area may be added once.
+    ///
+    /// `content` is the power-on content of the area's video RAM (e.g. a
+    /// font file); `None` keeps the default of [`VgaArea::power_on_value`].
+    pub fn add_vga_area(
+        &mut self,
+        range: AddressRange,
+        area: VgaArea,
+        content: Option<Box<[u8; AREA_SIZE]>>,
+    ) -> ItemId {
+        self.add(range, ItemKind::Vga { area, content })
+    }
+
     /// Checks the layout and builds the bus in its power-on state.
     pub fn build(self) -> Result<Bus, MapError> {
         self.validate()?;
@@ -130,6 +166,7 @@ impl BusBuilder {
     fn validate(&self) -> Result<(), MapError> {
         let mut areas: Vec<Area> = Vec::new();
         let mut bank_switch: Option<(ItemId, u8, AddressRange)> = None;
+        let mut vga_areas: Vec<(VgaArea, ItemId)> = Vec::new();
 
         for (index, item) in self.items.iter().enumerate() {
             let id = ItemId(index);
@@ -144,8 +181,20 @@ impl BusBuilder {
                         }));
                     }
                 }
-                ItemKind::Device(device) => check_device_range(item.range, device.as_ref())
-                    .map_err(|kind| MapError { item: id, kind })?,
+                ItemKind::Device(device) => {
+                    let register_count = device.register_count();
+                    if !register_count.is_power_of_two() {
+                        return Err(error(MapErrorKind::DeviceSize { register_count }));
+                    }
+                    check_repeated_range(item.range, register_count).map_err(error)?;
+                }
+                ItemKind::Vga { area, .. } => {
+                    check_repeated_range(item.range, AREA_SIZE as u16).map_err(error)?;
+                    if let Some(&(_, other)) = vga_areas.iter().find(|(seen, _)| seen == area) {
+                        return Err(error(MapErrorKind::SecondVgaArea { area: *area, other }));
+                    }
+                    vga_areas.push((*area, id));
+                }
                 ItemKind::BankSwitch { mask, window } => {
                     if mask & mask.wrapping_add(1) != 0 {
                         return Err(error(MapErrorKind::InvalidBankMask(*mask)));
@@ -161,10 +210,11 @@ impl BusBuilder {
             let mut new_areas = vec![Area {
                 item: id,
                 range: item.range,
-                kind: if matches!(item.kind, ItemKind::Ram) {
-                    AreaKind::Ram
-                } else {
-                    AreaKind::Exclusive
+                kind: match item.kind {
+                    ItemKind::Ram => AreaKind::Ram,
+                    ItemKind::Rom(_) | ItemKind::BankMirror { .. } => AreaKind::Memory,
+                    ItemKind::Vga { .. } => AreaKind::Listener,
+                    ItemKind::BankSwitch { .. } | ItemKind::Device(_) => AreaKind::Exclusive,
                 },
                 name: item.name(),
             }];
@@ -228,6 +278,7 @@ impl BusBuilder {
         let mut devices: Vec<Box<dyn Device>> = Vec::new();
         let mut device_places = Vec::new();
         let mut banks = None;
+        let mut vga: Option<VgaPort> = None;
 
         let mut place = |regions: &mut Vec<Region>, range: AddressRange, kind| {
             let index = u16::try_from(regions.len()).expect("fewer than 65536 regions");
@@ -241,6 +292,20 @@ impl BusBuilder {
         };
 
         for (index, item) in self.items.into_iter().enumerate() {
+            if let ItemKind::Vga { area, content } = item.kind {
+                // A listener: the region under it stays as it is.
+                let port = vga.get_or_insert_with(|| VgaPort {
+                    areas: vec![None; 0x10000].into_boxed_slice(),
+                    vga: Vga::new(),
+                });
+                for address in item.range.addresses() {
+                    port.areas[usize::from(address)] = Some(area);
+                }
+                if let Some(content) = content {
+                    port.vga.set_area(area, &content);
+                }
+                continue;
+            }
             let kind = match item.kind {
                 ItemKind::Ram => RegionKind::Ram(vec![0; item.range.size() as usize]),
                 ItemKind::Rom(content) => RegionKind::Rom(content),
@@ -258,6 +323,7 @@ impl BusBuilder {
                         register_mask,
                     }
                 }
+                ItemKind::Vga { .. } => unreachable!("handled above"),
             };
             place(&mut regions, item.range, kind);
         }
@@ -272,18 +338,15 @@ impl BusBuilder {
             devices,
             device_places,
             banks,
+            vga,
             events: Vec::new(),
         }
     }
 }
 
-/// Checks that a device fits its range: power-of-two size, aligned start,
-/// range size a multiple of the device size.
-fn check_device_range(range: AddressRange, device: &dyn Device) -> Result<(), MapErrorKind> {
-    let register_count = device.register_count();
-    if !register_count.is_power_of_two() {
-        return Err(MapErrorKind::DeviceSize { register_count });
-    }
+/// Checks that something of `register_count` bytes (a power of two) can
+/// repeat over `range`: aligned start, range size a multiple of its size.
+fn check_repeated_range(range: AddressRange, register_count: u16) -> Result<(), MapErrorKind> {
     if !range.start().is_multiple_of(register_count) {
         return Err(MapErrorKind::Misaligned {
             start: range.start(),

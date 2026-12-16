@@ -76,10 +76,12 @@ impl Bus {
 
     /// Loads program segments into RAM, as if bank `bank` were selected;
     /// the bank select register is not changed. `bank` must be given when
-    /// the machine has `MBANK` and must be `None` when it has not.
+    /// the machine has `MBANK` and must be `None` when it has not. A byte
+    /// in a VGA area reaches the VGA video RAM too, as a CPU write would.
     ///
     /// Everything is checked first: if any segment touches ROM, a device or
-    /// an unmapped address, nothing is loaded.
+    /// an unmapped address, nothing is loaded. A VGA area does not change
+    /// that: what counts is the memory under it.
     pub fn load(&mut self, segments: &[Segment], bank: Option<u8>) -> Result<(), LoadError> {
         match (&self.banks, bank) {
             (Some(_), None) => return Err(LoadError::BankRequired),
@@ -109,6 +111,7 @@ impl Bus {
         for segment in segments {
             for (address, &value) in segment.range().addresses().zip(&segment.data) {
                 self.store(address, value, bank.unwrap_or(0));
+                self.vga_listen(address, value);
             }
         }
         Ok(())
@@ -137,6 +140,7 @@ impl Bus {
 #[cfg(test)]
 mod tests {
     use crate::bus::{Bus, BusBuilder};
+    use crate::devices::VgaArea;
     use crate::formats::Segment;
     use crate::test_support::{FakeDevice, range};
 
@@ -246,6 +250,53 @@ mod tests {
         );
         plain.load(&[segment(0x0300, &[7])], None).unwrap();
         assert_eq!(plain.peek(0x0300), 7);
+    }
+
+    /// [`g3_bus`] with VGA text over `RAM BANK 0` and the VGA font over ROM.
+    fn g3_vga_bus() -> Bus {
+        let (device, _) = FakeDevice::boxed();
+        let mut builder = BusBuilder::new();
+        builder.add_bank_switch(range(0x8200, 0x82FF), 0x07, range(0x0000, 0x3FFF));
+        builder.add_bank_mirror(range(0x4000, 0x7FFF), 0);
+        builder.add_device(range(0x8000, 0x80FF), device);
+        builder.add_rom(range(0x8400, 0xFFFF), vec![0xEA; 0x7C00]);
+        builder.add_vga_area(range(0x6800, 0x6FFF), VgaArea::Text, None);
+        builder.add_vga_area(range(0x2000, 0x27FF), VgaArea::Background, None);
+        builder.add_vga_area(range(0xF000, 0xF7FF), VgaArea::Font, None);
+        builder.build().unwrap()
+    }
+
+    #[test]
+    fn segment_in_a_vga_area_reaches_video_ram() {
+        let mut bus = g3_vga_bus();
+        bus.load(&[segment(0x67FF, b"*HI")], Some(4)).unwrap();
+        assert_eq!(bus.peek(0x6800), b'H', "RAM BANK 0 under the area");
+        assert_eq!(bus.peek(0x6801), b'I');
+        let text = bus.vga().unwrap().area(VgaArea::Text);
+        assert_eq!(&text[..2], b"HI");
+        assert_eq!(text[0x7FF], 0x00, "$67FF is outside the area");
+    }
+
+    #[test]
+    fn segment_in_a_vga_area_over_the_window_reaches_video_ram_from_any_bank() {
+        // As if the CPU wrote it with bank 5 selected: VGA4 hears the
+        // address, whatever the bank.
+        let mut bus = g3_vga_bus();
+        bus.load(&[segment(0x2003, &[0xC0])], Some(5)).unwrap();
+        assert_eq!(bus.peek_in_bank(0x2003, 5), Some(0xC0));
+        assert_eq!(bus.peek_in_bank(0x2003, 0), Some(0x00));
+        assert_eq!(bus.vga().unwrap().area(VgaArea::Background)[3], 0xC0);
+    }
+
+    #[test]
+    fn segment_in_the_vga_font_over_rom_is_rejected() {
+        let mut bus = g3_vga_bus();
+        let error = bus.load(&[segment(0xF000, &[0xFF])], Some(0)).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "segment $F000-$F000: address $F000 is ROM, not RAM"
+        );
+        assert_eq!(bus.vga().unwrap().area(VgaArea::Font)[0], 0x00);
     }
 
     #[test]

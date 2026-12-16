@@ -49,7 +49,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 8 | Configuration file and command line | A3 | done |
 | 9 | 6522 VIA, part 1: ports, timers, interrupts | A5 | done |
 | 10 | 6551 ACIA (W65C51N) | A5 | done |
-| 11 | VGA4 | A5 | planned |
+| 11 | VGA4 | A5 | done |
 | 12 | Debugger core, part 1: disassembler, execution control, breakpoints | A8 | planned |
 | 13 | Debugger core, part 2: watchpoints, warnings, trace, stopwatch | A8 | planned |
 | 14 | End-to-end test of the G3 machine | A10 | planned |
@@ -330,7 +330,8 @@ All of this phase lives in `sbc-core` and runs without a window.
 
 **Goal:** the emulator does the job it was made for.
 
-- A G3 configuration file in the repository (`configs/`).
+- A G3 configuration file in the repository (`hw_cfg/Ex65C02SBC_G3.cfg`,
+  added by the author during step 11).
 - The author runs the real BIOS with the ESP32 connected; problems found go
   into `todo.md` and are fixed.
 - **Documentation:** `docs/manual.md` complete for everything implemented;

@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 11 of the plan: VGA4
+- [ ] Step 12 of the plan: debugger core, part 1 (disassembler, execution control, breakpoints)
 
 ## Environment
 
@@ -23,7 +23,10 @@ _Nothing pending._
 
 ## Bugs
 
-_None open._
+- [ ] `hw_cfg/Ex65C02SBC_G3.cfg` (added by the author): relative paths are taken from the directory
+      of the configuration file (`hw_cfg/`), so `../Ex65C02SBC_G3/BIOS/out/bios.0` and
+      `../Ex65C02SBC_G3/BIOS/out/bios.lbl` point into the emulator repository, where they do not
+      exist. They need `../../Ex65C02SBC_G3/...`. Waiting for the author's consent to change the file.
 
 ## Done
 
@@ -35,6 +38,9 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 11: VGA4 (`sbc-core::devices::Vga`: video RAM, picture, palette), VGA areas as
+      write listeners on the bus (also for program loading), `VGA_TEXT`, `VGA_FG`, `VGA_BG`,
+      `VGA_FONT [<font-file>]` in the configuration; `--ui-test` uses the core palette
 - [x] Plan step 10: 6551 ACIA W65C51N (`sbc-core::devices::Acia`), serial link interface and
       terminal back end (`sbc-core::serial`), device warnings, `ACIA` in the configuration
 - [x] Plan step 9: 6522 VIA part 1 (`sbc-core::devices::Via`: ports, timers, interrupts),

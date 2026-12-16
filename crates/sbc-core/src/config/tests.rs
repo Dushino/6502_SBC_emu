@@ -210,8 +210,16 @@ fn error_messages_name_the_file_and_line() {
             "/machines/g3.cfg:2: unknown type `RAMM`; types: RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
         ),
         (
-            "CPU 6502\n$6800-$6FFF VGA_TEXT",
-            "/machines/g3.cfg:2: VGA_TEXT is not implemented yet (plan step 11)",
+            "CPU 6502\n$8000-$80FF PORT_IN",
+            "/machines/g3.cfg:2: PORT_IN is not implemented yet (plan step 22)",
+        ),
+        (
+            "CPU 6502\n$6800-$6FFF VGA_TEXT font.bin",
+            "/machines/g3.cfg:2: unexpected `font.bin` at the end of the line",
+        ),
+        (
+            "CPU 6502\n$F000-$F7FF VGA_FONT font.bin extra",
+            "/machines/g3.cfg:2: unexpected `extra` at the end of the line",
         ),
         (
             "CPU 6502\n$8100-$81FF ACIA BAUD 19200",
@@ -677,4 +685,171 @@ fn serial_devices_come_later() {
         power_on_error(&options(), &files),
         "/machines/g3.cfg:2: serial device `/dev/ttyUSB0`: serial devices are not implemented yet (plan step 15); leave out the device to use the terminal"
     );
+}
+
+// ---------------------------------------------------------------------------
+// VGA areas
+
+/// A 2048-byte font where every byte is its offset times 3.
+fn font_file() -> Vec<u8> {
+    (0..2048).map(|i| (i * 3) as u8).collect()
+}
+
+/// The reference machine with the VGA areas (specification, section 4.5).
+const G3_VGA: &str = "\
+CPU 65C02
+$8200 - $82FF MBANK $07 $0000 - $3FFF
+$4000 - $7FFF RAM BANK 0
+$8400 - $FFFF ROM ../bios/bios.0 OFFSET $0400
+$6800 - $6FFF VGA_TEXT
+$7000 - $77FF vga_fg
+$7800 - $7FFF VGA_BG
+$F000 - $F7FF VGA_FONT \"fonts/8x8 font.bin\" ; quoted, with a space
+";
+
+#[test]
+fn vga_areas_are_parsed() {
+    use crate::devices::VgaArea;
+
+    let config = parse(G3_VGA).unwrap();
+    let vga: Vec<(AddressRange, VgaArea, Option<String>)> = config
+        .items
+        .iter()
+        .filter_map(|item| match &item.value {
+            MapItem::Vga { range, area, font } => Some((
+                *range,
+                *area,
+                font.as_ref().map(|file| file.written.clone()),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        vga,
+        [
+            (range(0x6800, 0x6FFF), VgaArea::Text, None),
+            (range(0x7000, 0x77FF), VgaArea::Foreground, None),
+            (range(0x7800, 0x7FFF), VgaArea::Background, None),
+            (
+                range(0xF000, 0xF7FF),
+                VgaArea::Font,
+                Some("fonts/8x8 font.bin".to_string())
+            ),
+        ]
+    );
+    assert_eq!(
+        parse("CPU 6502\n$F000-$F7FF VGA_FONT").unwrap().items[0].value,
+        MapItem::Vga {
+            range: range(0xF000, 0xF7FF),
+            area: VgaArea::Font,
+            font: None
+        },
+        "the font file is optional"
+    );
+}
+
+/// [`g3_files`] with the configuration [`G3_VGA`], using `font_line` as the
+/// `VGA_FONT` line.
+fn g3_vga_files(font_line: &str) -> MemoryFiles {
+    let mut files = g3_files();
+    let text: String = G3_VGA
+        .lines()
+        .map(|line| {
+            if line.contains("VGA_FONT") {
+                font_line
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    files.add(CONFIG_FILE, text);
+    files.add("/machines/fonts/font.bin", font_file());
+    files
+}
+
+#[test]
+fn vga_font_file_is_the_power_on_font() {
+    use crate::devices::VgaArea;
+
+    let files = g3_vga_files("$F000 - $F7FF VGA_FONT fonts/font.bin");
+    let setup = power_on(&options(), &files).unwrap();
+    let vga = setup.machine.bus().vga().unwrap();
+    assert_eq!(vga.area(VgaArea::Font)[..], font_file()[..]);
+    assert_eq!(vga.area(VgaArea::Foreground)[0], 0xFF);
+    let text = summary(&setup);
+    assert!(text.contains("  $6800-$6FFF  VGA_TEXT\n"), "{text}");
+    assert!(text.contains("  $7000-$77FF  VGA_FG\n"), "{text}");
+    assert!(text.contains("  $7800-$7FFF  VGA_BG\n"), "{text}");
+    assert!(
+        text.contains("  $F000-$F7FF  VGA_FONT, font fonts/font.bin\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn vga_font_without_a_file_starts_empty() {
+    use crate::devices::VgaArea;
+
+    let files = g3_vga_files("$F000 - $F7FF VGA_FONT");
+    let setup = power_on(&options(), &files).unwrap();
+    let vga = setup.machine.bus().vga().unwrap();
+    assert!(vga.area(VgaArea::Font).iter().all(|&byte| byte == 0));
+    assert!(summary(&setup).contains("  $F000-$F7FF  VGA_FONT\n"));
+}
+
+#[test]
+fn vga_errors_name_the_line() {
+    let cases = [
+        (
+            "$F000 - $F7FF VGA_FONT fonts/none.bin",
+            "/machines/g3.cfg:8: font file `fonts/none.bin`: file not found",
+        ),
+        (
+            "$F000 - $F7FF VGA_FONT ../bios/bios.0",
+            "/machines/g3.cfg:8: font file `../bios/bios.0`: a font file must have 2048 bytes (256 characters of 8 bytes), this one has 32768",
+        ),
+        (
+            "$F800 - $FFFF VGA_TEXT",
+            "/machines/g3.cfg:8: only one VGA_TEXT is allowed",
+        ),
+        (
+            "$F400 - $FBFF VGA_FONT",
+            "/machines/g3.cfg:8: start address $F400 is not aligned to the device size $0800",
+        ),
+        (
+            "$8000 - $87FF VGA_FONT",
+            "/machines/g3.cfg:8: overlaps MBANK $8200-$82FF",
+        ),
+    ];
+    for (font_line, message) in cases {
+        let files = g3_vga_files(font_line);
+        assert_eq!(
+            power_on_error(&options(), &files),
+            message,
+            "line: {font_line}"
+        );
+    }
+}
+
+#[test]
+fn program_loaded_into_a_vga_area_reaches_video_ram() {
+    use crate::devices::VgaArea;
+
+    let mut files = g3_vga_files("$F000 - $F7FF VGA_FONT");
+    // One segment "HI" at $6800-$6801.
+    files.add(
+        "/tmp/hello.com",
+        vec![0xFF, 0xFF, 0x00, 0x68, 0x01, 0x68, b'H', b'I'],
+    );
+    let mut options = options();
+    options.loads.push(CommandLineLoad {
+        file: PathBuf::from("/tmp/hello.com"),
+        bank: Some(0),
+        argument: "--load /tmp/hello.com:0".to_string(),
+    });
+    let setup = power_on(&options, &files).unwrap();
+    let bus = setup.machine.bus();
+    assert_eq!(&bus.vga().unwrap().area(VgaArea::Text)[..2], b"HI");
+    assert_eq!(bus.peek(0x6800), b'H');
 }

@@ -43,8 +43,14 @@ CPU:           WDC 65C02, 6.125 MHz
 Memory map:
   $0000-$3FFF  MBANK window, 8 banks
   $4000-$7FFF  RAM BANK 0
+  $6800-$6FFF  VGA_TEXT
+  $7000-$77FF  VGA_FG
+  $7800-$7FFF  VGA_BG
+  $8000-$80FF  6522 VIA
+  $8100-$81FF  6551 ACIA, terminal
   $8200-$82FF  MBANK register
   $8400-$FFFF  ROM ../bios/out/bios.0 from offset $0400
+  $F000-$F7FF  VGA_FONT
 Program:       programs/hello.com into bank 2: 2 segments, 4 bytes
 Labels:        53
 Reset vector:  $8524
@@ -105,9 +111,12 @@ Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
 - **Mirroring:** a peripheral with fewer registers than the range repeats
   over the whole range, as with incomplete address decoding on the real
   board. The range must start on a multiple of the peripheral's size and its
-  size must be a multiple of it.
+  size must be a multiple of it. The same holds for the VGA areas (size
+  `$800`).
 - **Overlaps** are errors. Exceptions: the `MBANK` window may lie over
-  `RAM`; the VGA areas lie over RAM or ROM.
+  `RAM`; a VGA area may lie over `RAM`, `RAM BANK`, the `MBANK` window,
+  `ROM` or unused addresses, but not over a peripheral, the `MBANK`
+  register or another VGA area.
 
 | Type | Parameters | Meaning |
 | --- | --- | --- |
@@ -117,6 +126,10 @@ Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
 | `MBANK` | `<mask> <from> - <to>` | Bank switch: a write-only register at the item's range; the low bits selected by `<mask>` choose the bank shown in the window `<from> - <to>`. There are mask + 1 banks; the mask must be `$00`, `$01`, `$03`, `$07`, … `$FF`. Bank 0 after power-on and reset. |
 | `VIA` | — | 6522 VIA, 16 registers. Ports A and B, timers 1 and 2, interrupts. Input pins read as 1 until something drives them. The control lines CA1–CB2 and the shift register keep their register values but have no function yet (plan step 21). |
 | `ACIA` | `[<serial-device>] [BAUD <n>]` | 6551 ACIA as made by WDC (W65C51N), 4 registers. Without a serial device it is connected to the terminal (its window comes in plan step 18). Serial devices come in plan step 15. `BAUD <n>` fixes the speed of the serial device: 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600 or 115200. |
+| `VGA_TEXT` | — | VGA4 character codes, 40 × 30, row by row (`$000-$4AF` of the area). `$00` at power-on. |
+| `VGA_FG` | — | VGA4 foreground colour of every character, `BBGGGRRR`. `$FF` (white) at power-on. |
+| `VGA_BG` | — | VGA4 background colour of every character, `BBGGGRRR`. `$00` (black) at power-on. |
+| `VGA_FONT` | `[<font-file>]` | VGA4 font: 256 characters × 8 bytes, a byte is one pixel row, bit 7 the leftmost pixel. Loaded from the font file (exactly 2048 bytes) at power-on, otherwise all `$00`. |
 
 The ACIA behaves like the W65C51N: the "transmitter empty" status bit is
 always 1, so the program must wait itself before writing the next byte. The
@@ -125,9 +138,18 @@ emulator warns when a byte is written before the previous one was sent
 baud rate; a byte that arrives before the previous one was read is lost and
 the overrun bit is set, as on the real chip.
 
-Not implemented yet (the configuration reports them): `VGA_TEXT`, `VGA_FG`, `VGA_BG`, `VGA_FONT` (step 11),
-`PORT_IN`, `PORT_OUT` (step 22), `PIA` (step 23), `CIA` (step 24), `RIOT`
-(deferred).
+The VGA areas behave like VGA4: they only listen to writes. A write into a
+VGA area goes to the video RAM of VGA4 and to the memory under the area;
+reads come from the memory under it (an area over unused addresses reads
+`$FF`). So the BIOS can copy the font from ROM to VGA4 by reading
+`$F000-$F7FF` and writing the same bytes back, and such writes to ROM are
+not reported. Each VGA area may appear once; an area that is left out keeps
+its power-on content. Reset does not change the video RAM. The picture is
+320 × 240 pixels (40 × 30 characters of 8 × 8 pixels); its window comes in
+plan step 18. VGA4's internal registers (`$8304-$8306`) are not emulated.
+
+Not implemented yet (the configuration reports them): `PORT_IN`, `PORT_OUT`
+(step 22), `PIA` (step 23), `CIA` (step 24), `RIOT` (deferred).
 
 ### 2.4 Example: Ex65C02SBC_G3
 
@@ -135,6 +157,7 @@ Not implemented yet (the configuration reports them): `VGA_TEXT`, `VGA_FG`, `VGA
 ; Ex65C02SBC_G3 + VGA4
 CPU   65C02
 CLOCK 6.125MHz
+VGA_SCALE 3
 
 $8200 - $82FF MBANK $07 $0000 - $3FFF       ; 8 banks of 16 KiB at $0000-$3FFF
 $4000 - $7FFF RAM BANK 0                    ; system process data: always bank 0
@@ -143,6 +166,11 @@ $8000 - $80FF VIA                           ; system timer
 $8100 - $81FF ACIA                          ; terminal; later the ESP32 via a serial device
 $8400 - $FFFF ROM ../BIOS/out/bios.0 OFFSET $0400
 
+$6800 - $6FFF VGA_TEXT
+$7000 - $77FF VGA_FG
+$7800 - $7FFF VGA_BG
+$F000 - $F7FF VGA_FONT                      ; font is copied by the BIOS
+
 LABELS ../BIOS/out/bios.lbl
 ```
 
@@ -150,8 +178,10 @@ LABELS ../BIOS/out/bios.lbl
   under the I/O area, so the ROM item starts at `$8400` with offset `$0400`.
 - To try the machine without the bank 0 mirror, replace
   `$4000 - $7FFF RAM BANK 0` by `$4000 - $7FFF RAM`.
-- The VGA areas will be added in plan step 11; the ACIA will be connected
-  to the ESP32 through the USB serial adapter in step 15.
+- The VGA text and colour areas lie over `RAM BANK 0`, the font over the
+  ROM; the BIOS fills the font itself, so `VGA_FONT` needs no font file.
+- The ACIA will be connected to the ESP32 through the USB serial adapter in
+  plan step 15.
 
 ### 2.5 Loading programs
 
@@ -160,9 +190,12 @@ LABELS ../BIOS/out/bios.lbl
   Atari run address) is loaded like any other data.
 - The program goes into the given RAM bank, as if that bank were selected;
   the bank register is not changed. A `RAM BANK` area keeps its own bank.
+- A segment in a VGA area over RAM reaches the VGA video RAM too, as a
+  CPU write would.
 - If any segment touches ROM, a peripheral or an unmapped address, the
   program is not loaded at all and the error names the segment and the
-  address.
+  address. A VGA area does not change that: a segment in `VGA_FONT` over
+  ROM is rejected.
 - Order: the `LOAD` items of the configuration first, then the `--load`
   arguments.
 

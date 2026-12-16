@@ -53,7 +53,7 @@ error.
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
-| `devices/` | Peripheral chips: `Via` (6522), `Acia` (6551) |
+| `devices/` | Peripheral chips: `Via` (6522), `Acia` (6551); the VGA4 adapter `Vga` (video RAM and picture) |
 | `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`) |
 | `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
 
@@ -69,7 +69,7 @@ error.
 | --- | --- |
 | `main.rs` | Entry point: gets an `Action` from `cli::parse` and carries it out, sets the exit code |
 | `cli.rs` | Command-line handling as a pure function `parse(args) -> Action`, so it can be tested without a process; `check` (`--check`) and `run` |
-| `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame) |
+| `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
 
 Exit codes: `0` success, `1` error while running, `2` wrong command-line
 arguments.
@@ -77,22 +77,25 @@ arguments.
 ## The bus (`sbc-core::bus`)
 
 The bus is the 16-bit address space of the machine (specification,
-sections 4.3, 6 and 7.1).
+sections 4.3, 6, 7.1 and 7.9).
 
 ### Building
 
 `BusBuilder` collects the items of the address space in the order they come
 from the configuration: RAM, ROM, the bank switch `MBANK`, `RAM BANK <n>`
-areas and devices. Adding never fails and returns an `ItemId` (the position
+areas, devices and VGA areas. Adding never fails and returns an `ItemId` (the position
 in the order of adding). `build()` checks the whole layout and returns the
 first error in that order as a `MapError` with the `ItemId`, so the
 configuration can report the line. Checks:
 
 - ROM content fills its range exactly.
 - A device has a power-of-two register count, its range starts on a multiple
-  of that count and its size is a multiple of it.
-- Items do not share addresses. The only exception: the `MBANK` window may
-  lie over RAM, in either order of adding; the window wins.
+  of that count and its size is a multiple of it. The same holds for a VGA
+  area with its size `$800`.
+- Items do not share addresses. Exceptions, in either order of adding: the
+  `MBANK` window may lie over RAM (the window wins); a VGA area may lie over
+  RAM, the window, `RAM BANK` or ROM.
+- Each VGA area at most once (`SecondVgaArea`).
 - At most one `MBANK`; its mask is of the form 2^n − 1.
 - A `RAM BANK <n>` needs an `MBANK`, an existing bank n and the size of the
   window.
@@ -120,6 +123,14 @@ layout. Region 0 is "unmapped". The offset into a region is
 All banks are one block of memory, bank after bank, so the window and a
 `RAM BANK` mirror of the same bank are really the same bytes.
 
+VGA areas are not regions: they do not change what is read. They are
+listeners kept beside the map (`VgaPort`): a second table of 65536 entries
+names the VGA area listening at each address, if any. `Bus::write` first
+passes the byte to the `Vga` (offset `address & $7FF`, the areas being
+aligned), then writes the region as above. A write heard by a VGA area
+records no `RomWrite` or `UnmappedWrite` event, so the BIOS's font copy
+through ROM (`$F000-$F7FF` read and written back) is silent.
+
 ### Other operations
 
 | Operation | Purpose |
@@ -127,7 +138,8 @@ All banks are one block of memory, bank after bank, so the window and a
 | `peek`, `peek_in_bank` | Read without side effects and without events, for the debugger; `peek_in_bank` shows a chosen bank in the window |
 | `tick(cycles)` | Advances all devices |
 | `irq()` | True while any device requests an interrupt (wired AND of active-low outputs) |
-| `reset()` | RES line: resets devices, selects bank 0; memory keeps its content |
+| `reset()` | RES line: resets devices, selects bank 0; memory and video RAM keep their content |
+| `vga()`, `vga_area_at(address)` | The VGA adapter (`None` without VGA areas) and the area listening at an address, for the VGA window and the debugger |
 | `take_events()` | Returns and clears the recorded events; the machine adds PC and cycle count |
 
 ### Devices
@@ -153,11 +165,9 @@ were selected, without changing the bank register and without recording
 events. It checks everything first: a segment touching ROM, a device, the
 `MBANK` register or an unmapped address rejects the whole program
 (`LoadError`). The bank must be given exactly when the machine has `MBANK`.
-`RAM BANK` areas keep showing their own bank.
-
-Planned: the VGA areas (step 11) are added as write overlays: a write goes to
-the region under the area and to the VGA video RAM; `Bus::load` must write
-through them too.
+`RAM BANK` areas keep showing their own bank. A byte in a VGA area reaches
+the VGA video RAM too; the checks look only at the memory under the area,
+so a segment in `VGA_FONT` over ROM is rejected.
 
 ## The CPU (`sbc-core::cpu`)
 
@@ -281,7 +291,9 @@ for the status bar.
 ## Peripheral chips (`sbc-core::devices`)
 
 Each chip contains only its logic; windows and the operating system are
-elsewhere. The configuration creates chips through `DeviceKind`.
+elsewhere. The configuration creates chips through `DeviceKind`; the VGA
+areas are `MapItem::Vga` items instead, as VGA4 is not a chip with
+registers.
 
 ### 6522 VIA (`devices/via/`)
 
@@ -339,6 +351,34 @@ The terminal is a `TerminalLink` sharing a `TerminalBuffer` (bytes the ACIA
 sent, keys typed) through `Rc<RefCell<…>>` with the future window; reach it
 from the ACIA with `acia.link().as_any().downcast_ref::<TerminalLink>()`.
 
+### VGA4 (`devices/vga/`)
+
+Specification, section 7.9.
+
+`Vga` holds the four 2 KiB areas of video RAM (`VgaArea`: `Text`,
+`Foreground`, `Background`, `Font`) with their power-on content (text
+`$00`, foreground `$FF`, background `$00`, font `$00`). The bus writes them
+(`Vga::write`); a font file replaces the font at power-on
+(`BusBuilder::add_vga_area` with content).
+
+| Item | Purpose |
+| --- | --- |
+| `area(area)`, `set_area(area, content)` | Read or replace a whole area |
+| `pixel(x, y)` | Colour byte `BBGGGRRR` of one pixel of the 320 × 240 picture |
+| `render(frame)` | The whole picture as RGBA, 4 bytes per pixel, row by row; for the VGA window texture |
+| `rgba(color)` | Colour byte to RGBA; levels spread evenly (red and green 0–7, blue 0–3, scaled to 0–255); `render` uses a table made from it at compile time |
+
+The picture follows the hardware (`~/src/VGA4`, `vga4-top.v`): cell
+`row × 40 + column` of the text and colour areas; font byte
+`code × 8 + pixel row`; bit 7 is the leftmost pixel; a set bit shows the
+foreground colour, a clear bit the background colour. Bytes `$4B0-$7FF` of
+the text and colour areas are stored but not shown.
+
+`tests/vga.rs` builds the reference machine from a configuration, runs the
+BIOS's font copy loop (`cpy_2k_mem($F0, $F0)`) and writes characters and
+colours with the CPU, then checks the video RAM, the absence of ROM write
+events and the picture pixel by pixel.
+
 ## File formats (`sbc-core::formats`)
 
 The functions work on the bytes or text of a file; reading the file and
@@ -372,6 +412,8 @@ file; `ConfigPath` keeps the written form for messages.
 
 The result is a `Config`: CPU, clock, VGA scale, and the lists of labels,
 loads and address items (`MapItem`), each `Located` with its line number.
+The VGA areas are `MapItem::Vga` with the `VgaArea` and, for `VGA_FONT`,
+the optional font file.
 Types of later plan steps are recognised and reported as not implemented
 yet, with the step that brings them.
 
@@ -380,8 +422,8 @@ yet, with the step that brings them.
 `power_on(options, files)` is the power-on and also the power cycle:
 
 1. reads and parses the configuration file,
-2. adds the address items to a `BusBuilder` (reading ROM files) and builds
-   the bus; a `MapError` is mapped back to the line of its item,
+2. adds the address items to a `BusBuilder` (reading ROM and font files)
+   and builds the bus; a `MapError` is mapped back to the line of its item,
 3. loads the programs: `LOAD` items, then `--load` arguments,
 4. reads and merges the label files: `LABELS` items, then `--labels`,
 5. creates the `Machine`, which performs the reset.

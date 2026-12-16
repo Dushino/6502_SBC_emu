@@ -2,12 +2,14 @@
 //!
 //! The bus decides what the CPU reaches at every address: RAM, ROM, the
 //! bank switch (`MBANK`) with its banked window, areas that always show one
-//! bank (`RAM BANK <n>`), peripheral chips, or nothing (unmapped). It is
-//! built by [`BusBuilder`], which checks the layout (specification,
-//! sections 4.3 and 6).
+//! bank (`RAM BANK <n>`), peripheral chips, or nothing (unmapped). The VGA
+//! areas lie over the rest and only listen to writes. The bus is built by
+//! [`BusBuilder`], which checks the layout (specification, sections 4.3, 6
+//! and 7.9).
 //!
 //! Every address points through a table of 65536 entries to a region, so an
-//! access costs one table look-up regardless of the layout.
+//! access costs one table look-up regardless of the layout. A second table
+//! names the VGA area listening at every address.
 
 mod builder;
 mod device;
@@ -25,6 +27,7 @@ pub use event::{BusEvent, BusEventKind};
 pub use load::LoadError;
 
 use crate::address::AddressRange;
+use crate::devices::{Vga, VgaArea};
 
 /// Value read from an unmapped address.
 pub const UNMAPPED_VALUE: u8 = 0xFF;
@@ -88,6 +91,13 @@ impl Banks {
     }
 }
 
+/// The VGA adapter with the addresses it listens to.
+struct VgaPort {
+    /// For every address the VGA area listening there, if any.
+    areas: Box<[Option<VgaArea>]>,
+    vga: Vga,
+}
+
 /// A device on the bus with the place it occupies.
 pub struct DeviceEntry<'a> {
     /// The item that added the device.
@@ -108,6 +118,8 @@ pub struct Bus {
     /// Item and range of every device, in the order of `devices`.
     device_places: Vec<(ItemId, AddressRange)>,
     banks: Option<Banks>,
+    /// The VGA adapter, if the layout has at least one VGA area.
+    vga: Option<VgaPort>,
     events: Vec<BusEvent>,
 }
 
@@ -164,13 +176,33 @@ impl Bus {
         }
     }
 
-    /// Writes a byte as the CPU does. Writes to ROM and to unmapped
-    /// addresses have no effect and record an event.
+    /// Passes a write to the VGA adapter; returns whether a VGA area
+    /// listens at `address`.
+    fn vga_listen(&mut self, address: u16, value: u8) -> bool {
+        let Some(port) = &mut self.vga else {
+            return false;
+        };
+        let Some(area) = port.areas[usize::from(address)] else {
+            return false;
+        };
+        port.vga.write(area, usize::from(address), value);
+        true
+    }
+
+    /// Writes a byte as the CPU does. A write into a VGA area goes to the
+    /// VGA video RAM and to what lies under the area. Writes to ROM and to
+    /// unmapped addresses have no effect there and record an event, unless
+    /// a VGA area listens to them.
     pub fn write(&mut self, address: u16, value: u8) {
+        let heard = self.vga_listen(address, value);
         let (index, offset) = self.locate(address);
         match &mut self.regions[index].kind {
             RegionKind::Ram(memory) => memory[offset] = value,
-            RegionKind::Rom(_) => self.event(BusEventKind::RomWrite, address, value),
+            RegionKind::Rom(_) => {
+                if !heard {
+                    self.event(BusEventKind::RomWrite, address, value);
+                }
+            }
             RegionKind::BankRegister => {
                 let banks = self.banks_mut();
                 banks.selected = value & banks.mask;
@@ -189,7 +221,11 @@ impl Bus {
                 index,
                 register_mask,
             } => self.devices[index].write(address & register_mask, value),
-            RegionKind::Unmapped => self.event(BusEventKind::UnmappedWrite, address, value),
+            RegionKind::Unmapped => {
+                if !heard {
+                    self.event(BusEventKind::UnmappedWrite, address, value);
+                }
+            }
         }
     }
 
@@ -241,6 +277,18 @@ impl Bus {
         self.banks.as_ref().map_or(0, Banks::count)
     }
 
+    /// The VGA adapter; `None` if the layout has no VGA area.
+    pub fn vga(&self) -> Option<&Vga> {
+        self.vga.as_ref().map(|port| &port.vga)
+    }
+
+    /// The VGA area listening at `address`, if any.
+    pub fn vga_area_at(&self, address: u16) -> Option<VgaArea> {
+        self.vga
+            .as_ref()
+            .and_then(|port| port.areas[usize::from(address)])
+    }
+
     /// Advances all devices by the given number of CPU cycles.
     pub fn tick(&mut self, cycles: u32) {
         for device in &mut self.devices {
@@ -255,8 +303,8 @@ impl Bus {
         self.devices.iter().any(|device| device.irq())
     }
 
-    /// Hardware reset: resets all devices and selects bank 0. Memory keeps
-    /// its content.
+    /// Hardware reset: resets all devices and selects bank 0. Memory and
+    /// video RAM keep their content.
     pub fn reset(&mut self) {
         if let Some(banks) = &mut self.banks {
             banks.selected = 0;

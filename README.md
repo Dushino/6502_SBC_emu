@@ -17,8 +17,9 @@ The [specification](docs/specification.md), the
 [project areas](docs/areas.md) and the
 [implementation plan](docs/plan.md) are agreed and the implementation is in
 progress (see the plan). The emulation core (CPU, memory, bank switching,
-file formats, configuration) works; the emulator can check a machine
-configuration (`--check`). Peripherals and the user interface follow. How to
+file formats, configuration) and the peripherals of the reference machine
+(6522 VIA, 6551 ACIA, VGA4) work; the emulator can check a machine
+configuration (`--check`). The debugger and the user interface follow. How to
 use it: [docs/manual.md](docs/manual.md). Current tasks are in
 [todo.md](todo.md).
 
@@ -32,6 +33,7 @@ use it: [docs/manual.md](docs/manual.md). Current tasks are in
 | [crates/](crates/) | Source code: `sbc-core`, `sbc-host`, `sbc-emu` |
 | [scripts/](scripts/) | Helper scripts, e.g. `check.sh` |
 | [docs/](docs/) | Project documentation |
+| [hw_cfg/](hw_cfg/) | Machine configurations, e.g. the reference machine Ex65C02SBC_G3 |
 | [work/](work/) | Author's working materials (draft specification, UI mockup) |
 | [CLAUDE.md](CLAUDE.md) | Collaboration rules for the AI assistant Claude |
 | [LICENSE](LICENSE) | GPL-3.0 license |

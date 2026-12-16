@@ -20,6 +20,7 @@ pub use parse::{parse_config, parse_frequency};
 
 use crate::address::AddressRange;
 use crate::cpu::CpuKind;
+use crate::devices::VgaArea;
 
 /// Default of `VGA_SCALE`.
 pub const DEFAULT_VGA_SCALE: u32 = 2;
@@ -148,6 +149,15 @@ pub enum MapItem {
         /// Which chip.
         kind: DeviceKind,
     },
+    /// An area of the VGA adapter, e.g. `VGA_TEXT`, or `VGA_FONT [<file>]`.
+    Vga {
+        /// Addresses (the area repeats over them).
+        range: AddressRange,
+        /// Which area.
+        area: VgaArea,
+        /// The font file of `VGA_FONT`; always `None` for the other areas.
+        font: Option<ConfigPath>,
+    },
     /// `MBANK <mask> <from> - <to>`
     BankSwitch {
         /// Addresses of the register.
@@ -166,7 +176,8 @@ impl MapItem {
             MapItem::Ram { range }
             | MapItem::RamBank { range, .. }
             | MapItem::Rom { range, .. }
-            | MapItem::Device { range, .. } => *range,
+            | MapItem::Device { range, .. }
+            | MapItem::Vga { range, .. } => *range,
             MapItem::BankSwitch { register, .. } => *register,
         }
     }

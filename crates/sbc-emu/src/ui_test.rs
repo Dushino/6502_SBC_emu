@@ -11,33 +11,25 @@ use std::ffi::c_void;
 use dear_imgui_rs::{BackendFlags, Condition, ConfigFlags, Context, TextureId};
 use dear_imgui_sdl3::Sdl3OpenGl3Backend;
 use glow::HasContext;
+use sbc_core::devices::vga;
 use sdl3::event::{Event, WindowEvent};
 use sdl3::video::{GLProfile, SwapInterval};
 
 use crate::cli::UiTestOptions;
 
 /// Width of the test pattern in pixels (the VGA picture width).
-pub const PATTERN_WIDTH: usize = 320;
+pub const PATTERN_WIDTH: usize = vga::WIDTH;
 /// Height of the test pattern in pixels (the VGA picture height).
-pub const PATTERN_HEIGHT: usize = 240;
+pub const PATTERN_HEIGHT: usize = vga::HEIGHT;
 
 /// Width of one colour cell of the test pattern: 16 cells fill a row.
 const CELL_WIDTH: usize = PATTERN_WIDTH / 16;
 /// Height of one colour cell of the test pattern: 16 cells fill a column.
 const CELL_HEIGHT: usize = PATTERN_HEIGHT / 16;
 
-/// Converts a VGA4 colour byte (`BBGGGRRR`) to RGBA with full opacity.
-pub fn bbgggrrr_to_rgba(color: u8) -> [u8; 4] {
-    let red = color & 0b111;
-    let green = (color >> 3) & 0b111;
-    let blue = color >> 6;
-    let expand = |value: u8, max: u16| (u16::from(value) * 255 / max) as u8;
-    [expand(red, 7), expand(green, 7), expand(blue, 3), 255]
-}
-
 /// Builds the RGBA test pattern for the given frame.
 ///
-/// The picture is a 16 × 16 grid of all 256 colours (colour = row × 16 +
+/// The picture is a 16 × 16 grid of all 256 VGA colours (colour = row × 16 +
 /// column) with a white vertical bar that moves one pixel per frame, so a
 /// texture that is not updated every frame is easy to spot.
 pub fn test_pattern(frame: u64) -> Vec<u8> {
@@ -49,7 +41,7 @@ pub fn test_pattern(frame: u64) -> Vec<u8> {
                 [255, 255, 255, 255]
             } else {
                 let color = (y / CELL_HEIGHT) * 16 + x / CELL_WIDTH;
-                bbgggrrr_to_rgba(color as u8)
+                vga::rgba(color as u8)
             };
             pixels.extend_from_slice(&rgba);
         }
@@ -331,21 +323,6 @@ mod tests {
     }
 
     #[test]
-    fn palette_extremes() {
-        assert_eq!(bbgggrrr_to_rgba(0x00), [0, 0, 0, 255]);
-        assert_eq!(bbgggrrr_to_rgba(0xFF), [255, 255, 255, 255]);
-    }
-
-    #[test]
-    fn palette_components() {
-        assert_eq!(bbgggrrr_to_rgba(0b00_000_111), [255, 0, 0, 255]);
-        assert_eq!(bbgggrrr_to_rgba(0b00_111_000), [0, 255, 0, 255]);
-        assert_eq!(bbgggrrr_to_rgba(0b11_000_000), [0, 0, 255, 255]);
-        // Middle values: red 3 of 7, green 4 of 7, blue 1 of 3.
-        assert_eq!(bbgggrrr_to_rgba(0b01_100_011), [109, 145, 85, 255]);
-    }
-
-    #[test]
     fn pattern_has_the_vga_size() {
         assert_eq!(test_pattern(0).len(), PATTERN_WIDTH * PATTERN_HEIGHT * 4);
     }
@@ -358,7 +335,7 @@ mod tests {
             let y = (color / 16) * CELL_HEIGHT + CELL_HEIGHT / 2;
             assert_eq!(
                 pixel(&pattern, x, y),
-                bbgggrrr_to_rgba(color as u8),
+                vga::rgba(color as u8),
                 "colour {color}"
             );
         }

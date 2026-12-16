@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::address::AddressRange;
+use crate::devices::VgaArea;
 
 /// Identifies an item added to a [`BusBuilder`](super::BusBuilder): items are
 /// numbered from 0 in the order they were added. The configuration file uses
@@ -80,6 +81,13 @@ pub enum MapErrorKind {
         /// Number of banks of the `MBANK`.
         bank_count: usize,
     },
+    /// A VGA area was added a second time.
+    SecondVgaArea {
+        /// The area.
+        area: VgaArea,
+        /// The first item with this area.
+        other: ItemId,
+    },
     /// A `RAM BANK` area differs in size from the `MBANK` window.
     BankMirrorSize {
         /// Size of the `RAM BANK` range.
@@ -127,6 +135,9 @@ impl fmt::Display for MapError {
                 "bank mask ${mask:02X} is not of the form 2^n-1 ($00, $01, $03, $07, ..., $FF)"
             ),
             MapErrorKind::SecondBankSwitch { .. } => write!(f, "only one MBANK is allowed"),
+            MapErrorKind::SecondVgaArea { area, .. } => {
+                write!(f, "only one {} is allowed", area.name())
+            }
             MapErrorKind::BankMirrorWithoutBankSwitch => {
                 write!(f, "RAM BANK needs an MBANK in the configuration")
             }

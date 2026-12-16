@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::address::AddressRange;
 use crate::cpu::CpuKind;
+use crate::devices::VgaArea;
 use crate::serial::USUAL_PORT_RATES;
 
 use super::{
@@ -13,16 +14,12 @@ use super::{
 
 /// Address item types that are recognised but not implemented yet, with the
 /// step of the implementation plan that brings them.
-const LATER_TYPES: [(&str, &str); 9] = [
+const LATER_TYPES: [(&str, &str); 5] = [
     ("PIA", "plan step 23"),
     ("CIA", "plan step 24"),
     ("RIOT", "deferred, see todo.md"),
     ("PORT_IN", "plan step 22"),
     ("PORT_OUT", "plan step 22"),
-    ("VGA_TEXT", "plan step 11"),
-    ("VGA_FG", "plan step 11"),
-    ("VGA_BG", "plan step 11"),
-    ("VGA_FONT", "plan step 11"),
 ];
 
 /// All address item types, for messages.
@@ -361,6 +358,18 @@ impl Collector<'_> {
                 range,
                 kind: self.acia(cursor)?,
             },
+            "VGA_TEXT" | "VGA_FG" | "VGA_BG" | "VGA_FONT" => {
+                let area = VgaArea::ALL
+                    .into_iter()
+                    .find(|area| area.name() == upper)
+                    .expect("a VGA area name");
+                let font = if area == VgaArea::Font && !cursor.at_end() {
+                    Some(self.config_path(cursor.path()?))
+                } else {
+                    None
+                };
+                MapItem::Vga { range, area, font }
+            }
             "MBANK" => {
                 let mask = cursor.byte("bank mask")?;
                 let window = cursor.range()?;
