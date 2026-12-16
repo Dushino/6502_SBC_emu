@@ -26,6 +26,8 @@ use std::any::Any;
 
 use crate::bus::Device;
 
+pub use super::lines::{ControlLine, LineState};
+
 /// Register numbers.
 pub mod reg {
     /// Output/input register B.
@@ -99,48 +101,6 @@ const ACR_T2_PULSES: u8 = 0x20;
 const PB7: u8 = 0x80;
 /// Bit of port B counted by timer 2.
 const PB6: u8 = 0x40;
-
-/// A control line of the VIA.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ControlLine {
-    /// CA1: input, interrupt and port A latching on its active edge.
-    Ca1,
-    /// CA2: input or output (handshake, pulse, manual), see the PCR.
-    Ca2,
-    /// CB1: input like CA1, or the shift clock.
-    Cb1,
-    /// CB2: input or output like CA2, or the shift register data.
-    Cb2,
-}
-
-impl ControlLine {
-    /// All control lines, in the order of the data sheet.
-    pub const ALL: [ControlLine; 4] = [
-        ControlLine::Ca1,
-        ControlLine::Ca2,
-        ControlLine::Cb1,
-        ControlLine::Cb2,
-    ];
-
-    /// Its name, e.g. `CA1`.
-    pub fn name(self) -> &'static str {
-        match self {
-            ControlLine::Ca1 => "CA1",
-            ControlLine::Ca2 => "CA2",
-            ControlLine::Cb1 => "CB1",
-            ControlLine::Cb2 => "CB2",
-        }
-    }
-}
-
-/// A control line as seen from outside.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LineState {
-    /// The VIA drives it.
-    pub output: bool,
-    /// Its level.
-    pub high: bool,
-}
 
 /// What CA2 or CB2 does, chosen by three bits of the PCR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

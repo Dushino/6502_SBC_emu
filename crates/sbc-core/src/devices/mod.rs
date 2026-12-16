@@ -4,11 +4,15 @@
 //! ([`vga`]) has no registers: it only listens to writes into its areas.
 
 pub mod acia;
+pub mod lines;
+pub mod pia;
 pub mod port;
 pub mod vga;
 pub mod via;
 
 pub use acia::Acia;
+pub use lines::{ControlLine, LineState};
+pub use pia::Pia;
 pub use port::{PortIn, PortOut};
 pub use vga::{Vga, VgaArea};
 pub use via::Via;

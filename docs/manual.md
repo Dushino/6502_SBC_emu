@@ -6,11 +6,11 @@ it describes what works now. What is planned is described in the
 
 **Current state:** the emulator runs the reference machine Ex65C02SBC_G3
 with VGA4 and its real BIOS: the CPUs 6502 and 65C02, memory with bank
-switching, the 6522 VIA, the 6551 ACIA on the terminal or a real serial
-device, VGA4, simple input and output ports; the debugger (section 3), the
-peripheral windows (section 3.6), loading programs and the power cycle
-(section 3.7). Section 4 shows the typical work on the BIOS. Not yet
-implemented: `PIA`, `CIA` (section 2.3).
+switching, the 6520 PIA, the 6522 VIA, the 6551 ACIA on the terminal or a
+real serial device, VGA4, simple input and output ports; the debugger
+(section 3), the peripheral windows (section 3.6), loading programs and the
+power cycle (section 3.7). Section 4 shows the typical work on the BIOS. Not
+yet implemented: `CIA` (section 2.3).
 
 ## 1. Starting the emulator
 
@@ -137,6 +137,7 @@ Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
 | `RAM BANK <n>` | bank number | The range always shows bank n of the `MBANK` window (same size as the window). |
 | `ROM` | `<file> [OFFSET <n>]` | ROM with the content of a binary file, used from byte `OFFSET` (default 0). The rest of the file must fill the range exactly. Writes are ignored. |
 | `MBANK` | `<mask> <from> - <to>` | Bank switch: a write-only register at the item's range; the low bits selected by `<mask>` choose the bank shown in the window `<from> - <to>`. There are mask + 1 banks; the mask must be `$00`, `$01`, `$03`, `$07`, … `$FF`. Bank 0 after power-on and reset. |
+| `PIA` | — | 6520 PIA (the same as the MC6821 and the W65C21), 4 registers: port A or DDRA (chosen by bit 2 of CRA), CRA, port B or DDRB, CRB. The control lines CA1, CA2, CB1, CB2 with their flags (bits 7 and 6 of the control registers, cleared by reading the port), CA2 read strobe, CB2 write strobe, manual outputs. IRQA and IRQB both go to the IRQ of the CPU. Input pins and control lines read as 1 until they are switched in the PIA window (section 3.6). |
 | `VIA` | — | 6522 VIA as described by the WDC W65C22 data sheet, 16 registers. Ports A and B with input latching, the control lines CA1, CA2, CB1, CB2 with interrupts, handshake and pulse outputs, timers 1 and 2, the shift register, interrupts. Input pins and control lines read as 1 until they are switched in the VIA window (section 3.6). |
 | `ACIA` | `[<serial-device>] [BAUD <n>]` | 6551 ACIA as made by WDC (W65C51N), 4 registers. With a serial device (e.g. `/dev/serial/by-id/usb-…-port0`) it is connected to it, see below; without one it is connected to the terminal (its window, section 3.6). `BAUD <n>` fixes the speed of the serial device: 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600 or 115200. |
 | `PORT_IN` | — | Input port: 8 bits set by the switches and push-buttons of its window (section 3.6); a read returns them, a write is ignored. One register, repeated over the range (e.g. `$8300 - $8300 PORT_IN`). `$00` at power-on; RES does not change it. |
@@ -187,8 +188,8 @@ its power-on content. Reset does not change the video RAM. The picture is
 described in section 3.6. VGA4's internal registers (`$8304-$8306`) are not
 emulated.
 
-Not implemented yet (the configuration reports them): `PIA` (step 23),
-`CIA` (step 24), `RIOT` (deferred).
+Not implemented yet (the configuration reports them): `CIA` (step 24),
+`RIOT` (deferred).
 
 ### 2.4 Example: Ex65C02SBC_G3
 
@@ -430,6 +431,14 @@ latched on CA1`; while the shift register works, CB1 and CB2 belong to it
 mode and the bits shifted so far (`SR out, timer 2: 3 of 8`). Below: the
 registers (ORB, ORA, DDRB, DDRA, timer 1 counter and latch, timer 2 counter,
 SR, ACR, PCR, IFR, IER).
+
+**6520 PIA.** The same as the VIA window: the pins of both ports and their
+control lines, clicked the same way. At the top the state of IRQA and IRQB.
+The texts next to the control lines say e.g. `CA1: falling edge, IRQ on`,
+`CA2: read strobe until CA1`, `CB2: write strobe, pulse`, and whether the
+program reaches the port register or the data direction register (`DDRA
+selected`). Below: ORA, DDRA, CRA, ORB, DDRB, CRB (the control registers with
+their flags).
 
 **PORT_IN.** The value in hexadecimal and binary, and for every bit (D7
 first) a switch, its mode and its level. In mode *SW* (switch) a click

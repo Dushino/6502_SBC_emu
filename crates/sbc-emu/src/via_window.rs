@@ -3,54 +3,19 @@
 //! with direction and level, inputs switched by a click, what the control
 //! lines and the shift register do, the registers and the IRQ state.
 
-use dear_imgui_rs::{TableColumnFlags, TableFlags, TableOptions, TableSizingPolicy, Ui, WindowKey};
+use dear_imgui_rs::{Ui, WindowKey};
 use sbc_core::address::AddressRange;
 use sbc_core::bus::ItemId;
 use sbc_core::devices::Via;
 use sbc_core::devices::via::{ControlLine, LineMode, ShiftMode};
 
 use crate::panel;
+use crate::port_view::{self, PortView, edge_text, line_pin, pins, port_lines};
 use crate::session::Session;
 
-/// One pin of a port, or a control line.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pin {
-    /// Its name, e.g. `PA7` or `CA1`.
-    pub name: String,
-    /// Whether it is an output.
-    pub output: bool,
-    /// Its level.
-    pub high: bool,
-    /// Its bit in the port (0 for a control line).
-    pub mask: u8,
-}
-
 /// The control lines of port `port` (`'A'`: CA1, CA2; `'B'`: CB1, CB2).
-pub fn control_lines(via: &Via, port: char) -> [(ControlLine, Pin); 2] {
-    let lines = if port == 'A' {
-        [ControlLine::Ca1, ControlLine::Ca2]
-    } else {
-        [ControlLine::Cb1, ControlLine::Cb2]
-    };
-    lines.map(|line| {
-        let state = via.control_line(line);
-        let pin = Pin {
-            name: line.name().to_string(),
-            output: state.output,
-            high: state.high,
-            mask: 0,
-        };
-        (line, pin)
-    })
-}
-
-/// The active edge, as text.
-pub fn edge_text(positive: bool) -> &'static str {
-    if positive {
-        "rising edge"
-    } else {
-        "falling edge"
-    }
+pub fn control_lines(via: &Via, port: char) -> [(ControlLine, port_view::Pin); 2] {
+    port_lines(port).map(|line| (line, line_pin(line, via.control_line(line))))
 }
 
 /// What CA2 or CB2 does, as text.
@@ -120,86 +85,21 @@ pub fn line_texts(via: &Via, port: char) -> [String; 3] {
     }
 }
 
-/// The pins of port `port` (`'A'` or `'B'`), bit 7 first.
-pub fn pins(port: char, outputs: u8, levels: u8) -> Vec<Pin> {
-    (0..8)
-        .rev()
-        .map(|bit| {
-            let mask = 1 << bit;
-            Pin {
-                name: format!("P{port}{bit}"),
-                output: outputs & mask != 0,
-                high: levels & mask != 0,
-                mask,
-            }
-        })
-        .collect()
-}
-
-/// The outside levels after a click on an input pin: its level is
-/// inverted.
-pub fn toggled(levels: u8, pin: &Pin) -> u8 {
-    levels ^ pin.mask
-}
-
-/// The colour of the level dot of a pin, as in the mockup: a high input
-/// green, a high output amber, a low pin grey.
-pub fn level_color(pin: &Pin) -> [f32; 4] {
-    match (pin.high, pin.output) {
-        (false, _) => LOW_COLOR,
-        (true, false) => INPUT_COLOR_HIGH,
-        (true, true) => OUTPUT_COLOR,
+/// Port `name` of `via` as the window shows it.
+fn port_view(via: &Via, name: char) -> PortView {
+    let (outputs, levels, input) = if name == 'A' {
+        (via.port_a_outputs(), via.port_a_pins(), via.port_a_input())
+    } else {
+        (via.port_b_outputs(), via.port_b_pins(), via.port_b_input())
+    };
+    PortView {
+        name,
+        pins: pins(name, outputs, levels),
+        levels,
+        input,
+        lines: control_lines(via, name).map(|(line, pin)| (line, pin, via.control_input(line))),
+        texts: line_texts(via, name),
     }
-}
-
-const INPUT_COLOR: [f32; 4] = [0.4, 0.8, 1.0, 1.0];
-const INPUT_COLOR_HIGH: [f32; 4] = [0.3, 0.9, 0.4, 1.0];
-const OUTPUT_COLOR: [f32; 4] = [1.0, 0.75, 0.3, 1.0];
-const LOW_COLOR: [f32; 4] = [0.35, 0.35, 0.4, 1.0];
-
-/// Width of the column of one pin.
-const PIN_WIDTH: f32 = 34.0;
-/// Space between the two ports when they are side by side.
-const PORT_SPACING: f32 = 16.0;
-
-/// One port as the window shows it.
-struct Port {
-    name: char,
-    pins: Vec<Pin>,
-    /// The levels of its pins.
-    levels: u8,
-    /// The outside levels of its inputs, changed by a click.
-    input: u8,
-    /// Its control lines with the levels driven from outside.
-    lines: [(ControlLine, Pin, bool); 2],
-    /// What the control lines do.
-    texts: [String; 3],
-}
-
-impl Port {
-    fn new(via: &Via, name: char) -> Self {
-        let (outputs, levels, input) = if name == 'A' {
-            (via.port_a_outputs(), via.port_a_pins(), via.port_a_input())
-        } else {
-            (via.port_b_outputs(), via.port_b_pins(), via.port_b_input())
-        };
-        Self {
-            name,
-            pins: pins(name, outputs, levels),
-            levels,
-            input,
-            lines: control_lines(via, name).map(|(line, pin)| (line, pin, via.control_input(line))),
-            texts: line_texts(via, name),
-        }
-    }
-}
-
-/// What the user clicked.
-enum Click {
-    /// A port's input pins get these outside levels.
-    Port(char, u8),
-    /// A control line input gets this outside level.
-    Line(ControlLine, bool),
 }
 
 /// The window of one VIA.
@@ -242,41 +142,16 @@ impl ViaWindow {
             .find(|entry| entry.item == *item)
             .and_then(|entry| {
                 let via = entry.device.as_any().downcast_ref::<Via>()?;
-                let ports = [Port::new(via, 'A'), Port::new(via, 'B')];
+                let ports = [port_view(via, 'A'), port_view(via, 'B')];
                 Some((ports, via.registers(), entry.device.irq()))
             })
         else {
             return;
         };
         panel::window(ui, key, open).build(|| {
-            if irq {
-                ui.text_colored(OUTPUT_COLOR, "IRQ: active");
-            } else {
-                ui.text_disabled("IRQ: inactive");
-            }
-            let port_width = ui.calc_text_size("Port A (PA7 - PA0)  $FF")[0].max(8.0 * PIN_WIDTH);
-            let side_by_side = ui.content_region_avail()[0] >= 2.0 * port_width + PORT_SPACING;
-            let mut clicked = None;
-            for (index, port) in ports.iter().enumerate() {
-                if index > 0 && side_by_side {
-                    ui.same_line_with_spacing(0.0, PORT_SPACING);
-                }
-                ui.group(|| {
-                    if let Some(click) = draw_port(ui, port) {
-                        clicked = Some(click);
-                    }
-                });
-            }
-            if let Some(click) = clicked
-                && let Some(via) = session
-                    .device_mut(*item)
-                    .and_then(|device| device.as_any_mut().downcast_mut::<Via>())
-            {
-                match click {
-                    Click::Port('A', levels) => via.set_port_a_input(levels),
-                    Click::Port(_, levels) => via.set_port_b_input(levels),
-                    Click::Line(line, high) => via.set_control_input(line, high),
-                }
+            port_view::draw_irq(ui, "IRQ", irq);
+            if let Some(click) = port_view::draw_ports(ui, &ports) {
+                port_view::apply::<Via>(session, *item, click);
             }
             ui.separator();
             ui.text(format!(
@@ -295,120 +170,11 @@ impl ViaWindow {
     }
 }
 
-/// A port: its pins, its control lines and what they do; returns what was
-/// clicked.
-fn draw_port(ui: &Ui, port: &Port) -> Option<Click> {
-    let name = port.name;
-    ui.text(format!("Port {name} (P{name}7 - P{name}0)"));
-    ui.same_line();
-    ui.text_disabled(format!("${:02X}", port.levels));
-    let mut clicked = draw_pins(ui, &format!("port {name}"), &port.pins)
-        .map(|index| Click::Port(name, toggled(port.input, &port.pins[index])));
-    let lines: Vec<Pin> = port.lines.iter().map(|(_, pin, _)| pin.clone()).collect();
-    if let Some(index) = draw_pins(ui, &format!("lines {name}"), &lines) {
-        let (line, _, outside) = port.lines[index];
-        clicked = Some(Click::Line(line, !outside));
-    }
-    ui.same_line();
-    ui.group(|| {
-        for text in &port.texts {
-            ui.text_disabled(text);
-        }
-    });
-    clicked
-}
-
-/// A table of pins: direction, name and level dot; returns the index of the
-/// input clicked.
-fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<usize> {
-    let mut clicked = None;
-    let flags = TableOptions::new()
-        .flags(TableFlags::BORDERS | TableFlags::NO_HOST_EXTEND_X)
-        .sizing_policy(TableSizingPolicy::FixedFit);
-    let _table = ui.begin_table_with_flags(id, pins.len(), flags)?;
-    for pin in pins {
-        ui.table_setup_column_fixed_width(&pin.name, TableColumnFlags::NONE, PIN_WIDTH);
-    }
-    ui.table_next_row();
-    for pin in pins {
-        ui.table_next_column();
-        if pin.output {
-            ui.text_colored(OUTPUT_COLOR, " O");
-        } else {
-            ui.text_colored(INPUT_COLOR, " I");
-        }
-    }
-    ui.table_next_row();
-    for pin in pins {
-        ui.table_next_column();
-        ui.text(&pin.name);
-    }
-    ui.table_next_row();
-    let height = ui.text_line_height();
-    for (index, pin) in pins.iter().enumerate() {
-        ui.table_next_column();
-        let size = [PIN_WIDTH - 8.0, height];
-        let level = u8::from(pin.high);
-        if pin.output {
-            ui.dummy(size);
-            if ui.is_item_hovered() {
-                ui.tooltip_text(format!("{}: output, {level}", pin.name));
-            }
-        } else {
-            if ui.invisible_button(format!("##{}", pin.name), size) {
-                clicked = Some(index);
-            }
-            if ui.is_item_hovered() {
-                ui.tooltip_text(format!("{}: input, {level}; click to switch", pin.name));
-            }
-        }
-        let [left, top] = ui.item_rect_min();
-        let center = [left + size[0] / 2.0, top + height / 2.0];
-        ui.with_window_draw_list(|draw| {
-            draw.add_circle(center, height * 0.3, level_color(pin))
-                .filled(true)
-                .build();
-        });
-    }
-    clicked
-}
-
 #[cfg(test)]
 mod tests {
     use sbc_core::bus::Device;
 
     use super::*;
-
-    #[test]
-    fn pins_from_bit_7_down() {
-        let pins = pins('A', 0b1100_0000, 0b1010_0101);
-        let names: Vec<&str> = pins.iter().map(|pin| pin.name.as_str()).collect();
-        assert_eq!(
-            names,
-            ["PA7", "PA6", "PA5", "PA4", "PA3", "PA2", "PA1", "PA0"]
-        );
-        assert!(pins[0].output && pins[1].output && !pins[2].output);
-        let levels: Vec<bool> = pins.iter().map(|pin| pin.high).collect();
-        assert_eq!(levels, [true, false, true, false, false, true, false, true]);
-        assert_eq!(pins[7].mask, 0x01);
-    }
-
-    #[test]
-    fn a_click_inverts_the_input_level() {
-        let pins = pins('B', 0x00, 0xFF);
-        assert_eq!(toggled(0xFF, &pins[0]), 0x7F, "PB7");
-        assert_eq!(toggled(0x7F, &pins[0]), 0xFF);
-        assert_eq!(toggled(0xFF, &pins[7]), 0xFE, "PB0");
-    }
-
-    #[test]
-    fn level_colours_as_in_the_mockup() {
-        let pins = pins('A', 0b1010_0000, 0b1100_0000);
-        assert_eq!(level_color(&pins[0]), OUTPUT_COLOR, "high output");
-        assert_eq!(level_color(&pins[1]), INPUT_COLOR_HIGH, "high input");
-        assert_eq!(level_color(&pins[2]), LOW_COLOR, "low output");
-        assert_eq!(level_color(&pins[3]), LOW_COLOR, "low input");
-    }
 
     fn write(via: &mut Via, register: u16, value: u8) {
         Device::write(via, register, value);

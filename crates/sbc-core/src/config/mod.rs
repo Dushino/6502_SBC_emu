@@ -97,6 +97,8 @@ pub struct Located<T> {
 /// A peripheral chip of the configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeviceKind {
+    /// 6520 PIA.
+    Pia,
     /// 6522 VIA.
     Via,
     /// 6551 ACIA (W65C51N).
@@ -116,6 +118,7 @@ impl DeviceKind {
     /// Name of the chip for people.
     pub fn name(&self) -> &'static str {
         match self {
+            DeviceKind::Pia => "6520 PIA",
             DeviceKind::Via => "6522 VIA",
             DeviceKind::Acia { .. } => "6551 ACIA",
             DeviceKind::PortIn => "PORT_IN",

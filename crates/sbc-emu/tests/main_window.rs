@@ -111,7 +111,7 @@ fn the_machine_runs_in_the_window_and_the_layout_is_saved() {
 }
 
 #[test]
-fn the_windows_of_the_ports_are_shown() {
+fn the_windows_of_the_ports_and_the_pia_are_shown() {
     let settings =
         SettingsDir(std::env::temp_dir().join(format!("sbc-emu-ports-{}", std::process::id())));
     let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
@@ -127,7 +127,7 @@ fn the_windows_of_the_ports_are_shown() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success() && stderr.is_empty(), "{stderr}");
     let layout = std::fs::read_to_string(&saved_files(&settings, "ini")[0]).unwrap();
-    for window in ["port_in 8300", "port_out 8301"] {
+    for window in ["port_in 8300", "port_out 8301", "pia 8304"] {
         assert!(
             layout.contains(&format!("[Window][{window}]")),
             "{window} is in the layout:\n{layout}"

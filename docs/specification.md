@@ -251,6 +251,19 @@ To test the machine without the bank 0 mirror, the line
 Two 8-bit ports with data direction registers, control lines CA1, CA2,
 CB1, CB2, interrupt flags. IRQA and IRQB both drive the common IRQ.
 
+- The programming model of the 6520, the MC6821 and the W65C21: registers
+  port A / DDRA (chosen by CRA bit 2), CRA, port B / DDRB (CRB bit 2), CRB.
+- Control register: bit 7 the C1 flag, bit 6 the C2 flag (read only; the C2
+  flag is 0 while C2 is an output), bits 5-3 the C2 function (input with
+  active edge and interrupt enable; strobe output restored by C1 or after
+  one cycle; manual output), bit 2 the register selection, bit 1 the C1
+  active edge, bit 0 the C1 interrupt enable.
+- Reading the port register clears both flags of the port (reading the DDR
+  does not). CA2 strobes after a read of port A, CB2 after a write of
+  port B.
+- Input pins and control lines read as 1 until they are driven from the
+  window. RES clears all registers.
+
 ### 7.3 6522 VIA
 
 Two 8-bit ports with data direction registers, control lines CA1, CA2,

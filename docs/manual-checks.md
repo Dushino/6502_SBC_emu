@@ -14,6 +14,7 @@ and all of them before a release.
 | [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | not run yet |
 | [UI-6](#ui-6-via-control-lines-plan-step-21) | VIA control lines | not run yet |
 | [UI-7](#ui-7-input-and-output-ports-plan-step-22) | Input and output ports | not run yet |
+| [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -238,6 +239,31 @@ Choose *View → Reset layout*, then open the tabs *PORT_IN ($8300-$8300)* and
 | 6 | *Memory*: look at `$8301` | `FF`, grey (the output port cannot be read) |
 | 7 | Look at *PORT_OUT* | `$00  %00000000`, eight dark LEDs |
 | 8 | *File → Power cycle* | *PORT_IN* keeps its switches and modes (`$81`) |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-8: PIA window (plan step 23)
+
+The machine of UI-7 also has a PIA at `$8304-$8307` (the test program does
+not use it):
+
+```bash
+cargo run -p sbc-emu -- crates/sbc-emu/tests/data/ports/ports.cfg
+```
+
+Choose *View → Reset layout*, then open the tab *6520 PIA ($8304-$8307)*.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Look at the window | `IRQA: inactive  IRQB: inactive`; ports A and B with eight `I` pins each and green dots; `CA1`, `CA2`, `CB1`, `CB2` as inputs; the texts `CA1: falling edge, IRQ off`, `CA2: input, falling edge, IRQ off`, `DDRA selected` (and the same for B); `ORA $00  DDRA $00  CRA $00` |
+| 2 | Click the dot of `CA1` | Grey; `CRA $80` (the CA1 flag); IRQA stays inactive (not enabled) |
+| 3 | Click the dot of `CB2` | Grey; `CRB $40` (the CB2 flag) |
+| 4 | Click the dot of `PA3` | Grey; port A shows `$F7` |
+| 5 | Press *Reset* | `CRA $00`, `CRB $00`; the dots keep their levels |
 
 Results of the last run:
 

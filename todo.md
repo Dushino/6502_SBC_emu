@@ -9,7 +9,8 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-5 (loading a program, power cycle) and SER-1 steps 5-7 by the author
 - [ ] Manual check UI-6 (VIA control lines) by the author
 - [ ] Manual check UI-7 (input and output ports) by the author
-- [ ] Step 23 of the plan: 6520 PIA
+- [ ] Manual check UI-8 (PIA window) by the author
+- [ ] Step 24 of the plan: 6526 CIA
 
 ## Requirements
 
@@ -47,6 +48,11 @@ _Nothing pending._
       layout (e.g. in the `.window` file).
 
 ## Done
+
+- [x] Plan step 23: 6520 PIA (programming model of the 6520 / MC6821 / W65C21): ports with DDR
+      selection, control registers with the C1/C2 flags, CA2 read strobe, CB2 write strobe,
+      manual outputs, IRQA and IRQB; its window; configuration type `PIA`. The control line types
+      moved to `devices::lines`, the shared part of the PIA and VIA windows to `port_view.rs`
 
 - [x] Plan step 22: `PORT_IN` (switches and push-buttons; a held push-button inverts its
       switch, so buttons active at 0 and at 1 both work) and `PORT_OUT` (LEDs; reads like an

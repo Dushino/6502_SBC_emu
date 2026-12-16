@@ -61,7 +61,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 20 | First run with the real BIOS and ESP32 | all | done (manual check BIOS-1 by the author) |
 | 21 | 6522 VIA, part 2: handshake, shift register | A5, A9 | done (manual check UI-6 not run yet) |
 | 22 | `PORT_IN` and `PORT_OUT` | A5, A9 | done (manual check UI-7 not run yet) |
-| 23 | 6520 PIA | A5, A9 | planned |
+| 23 | 6520 PIA | A5, A9 | done (manual check UI-8 not run yet) |
 | 24 | 6526 CIA | A5, A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
