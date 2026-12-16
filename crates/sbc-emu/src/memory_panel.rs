@@ -7,6 +7,7 @@ use dear_imgui_rs::{ListClipper, Ui, WindowKey};
 use sbc_core::bus::Bus;
 use sbc_core::debugger::parse_location;
 
+use crate::label_field::LabelField;
 use crate::panel::{self, Editing, Input, parse_hex};
 use crate::session::Session;
 
@@ -75,7 +76,7 @@ pub struct MemoryPanel {
     pub open: bool,
     key: WindowKey,
     view: usize,
-    goto: String,
+    goto: LabelField,
     /// A row to scroll to in the next frame.
     scroll_to: Option<usize>,
     editing: Option<Editing<u16>>,
@@ -88,7 +89,7 @@ impl Default for MemoryPanel {
             open: true,
             key: panel::key("memory", "Memory"),
             view: 0,
-            goto: String::new(),
+            goto: LabelField::default(),
             scroll_to: None,
             editing: None,
             error: None,
@@ -117,25 +118,13 @@ impl MemoryPanel {
             error,
         } = self;
         panel::window(ui, key, open).build(|| {
-            ui.set_next_item_width(160.0);
-            if ui
-                .input_text("##goto", goto)
-                .hint("Go to address or label")
-                .enter_returns_true(true)
-                .build()
-            {
-                match parse_location(goto).and_then(|location| {
-                    location
-                        .resolve(session.labels())
-                        .ok_or_else(|| format!("unknown label in `{goto}`"))
-                }) {
-                    Ok(address) => {
-                        *scroll_to = Some(usize::from(address) / BYTES_PER_ROW);
-                        *error = None;
-                    }
-                    Err(message) => *error = Some(message),
-                }
-            }
+            let entered = goto.input(
+                ui,
+                session.labels(),
+                "##goto",
+                "Go to address or label",
+                160.0,
+            );
             let names = view_names(session.machine().bus().bank_count());
             if *view >= names.len() {
                 // The bank is gone (a power cycle with a changed configuration).
@@ -145,6 +134,20 @@ impl MemoryPanel {
                 ui.same_line();
                 ui.set_next_item_width(110.0);
                 ui.combo_simple_string("##view", view, &names);
+            }
+            if goto.draw_list(ui) || entered {
+                let text = &goto.text;
+                match parse_location(text).and_then(|location| {
+                    location
+                        .resolve(session.labels())
+                        .ok_or_else(|| format!("unknown label in `{text}`"))
+                }) {
+                    Ok(address) => {
+                        *scroll_to = Some(usize::from(address) / BYTES_PER_ROW);
+                        *error = None;
+                    }
+                    Err(message) => *error = Some(message),
+                }
             }
             if let Some(message) = error {
                 ui.text_colored([1.0, 0.4, 0.4, 1.0], message.as_str());

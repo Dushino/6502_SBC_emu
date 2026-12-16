@@ -319,6 +319,18 @@ messages for everything except `BRK`, no stops.
 
 ### 3.4 Debugger panels
 
+**Entering an address or a label** (the *Go to* fields, breakpoints,
+watchpoints): type a number (`$8400`) or a label, optionally with an offset
+(`_CH_PTR+1`). While a label is typed, a list under the field shows the
+matching labels with their addresses; upper and lower case do not matter.
+One character finds only a label of exactly that name (`a`); from two
+characters on also labels that start with the text or contain it. At most 12
+are listed (`... 30 more: type more letters`). Click a label, or choose it
+with Up / Down and press Enter: in *Go to* the view goes there at once. In
+the breakpoint and watchpoint fields a click puts the label into the field
+(then press Enter or *Add*), Enter takes it and adds the point. Enter with a name in the wrong case takes the label if
+exactly one fits (`_init` → `_INIT`).
+
 **Registers.** A, X, Y, S, PC and P in hexadecimal, the PC with its label,
 and the flags as letters (`N V - B D I Z C`; a set flag is highlighted).
 While paused, click a value, type the new one in hexadecimal and press

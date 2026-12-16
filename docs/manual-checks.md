@@ -115,6 +115,12 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
 | 14 | *Registers*: press *Reset* of the stopwatch, press F5, stop at the watchpoint again | The stopwatch shows about 61 250 cycles = 10 000 µs (one tick of the 100 Hz timer) |
 | 15 | Look at *Stack* | `S>` at the position of S; the bytes above it are white |
 | 16 | Scroll the disassembly with the mouse wheel; tick *Follow PC* | It scrolls; with *Follow PC* the PC comes back into view |
+| 17 | *Disassembly*: type `ac` into *Go to* | A list under the field: `acia_write $851F`, `@acia $853F` (added 2026-12-16) |
+| 18 | Click `acia_write` | The view goes to `$851F`, the list closes |
+| 19 | Type `c` | No list (one character finds only a label named `c`) |
+| 20 | *Breakpoints*: type `IR`, press Down, Enter | Down highlights `irq` in the list; Enter takes it and adds the breakpoint at `irq` |
+| 20a | Type `ma`, click `main` in the list, press Enter | The click puts `main` into the field (the cursor stays there); Enter adds the breakpoint |
+| 21 | *Memory*: type `rx_buf`, press Enter | The view jumps to `$500E` (`RX_BUF`; the case does not matter) |
 
 Results of the last run:
 

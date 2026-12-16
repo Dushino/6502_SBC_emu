@@ -6,6 +6,7 @@ mod cli;
 mod controls;
 mod disassembly_panel;
 mod file_browser;
+mod label_field;
 mod layout;
 mod load_dialog;
 mod main_window;

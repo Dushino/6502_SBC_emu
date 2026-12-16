@@ -523,6 +523,13 @@ the cycle count.
 - An address is entered as a number written as in the configuration file
   (`$8400`, `%1000`, `33792`) or as a label with an optional offset
   (`_CH_PTR+1`, `TABLE-2`).
+- While a label is typed, a list under the field shows the labels that
+  match, ignoring upper and lower case: one character finds only a label of
+  exactly that name; from two characters on also labels that start with the
+  text or contain it (in this order). At most 12 are listed, with the number
+  of the others. A click (or Up / Down and Enter) takes a label; an offset
+  typed after it stays. A name typed in the wrong case is accepted if
+  exactly one label has it (`_init` for `_INIT`).
 - The disassembly uses the syntax of ca65: an operand address that has a
   label is shown by the label's name; an unknown opcode is shown as
   `.byte $xx`.

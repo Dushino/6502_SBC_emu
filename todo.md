@@ -27,11 +27,12 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] The VGA4 picture need not be made anew every frame, only after the text, the colours
       (attributes) or the font changed. (Author, 2026-12-16.) Now `Vga::render` and the texture
       upload run in every frame while the window is shown.
-- [ ] Label search (the *Go to* fields, entering breakpoints and watchpoints): find labels by a
-      part of their name, not only the exact name, and show the matches in a list box; a click
-      picks one. The search ignores upper and lower case. Limit the list to a sensible number of
-      entries, so that typing a single letter (e.g. `a`) does not flood it; but an exact match
-      (a label named `a`) must still be found and shown. (Author, 2026-12-16.)
+- [ ] Propose how to stop the program when a chosen pin of a chosen device changes, e.g. to debug
+      how the VIA reacts to a change of an input; also for output ports. (Author, 2026-12-16;
+      a proposal first, then the decision.)
+- [ ] Propose how to simulate fast and more complex waveforms for the peripherals: something like
+      a multi-channel digital logic analyser and a multi-channel digital pattern generator?
+      (Author, 2026-12-16; a proposal first, then the decision.)
 
 ## Environment
 
@@ -52,6 +53,15 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Requirement (author, 2026-12-16): label search by a part of the name with a list to choose
+      from, ignoring case, in the *Go to*, breakpoint and watchpoint fields (`label_field.rs`).
+      One character finds only an exact name (so `a` does not list half of the labels, but a
+      label `a` is found); from two characters on also prefixes and parts; at most 12 listed.
+      Click, or Up / Down and Enter; an offset stays; Enter corrects the case if one label fits.
+      The list is drawn under the row of the field, not as a floating window: a floating window
+      outside the main window would become a desktop window and take the focus (as seen at the
+      start). Manual check UI-3, steps 17-21
 
 - [x] Requirement (author, 2026-12-16): the direction of the pins and control lines is shown as
       `In` / `Out` instead of `I` / `O`, which were mistaken for 1 and 0

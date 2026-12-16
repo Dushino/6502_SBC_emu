@@ -13,6 +13,7 @@ use sbc_core::debugger::{
 };
 use sbc_core::formats::Labels;
 
+use crate::label_field::LabelField;
 use crate::panel;
 use crate::session::Session;
 
@@ -133,7 +134,7 @@ pub struct DisassemblyPanel {
     top: u16,
     /// The selected line.
     cursor: Option<u16>,
-    goto: String,
+    goto: LabelField,
     error: Option<String>,
 }
 
@@ -145,7 +146,7 @@ impl Default for DisassemblyPanel {
             follow_pc: true,
             top: 0,
             cursor: None,
-            goto: String::new(),
+            goto: LabelField::default(),
             error: None,
         }
     }
@@ -188,19 +189,21 @@ impl DisassemblyPanel {
             let kind = session.machine().cpu().kind();
             let pc = session.machine().cpu().registers().pc;
 
-            ui.set_next_item_width(160.0);
-            let entered = ui
-                .input_text("##goto", goto)
-                .hint("Go to address or label")
-                .enter_returns_true(true)
-                .build();
+            let entered = goto.input(
+                ui,
+                session.labels(),
+                "##goto",
+                "Go to address or label",
+                160.0,
+            );
             ui.same_line();
             ui.checkbox("Follow PC", follow_pc);
-            if entered {
-                match parse_location(goto).and_then(|location| {
+            if goto.draw_list(ui) || entered {
+                let text = &goto.text;
+                match parse_location(text).and_then(|location| {
                     location
                         .resolve(session.labels())
-                        .ok_or_else(|| format!("unknown label in `{goto}`"))
+                        .ok_or_else(|| format!("unknown label in `{text}`"))
                 }) {
                     Ok(address) => {
                         let bus = session.machine().bus();

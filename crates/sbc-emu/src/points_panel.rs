@@ -7,6 +7,7 @@ use sbc_core::debugger::{
     Breakpoint, BreakpointId, WatchKind, Watchpoint, WatchpointId, parse_location,
 };
 
+use crate::label_field::LabelField;
 use crate::panel;
 use crate::session::Session;
 
@@ -71,10 +72,10 @@ pub struct PointsPanel {
     /// Whether the panel is shown.
     pub open: bool,
     key: WindowKey,
-    breakpoint_at: String,
+    breakpoint_at: LabelField,
     breakpoint_bank: usize,
-    watch_from: String,
-    watch_to: String,
+    watch_from: LabelField,
+    watch_to: LabelField,
     watch_kind: usize,
     watch_bank: usize,
     error: Option<String>,
@@ -85,10 +86,10 @@ impl Default for PointsPanel {
         Self {
             open: true,
             key: panel::key("breakpoints", "Breakpoints"),
-            breakpoint_at: String::new(),
+            breakpoint_at: LabelField::default(),
             breakpoint_bank: 0,
-            watch_from: String::new(),
-            watch_to: String::new(),
+            watch_from: LabelField::default(),
+            watch_to: LabelField::default(),
             watch_kind: 0,
             watch_bank: 0,
             error: None,
@@ -125,27 +126,32 @@ impl PointsPanel {
                 ui.text_colored([1.0, 0.4, 0.4, 1.0], message.as_str());
             }
             if ui.collapsing_header("Breakpoints", TreeNodeFlags::DEFAULT_OPEN) {
-                ui.set_next_item_width(180.0);
-                let entered = ui
-                    .input_text("##breakpoint", breakpoint_at)
-                    .hint("Address or label")
-                    .enter_returns_true(true)
-                    .build();
+                let entered = breakpoint_at.input(
+                    ui,
+                    session.labels(),
+                    "##breakpoint",
+                    "Address or label",
+                    180.0,
+                );
                 if banks.len() > 1 {
                     ui.same_line();
                     ui.set_next_item_width(100.0);
                     ui.combo_simple_string("##breakpoint bank", breakpoint_bank, &banks);
                 }
                 ui.same_line();
-                if ui.button("Add##breakpoint") || entered {
-                    let result = parse_location(breakpoint_at).and_then(|location| {
+                let add = ui.button("Add##breakpoint");
+                if breakpoint_at.draw_list(ui) {
+                    breakpoint_at.focus();
+                }
+                if add || entered {
+                    let result = parse_location(&breakpoint_at.text).and_then(|location| {
                         session
                             .add_breakpoint(location, bank_at(*breakpoint_bank))
                             .map_err(|error| error.to_string())
                     });
                     match result {
                         Ok(_) => {
-                            breakpoint_at.clear();
+                            breakpoint_at.text.clear();
                             *error = None;
                         }
                         Err(message) => *error = Some(message),
@@ -154,19 +160,10 @@ impl PointsPanel {
                 draw_breakpoints(ui, session);
             }
             if ui.collapsing_header("Watchpoints", TreeNodeFlags::DEFAULT_OPEN) {
-                ui.set_next_item_width(140.0);
-                let mut entered = ui
-                    .input_text("##watch from", watch_from)
-                    .hint("From")
-                    .enter_returns_true(true)
-                    .build();
+                let labels = session.labels();
+                let mut entered = watch_from.input(ui, labels, "##watch from", "From", 140.0);
                 ui.same_line();
-                ui.set_next_item_width(140.0);
-                entered |= ui
-                    .input_text("##watch to", watch_to)
-                    .hint("To (optional)")
-                    .enter_returns_true(true)
-                    .build();
+                entered |= watch_to.input(ui, labels, "##watch to", "To (optional)", 140.0);
                 ui.same_line();
                 ui.set_next_item_width(80.0);
                 let kinds: Vec<&str> = WATCH_KINDS.iter().map(|(_, name)| *name).collect();
@@ -177,9 +174,15 @@ impl PointsPanel {
                     ui.combo_simple_string("##watch bank", watch_bank, &banks);
                 }
                 ui.same_line();
-                if ui.button("Add##watchpoint") || entered {
-                    let to = watch_to.trim();
-                    let result = parse_location(watch_from).and_then(|start| {
+                let add = ui.button("Add##watchpoint");
+                for field in [&mut *watch_from, &mut *watch_to] {
+                    if field.draw_list(ui) {
+                        field.focus();
+                    }
+                }
+                if add || entered {
+                    let to = watch_to.text.trim();
+                    let result = parse_location(&watch_from.text).and_then(|start| {
                         let end = if to.is_empty() {
                             None
                         } else {
@@ -196,8 +199,8 @@ impl PointsPanel {
                     });
                     match result {
                         Ok(_) => {
-                            watch_from.clear();
-                            watch_to.clear();
+                            watch_from.text.clear();
+                            watch_to.text.clear();
                             *error = None;
                         }
                         Err(message) => *error = Some(message),
