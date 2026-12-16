@@ -40,6 +40,12 @@ pub fn pins(port: char, outputs: u8, levels: u8) -> Vec<Pin> {
         .collect()
 }
 
+/// The direction of a pin as the table shows it: `In` or `Out` (`I` and
+/// `O` would be mistaken for 1 and 0).
+pub fn direction_label(output: bool) -> &'static str {
+    if output { "Out" } else { "In" }
+}
+
 /// The outside levels after a click on an input pin: its level is
 /// inverted.
 pub fn toggled(levels: u8, pin: &Pin) -> u8 {
@@ -258,11 +264,12 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<usize> {
     ui.table_next_row();
     for pin in pins {
         ui.table_next_column();
-        if pin.output {
-            ui.text_colored(OUTPUT_COLOR, " O");
+        let color = if pin.output {
+            OUTPUT_COLOR
         } else {
-            ui.text_colored(INPUT_COLOR, " I");
-        }
+            INPUT_COLOR
+        };
+        ui.text_colored(color, direction_label(pin.output));
     }
     ui.table_next_row();
     for pin in pins {
@@ -315,6 +322,12 @@ mod tests {
         let levels: Vec<bool> = pins.iter().map(|pin| pin.high).collect();
         assert_eq!(levels, [true, false, true, false, false, true, false, true]);
         assert_eq!(pins[7].mask, 0x01);
+    }
+
+    #[test]
+    fn directions_are_words_not_letters() {
+        assert_eq!(direction_label(false), "In");
+        assert_eq!(direction_label(true), "Out");
     }
 
     #[test]

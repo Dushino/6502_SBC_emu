@@ -430,7 +430,7 @@ the device:
 
 **6522 VIA.** The IRQ state, then the pins of ports A and B (side by side
 when the window is wide enough), bit 7 first, as in the mockup: the
-direction (`I` input, `O` output, set by the data direction registers), the
+direction (`In` input, `Out` output, set by the data direction registers), the
 name, and the level as a dot: a high input green, a high output amber, a low
 pin grey. Next to the port name is the value of its pins in hexadecimal.
 Click the dot of an input to switch its level (inputs are high until

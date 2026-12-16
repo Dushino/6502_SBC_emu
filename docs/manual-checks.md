@@ -147,7 +147,7 @@ on the VGA picture are patterns.
 | 8 | With the input line still active, press F6, type `x`, press F5 | F6 pauses the program, `x` does not appear while paused; after F5 it appears |
 | 9 | Type `č` | `?` appears |
 | 10 | Press *Clear* | The text area is empty |
-| 11 | Open the *6522 VIA* tab | `IRQ: inactive`, ports A and B with eight `I` pins each, all dots green, `$FF` next to each port; `ACR $40`, `IER $C0` |
+| 11 | Open the *6522 VIA* tab | `IRQ: inactive`, ports A and B with eight `In` pins each, all dots green, `$FF` next to each port; `ACR $40`, `IER $C0` |
 | 12 | Click the dot under `PA0`; hover over it | The dot turns grey, port A shows `$FE`; the tooltip says `PA0: input, 0; click to switch` |
 | 13 | Click it again | Green again, `$FF` |
 | 14 | Make the window narrow | Port B moves under port A |
@@ -207,7 +207,7 @@ latching, shift register) is checked by the automated tests.
 
 | # | Action | Expected result |
 | --- | --- | --- |
-| 1 | Look under the ports | `CA1`, `CA2` under port A and `CB1`, `CB2` under port B, all `I` with green dots; next to them `CA1: falling edge`, `CA2: input, falling edge`, `CB1: falling edge`, `CB2: input, falling edge` |
+| 1 | Look under the ports | `CA1`, `CA2` under port A and `CB1`, `CB2` under port B, all `In` with green dots; next to them `CA1: falling edge`, `CA2: input, falling edge`, `CB1: falling edge`, `CB2: input, falling edge` |
 | 2 | Hover over the dot of `CA2` | `CA2: input, 1; click to switch` |
 | 3 | Click the dot of `CA1` | The dot turns grey; `IFR $02` (the CA1 flag; the IRQ stays inactive, as the program does not enable it) |
 | 4 | Click it again | Green again; `IFR` stays `$02` (the rising edge is not active) |
@@ -262,7 +262,7 @@ Choose *View → Reset layout*, then open the tab *6520 PIA ($8304-$8307)*.
 
 | # | Action | Expected result |
 | --- | --- | --- |
-| 1 | Look at the window | `IRQA: inactive  IRQB: inactive`; ports A and B with eight `I` pins each and green dots; `CA1`, `CA2`, `CB1`, `CB2` as inputs; the texts `CA1: falling edge, IRQ off`, `CA2: input, falling edge, IRQ off`, `DDRA selected` (and the same for B); `ORA $00  DDRA $00  CRA $00` |
+| 1 | Look at the window | `IRQA: inactive  IRQB: inactive`; ports A and B with eight `In` pins each and green dots; `CA1`, `CA2`, `CB1`, `CB2` as inputs; the texts `CA1: falling edge, IRQ off`, `CA2: input, falling edge, IRQ off`, `DDRA selected` (and the same for B); `ORA $00  DDRA $00  CRA $00` |
 | 2 | Click the dot of `CA1` | Grey; `CRA $80` (the CA1 flag); IRQA stays inactive (not enabled) |
 | 3 | Click the dot of `CB2` | Grey; `CRB $40` (the CB2 flag) |
 | 4 | Click the dot of `PA3` | Grey; port A shows `$F7` |
@@ -287,7 +287,7 @@ Choose *View → Reset layout*, then open the tab *6526 CIA ($8310-$831F)*.
 
 | # | Action | Expected result |
 | --- | --- | --- |
-| 1 | Look at the window | `IRQ: inactive`; ports A and B with eight `I` pins each; `CNT`, `SP` under port A and `PC` (`O`, amber) and `FLAG` under port B; the texts `CNT: input`, `SP: serial in, 0 of 8`, `TA: stopped, continuous, clock`, `PC: low after port B access`, `FLAG: falling edge`, `TB: stopped, continuous, clock`; `TA $0000 (latch $FFFF)` |
+| 1 | Look at the window | `IRQ: inactive`; ports A and B with eight `In` pins each; `CNT`, `SP` under port A and `PC` (`Out`, amber) and `FLAG` under port B; the texts `CNT: input`, `SP: serial in, 0 of 8`, `TA: stopped, continuous, clock`, `PC: low after port B access`, `FLAG: falling edge`, `TB: stopped, continuous, clock`; `TA $0000 (latch $FFFF)` |
 | 2 | Watch `TOD` | It counts tenths of seconds from `1:00:00.0 AM` |
 | 3 | Click the dot of `FLAG` | Grey; `ICR $10` |
 | 4 | Set `SP` low (click), then click `CNT` twice (low, high) | `SP: serial in, 1 of 8` |

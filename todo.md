@@ -27,9 +27,6 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] The VGA4 picture need not be made anew every frame, only after the text, the colours
       (attributes) or the font changed. (Author, 2026-12-16.) Now `Vga::render` and the texture
       upload run in every frame while the window is shown.
-- [ ] Mark the direction of the VIA pins `In` / `Out` instead of `I` / `O`: `I` and `O` are easily
-      mistaken for 1 and 0. (Author, 2026-12-16.) The PIA window shares the drawing
-      (`port_view.rs`), so it changes too.
 - [ ] Label search (the *Go to* fields, entering breakpoints and watchpoints): find labels by a
       part of their name, not only the exact name, and show the matches in a list box; a click
       picks one. The search ignores upper and lower case. Limit the list to a sensible number of
@@ -55,6 +52,10 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Requirement (author, 2026-12-16): the direction of the pins and control lines is shown as
+      `In` / `Out` instead of `I` / `O`, which were mistaken for 1 and 0
+      (`port_view::direction_label`; VIA, PIA and CIA windows)
 
 - [x] Requirement (author, 2026-12-16): a script that builds the program into one executable file,
       so that `sbc-emu <config-file>` works as the manual says. `scripts/build.sh [directory]`
