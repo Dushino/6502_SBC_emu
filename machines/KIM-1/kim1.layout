@@ -1,0 +1,126 @@
+; The windows of sbc-emu for kim1.cfg; written by the emulator.
+[sbc-emu][window]
+x=5
+y=54
+width=1280
+height=800
+maximized=0
+display0_scale=2
+display0_codes=0
+
+[Window][messages]
+Pos=8,546
+Size=1264,218
+Collapsed=0
+DockId=0x00000002,0
+LastUsed=20261216
+
+[Window][riot 1700]
+Pos=8,546
+Size=1264,218
+Collapsed=0
+DockId=0x00000002,1
+LastUsed=20261216
+
+[Window][riot 1740]
+Pos=8,546
+Size=1264,218
+Collapsed=0
+DockId=0x00000002,2
+LastUsed=20261216
+
+[Window][keypad 0]
+ViewportPos=1323,400
+ViewportId=0xB918D688
+Size=344,426
+Collapsed=0
+LastUsed=20261216
+
+[Window][display7 0]
+ViewportPos=1317,125
+ViewportId=0x5E56275C
+Size=447,244
+Collapsed=0
+LastUsed=20261216
+
+[Window][trace]
+Pos=8,546
+Size=1264,218
+Collapsed=0
+DockId=0x00000002,3
+LastUsed=20261216
+
+[Window][breakpoints]
+Pos=8,546
+Size=1264,218
+Collapsed=0
+DockId=0x00000002,4
+LastUsed=20261216
+
+[Window][analyzer]
+Collapsed=0
+DockId=0x00000002
+
+[Window][generator]
+Collapsed=0
+DockId=0x00000002
+
+[Window][stack]
+Pos=8,325
+Size=277,219
+Collapsed=0
+DockId=0x00000006,0
+LastUsed=20261216
+
+[Window][registers]
+Pos=8,57
+Size=277,266
+Collapsed=0
+DockId=0x00000005,0
+LastUsed=20261216
+
+[Window][memory]
+Pos=780,57
+Size=492,487
+Collapsed=0
+DockId=0x00000008,0
+LastUsed=20261216
+
+[Window][disassembly]
+Pos=287,57
+Size=491,487
+Collapsed=0
+DockId=0x00000007,0
+LastUsed=20261216
+
+[Window][Debug##Default]
+Pos=60,60
+Size=400,400
+Collapsed=0
+LastUsed=20261216
+
+[Table][0x80B983B5,4]
+RefScale=14
+LastUsed=20261216
+
+[Table][0xB0106225,6]
+RefScale=14
+Column 0  Width=107 ID=0x4FCC24C2
+Column 1  Width=38 ID=0x53CE51C7
+Column 2  Width=161 ID=0x6398AE1F
+Column 3  Width=96 ID=0x7177C99B
+Column 4  Width=75 ID=0x08F8C603
+Column 5  Weight=1.0000 ID=0x54B805DE
+LastUsed=20261216
+
+[Docking][Data]
+DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=13,111 Size=1264,707 Split=Y
+  DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,507 Split=X
+    DockNode    ID=0x00000003 Parent=0x00000001 SizeRef=277,507 Split=Y
+      DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,277 Selected=0x3E5464B1
+      DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,228 Selected=0xBF1A71F8
+    DockNode    ID=0x00000004 Parent=0x00000001 SizeRef=985,507 Split=X
+      DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=491,507 CentralNode=1 Selected=0x0C95BDFC
+      DockNode  ID=0x00000008 Parent=0x00000004 SizeRef=492,507 Selected=0x48981C3D
+  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,218 Selected=0x46F8C75D
+

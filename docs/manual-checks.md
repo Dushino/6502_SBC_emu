@@ -77,6 +77,7 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
 | 10 | Open *Stops and warnings* in the messages panel | All events listed; the stop of the invalid opcode cannot be changed |
 | 11 | Drag the *Messages* panel out of the main window, release the button, move the mouse; then drag it back | It becomes a separate desktop window with the desktop's frame and stays where the button was released (it does not follow the mouse; added after a bug report, 2026-12-16), then docks again |
 | 11a | Resize the dragged-out panel by its edges and corners, also to the smallest size and back | The size follows the mouse; it cannot become smaller than about 320 × 120 and can always be enlarged |
+| 11b | Make the dragged-out panel large, collapse it by the triangle of its own title bar, expand it again | It gets back the size it had before (added after a bug report, 2026-12-16) |
 | 12 | Move the panel somewhere else, close the window with its close button, start again | The panel is where it was left; the layout is in `crates/sbc-core/tests/data/g3/g3.layout` next to the configuration (ignored by git) |
 | 13 | *View → Reset layout* | The panel is back at the bottom |
 | 13a | Move and resize the main window, close it, start again | The window opens at the same place and size |

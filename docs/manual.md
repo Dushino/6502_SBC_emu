@@ -552,7 +552,9 @@ Panels can be docked inside the main window or dragged out as separate
 desktop windows (Dear ImGui docking and multi-viewport). A dragged-out panel
 gets the normal frame of the desktop: resize it by its edges like any other
 window (it has the desktop's title bar and its own). A panel that is not
-docked cannot be made smaller than 320 × 120 pixels.
+docked cannot be made smaller than 320 × 120 pixels. Collapsed by the
+triangle of its own title bar and expanded again, it gets back the size it
+had.
 
 When the emulator ends, the windows are saved next to the configuration
 file, in a file of its name with the extension `.layout`

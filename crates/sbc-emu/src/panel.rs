@@ -1,7 +1,12 @@
 //! What the panels share: their window, values typed in hexadecimal, and
 //! cell editing.
 
-use dear_imgui_rs::{Ui, Window, WindowKey};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+#[cfg(test)]
+use dear_imgui_rs::Condition;
+use dear_imgui_rs::{Ui, Window, WindowFlags, WindowKey};
 
 use crate::fonts::DEFAULT_FONT_SIZE;
 use crate::platform::PANEL_MIN_SIZE;
@@ -25,12 +30,110 @@ pub fn key(id: &str, title: &str) -> WindowKey {
 }
 
 /// The window of a panel: closable, never smaller than
-/// [`PANEL_MIN_SIZE`] (scaled with the font) while not docked.
-pub fn window<'ui>(ui: &'ui Ui, key: &'ui WindowKey, open: &'ui mut bool) -> Window<'ui> {
-    ui.window(key).opened(open).size_constraints(
-        PANEL_MIN_SIZE.map(|size| px(ui, size)),
-        [f32::MAX, f32::MAX],
-    )
+/// [`PANEL_MIN_SIZE`] (scaled with the font) while not docked, and back at
+/// its size after it was collapsed (see [`PanelWindow::build`]).
+pub fn window<'ui>(ui: &'ui Ui, key: &'ui WindowKey, open: &'ui mut bool) -> PanelWindow<'ui> {
+    PanelWindow {
+        window: ui.window(key).opened(open).size_constraints(
+            PANEL_MIN_SIZE.map(|size| px(ui, size)),
+            [f32::MAX, f32::MAX],
+        ),
+        ui,
+        key,
+    }
+}
+
+/// The window of a panel before it is built.
+pub struct PanelWindow<'ui> {
+    window: Window<'ui>,
+    ui: &'ui Ui,
+    key: &'ui WindowKey,
+}
+
+impl<'ui> PanelWindow<'ui> {
+    /// Places the window.
+    #[cfg(test)]
+    pub fn position(self, position: [f32; 2], condition: Condition) -> Self {
+        Self {
+            window: self.window.position(position, condition),
+            ..self
+        }
+    }
+
+    /// Sizes the window.
+    #[cfg(test)]
+    pub fn size(self, size: [f32; 2], condition: Condition) -> Self {
+        Self {
+            window: self.window.size(size, condition),
+            ..self
+        }
+    }
+
+    /// Sets the flags of the window.
+    pub fn flags(self, flags: WindowFlags) -> Self {
+        Self {
+            window: self.window.flags(flags),
+            ..self
+        }
+    }
+
+    /// Builds the window with the content `f` (not called while it is
+    /// collapsed). A window that is not docked gets back the size it had
+    /// when it was last drawn, if it comes back from being collapsed with
+    /// another size: Dear ImGui takes every size the window manager reports
+    /// for a desktop window as the window's full size, also the small size
+    /// of the collapsed window, so it would open smaller.
+    pub fn build<F: FnOnce() -> R, R>(self, f: F) -> Option<R> {
+        let (ui, key) = (self.ui, self.key);
+        self.window.build(|| {
+            keep_full_size(ui, key.stable_id());
+            f()
+        })
+    }
+}
+
+thread_local! {
+    /// The size of every panel that is not docked when it was last drawn,
+    /// with that frame, by the stable id of its window.
+    static FULL_SIZES: RefCell<HashMap<String, (usize, [f32; 2])>> = RefCell::new(HashMap::new());
+}
+
+/// The size to give back to a window drawn in frame `frame` with `size`,
+/// remembered as `last` (the frame and the size it was last drawn with): a
+/// window that was not drawn in the frame before (collapsed or closed) and
+/// comes back with another size gets its size back.
+pub fn size_to_restore(
+    last: Option<(usize, [f32; 2])>,
+    frame: usize,
+    size: [f32; 2],
+) -> Option<[f32; 2]> {
+    match last {
+        Some((drawn, full)) if drawn + 1 < frame && full != size => Some(full),
+        _ => None,
+    }
+}
+
+/// Remembers the size of the current window (`id`) or gives it back (see
+/// [`PanelWindow::build`]); a docked window is forgotten, as the dock node
+/// decides its size.
+fn keep_full_size(ui: &Ui, id: &str) {
+    FULL_SIZES.with(|sizes| {
+        let mut sizes = sizes.borrow_mut();
+        if ui.is_window_docked() {
+            sizes.remove(id);
+            return;
+        }
+        let frame = ui.frame_count();
+        let size = ui.window_size();
+        let kept = match size_to_restore(sizes.get(id).copied(), frame, size) {
+            Some(full) => {
+                ui.set_window_size(full);
+                full
+            }
+            None => size,
+        };
+        sizes.insert(id.to_string(), (frame, kept));
+    });
 }
 
 /// Reads a value typed into a register or memory field: hexadecimal, with
@@ -127,6 +230,49 @@ pub fn edit_text_field<T>(ui: &Ui, id: &str, editing: &mut Editing<T>, width: f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_back_from_being_collapsed_gets_its_size_back() {
+        let full = [400.0, 460.0];
+        assert_eq!(size_to_restore(None, 7, [320.0, 140.0]), None, "new");
+        assert_eq!(
+            size_to_restore(Some((6, full)), 7, [320.0, 140.0]),
+            None,
+            "drawn just before: resized by the user"
+        );
+        assert_eq!(
+            size_to_restore(Some((4, full)), 7, [320.0, 140.0]),
+            Some(full),
+            "collapsed for two frames"
+        );
+        assert_eq!(size_to_restore(Some((4, full)), 7, full), None);
+
+        // In a context: drawn at 400 × 460, collapsed (not drawn) for two
+        // frames, back with the size of the collapsed window.
+        let _lock = crate::test_support::imgui_lock();
+        let mut context = crate::test_support::headless_context();
+        let key = key("size test", "Size test");
+        let mut open = true;
+        let mut sizes = Vec::new();
+        for frame in 0..8 {
+            let ui = context.frame();
+            let window = window(ui, &key, &mut open).position([10.0, 10.0], Condition::Always);
+            let window = match frame {
+                0 => window.size(full, Condition::Always),
+                // Dear ImGui took the reported size of the collapsed window.
+                5 => window.size([320.0, 140.0], Condition::Always),
+                _ => window,
+            };
+            if !(3..5).contains(&frame) {
+                window.build(|| sizes.push(ui.window_size()));
+            }
+            let _ = context.render_legacy();
+        }
+        assert_eq!(sizes[2], full);
+        assert_eq!(sizes[3], [320.0, 140.0], "back smaller");
+        assert_eq!(sizes[4], full, "and its size given back");
+        assert_eq!(sizes[5], full);
+    }
 
     #[test]
     fn hexadecimal_values() {

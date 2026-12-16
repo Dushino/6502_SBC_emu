@@ -51,6 +51,13 @@ _None open._
 
 ## Done
 
+- [x] Bug (author, 2026-12-16): a panel dragged out of the main window, collapsed with the
+      triangle of its title bar and expanded again, did not get its size back (e.g. the keypad
+      came back at about 320 × 120). Dear ImGui takes every size the window manager reports
+      for a desktop window as the window's full size (`PlatformRequestResize` →
+      `SizeFull`), also the size of the collapsed window. Fixed for all panels in
+      `panel::window` (`PanelWindow::build`): a panel that is not docked and comes back from
+      being collapsed with another size gets the size it was last drawn with
 - [x] Requirement (author, 2026-12-16): the saved state of the windows next to the
       configuration file, with the name of the `.cfg` and another extension, so that each
       emulated system has its own layout beside its configuration (the author changes the
