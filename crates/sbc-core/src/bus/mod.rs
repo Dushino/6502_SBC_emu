@@ -272,6 +272,11 @@ impl Bus {
         self.banks.as_ref().map(|banks| banks.selected)
     }
 
+    /// The banked window of `MBANK`; `None` without `MBANK`.
+    pub fn bank_window(&self) -> Option<AddressRange> {
+        self.banks.as_ref().map(|banks| banks.window)
+    }
+
     /// Number of banks of `MBANK`; 0 without `MBANK`.
     pub fn bank_count(&self) -> usize {
         self.banks.as_ref().map_or(0, Banks::count)

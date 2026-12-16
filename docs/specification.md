@@ -371,17 +371,36 @@ decided much later (section 14).
 ### 9.1 Execution control
 
 - **Run**, **Pause**.
-- **Step into:** execute one instruction.
-- **Step over:** like step into, but a `JSR` is executed as a whole.
-- **Step out:** run until the current subroutine returns (`RTS`/`RTI`).
+- **Step into:** execute one instruction. When an interrupt comes first, the
+  step enters the handler and stops at its first instruction.
+- **Step over:** like step into, but a `JSR` is executed as a whole. So is
+  `BRK` (up to the return behind it), and interrupts that come during the
+  step are executed as a whole too.
+- **Step out:** run until the current subroutine or interrupt handler
+  returns (`RTS`/`RTI`); calls and interrupts made meanwhile are executed as
+  a whole.
 - **Run to cursor:** run until the instruction selected in the disassembly.
+- Breakpoints stop every command, also inside a subroutine or handler being
+  stepped over. A command started at a breakpoint first executes the
+  instruction there, even if an interrupt comes before it.
+- While the CPU waits after `WAI`, a step waits for it to continue. After
+  `STP` a step or run to cursor cannot complete and stops at once; *Run*
+  lets time pass.
+- **Processes:** when the stack page `$0100–$01FF` lies in the `MBANK`
+  window, every bank has its own stack (one process per bank on the
+  reference machine). Step over and step out then recognise the level they
+  return to by the stack pointer and the bank, so the same code running in
+  another process does not end the step.
 - **Reset**, **NMI**, **IRQ** buttons (section 7.1). NMI generates one edge;
   IRQ is active while the button is held.
 
 ### 9.2 Breakpoints and watchpoints
 
 - **Breakpoint:** stops before the instruction at a given address or label is
-  executed.
+  executed. A breakpoint in the `MBANK` window may be limited to one bank
+  (one process); without a bank it stops in any bank. A breakpoint set at a
+  label finds its address again after a power cycle, when the labels may
+  have changed.
 - **Watchpoint:** stops after an instruction that reads, writes or accesses
   (reads or writes) a given address or address range, e.g. a write to `$8100`.
 - Each can be enabled, disabled and deleted; all are listed in one panel.
@@ -409,6 +428,12 @@ the cycle count.
   sizes, not addresses.
 - Labels are shown in the disassembly and can be used wherever an address is
   entered (breakpoints, watchpoints, memory view).
+- An address is entered as a number written as in the configuration file
+  (`$8400`, `%1000`, `33792`) or as a label with an optional offset
+  (`_CH_PTR+1`, `TABLE-2`).
+- The disassembly uses the syntax of ca65: an operand address that has a
+  label is shown by the label's name; an unknown opcode is shown as
+  `.byte $xx`.
 
 ### 9.5 Views
 

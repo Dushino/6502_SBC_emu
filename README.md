@@ -19,7 +19,8 @@ The [specification](docs/specification.md), the
 progress (see the plan). The emulation core (CPU, memory, bank switching,
 file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the emulator can check a machine
-configuration (`--check`). The debugger and the user interface follow. How to
+configuration (`--check`). The debugger core is being built (disassembler,
+execution control and breakpoints are done); the user interface follows. How to
 use it: [docs/manual.md](docs/manual.md). Current tasks are in
 [todo.md](todo.md).
 

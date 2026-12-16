@@ -124,6 +124,18 @@ pub enum InterruptKind {
     Nmi,
 }
 
+/// What the next call of [`Cpu::step`] will do, as told by
+/// [`Cpu::next_step`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NextStep {
+    /// Execute the instruction at the program counter.
+    Instruction,
+    /// Serve an interrupt instead of an instruction.
+    Interrupt(InterruptKind),
+    /// Stay halted by `WAI` or `STP` for one more cycle.
+    Halted(Halt),
+}
+
 /// What one call of [`Cpu::step`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -275,6 +287,26 @@ impl Cpu {
         self.nmi_line = active;
     }
 
+    /// What the next [`Cpu::step`] will do if the IRQ input has the level
+    /// `irq_line` then. A CPU halted by `WAI` wakes when an interrupt is
+    /// requested, even a masked IRQ (then it executes the next instruction);
+    /// a CPU halted by `STP` stays halted until reset.
+    pub fn next_step(&self, irq_line: bool) -> NextStep {
+        if let Some(halt) = self.halt {
+            let wake = halt == Halt::Waiting && (self.nmi_pending || irq_line);
+            if !wake {
+                return NextStep::Halted(halt);
+            }
+        }
+        if self.nmi_pending {
+            NextStep::Interrupt(InterruptKind::Nmi)
+        } else if irq_line && !self.irq_masked {
+            NextStep::Interrupt(InterruptKind::Irq)
+        } else {
+            NextStep::Instruction
+        }
+    }
+
     /// Hardware reset: loads the program counter from the reset vector,
     /// disables interrupts and moves the stack pointer down by three, as the
     /// real chip does; the 65C02 also clears decimal mode and leaves `WAI`
@@ -293,26 +325,22 @@ impl Cpu {
         INTERRUPT_CYCLES
     }
 
-    /// Executes one instruction, or serves a pending interrupt instead.
-    /// A CPU halted by `WAI` resumes when an interrupt is requested, even a
-    /// masked IRQ (then it continues with the next instruction); a CPU
-    /// halted by `STP` resumes only by reset.
+    /// Executes one instruction, or serves a pending interrupt instead, or
+    /// stays halted for one cycle (see [`Cpu::next_step`]).
     pub fn step(&mut self, bus: &mut impl CpuBus) -> Step {
-        if let Some(halt) = self.halt {
-            let wake = halt == Halt::Waiting && (self.nmi_pending || self.irq_line);
-            if wake {
-                self.halt = None;
-            } else {
+        match self.next_step(self.irq_line) {
+            NextStep::Halted(halt) => {
                 self.cycles += 1;
                 return Step::Halted { halt, cycles: 1 };
             }
-        }
-        if self.nmi_pending {
-            self.nmi_pending = false;
-            return self.interrupt(bus, InterruptKind::Nmi);
-        }
-        if self.irq_line && !self.irq_masked {
-            return self.interrupt(bus, InterruptKind::Irq);
+            NextStep::Interrupt(kind) => {
+                self.halt = None;
+                if kind == InterruptKind::Nmi {
+                    self.nmi_pending = false;
+                }
+                return self.interrupt(bus, kind);
+            }
+            NextStep::Instruction => self.halt = None,
         }
 
         let address = self.pc;

@@ -51,6 +51,7 @@ error.
 | `bus/` | The address space: `Bus`, `BusBuilder`, the `Device` trait, bus events and layout errors |
 | `cpu/` | The CPU: `Cpu`, the `CpuBus` trait, opcode tables, `FlatMemory` for tests |
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
+| `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, the disassembler, `Location` (address or label entered by the user) |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
 | `devices/` | Peripheral chips: `Via` (6522), `Acia` (6551); the VGA4 adapter `Vga` (video RAM and picture) |
@@ -139,6 +140,7 @@ through ROM (`$F000-$F7FF` read and written back) is silent.
 | `tick(cycles)` | Advances all devices |
 | `irq()` | True while any device requests an interrupt (wired AND of active-low outputs) |
 | `reset()` | RES line: resets devices, selects bank 0; memory and video RAM keep their content |
+| `bank_window()`, `bank_count()`, `selected_bank()` | The `MBANK` window, number of banks and the selected bank, for the debugger |
 | `vga()`, `vga_area_at(address)` | The VGA adapter (`None` without VGA areas) and the area listening at an address, for the VGA window and the debugger |
 | `take_events()` | Returns and clears the recorded events; the machine adds PC and cycle count |
 
@@ -180,6 +182,7 @@ Specification, section 5.
 | `Cpu::new(kind)` | Power-on state: registers zero, interrupts disabled |
 | `reset(bus)` | Reset sequence: PC from `$FFFC`, I set, S − 3; 7 cycles |
 | `step(bus)` | Serves a pending NMI or IRQ, or executes one instruction; returns a `Step` |
+| `next_step(irq_line)` | What `step` will do (`NextStep`: `Instruction`, `Interrupt(kind)` or `Halted(halt)`) if the IRQ input has that level; `step` itself decides by it, so the prediction cannot differ |
 | `set_irq(level)`, `set_nmi(level)` | Interrupt inputs; IRQ is level-triggered, NMI edge-triggered |
 | `registers()`, `set_registers()` | A, X, Y, S, P, PC for the debugger |
 | `cycles()` | Cycles since power-on |
@@ -258,6 +261,7 @@ Specification, sections 7.1 and 8.
 | --- | --- |
 | `Machine::new(kind, bus)` | Power-on: the bus must already hold ROM and programs, because the reset reads the reset vector |
 | `step()` | One CPU step, then all devices advance by its cycles |
+| `next_step()` | What `step()` will do, with the IRQ input as `step()` will set it |
 | `run(budget)` | Steps until at least `budget` cycles passed (the last instruction may run over) or an invalid opcode stops it (`StopReason`) |
 | `reset()` | RES line: devices and bank switch, then the CPU; memory kept |
 | `trigger_nmi()` | NMI button: one edge |
@@ -378,6 +382,79 @@ the text and colour areas are stored but not shown.
 BIOS's font copy loop (`cpy_2k_mem($F0, $F0)`) and writes characters and
 colours with the CPU, then checks the video RAM, the absence of ROM write
 events and the picture pixel by pixel.
+
+## The debugger core (`sbc-core::debugger`)
+
+Specification, section 9. The core contains the logic only; the panels
+come in step 17.
+
+### Execution control
+
+`Debugger` carries out one `Command` at a time: `Run`, `StepInto`,
+`StepOver`, `StepOut` or `RunTo { address, bank }`. `start(command,
+machine)` records the goal from the machine's state; `run(machine, budget)`
+executes steps until the budget of cycles is used or the command stops, and
+returns a `RunReport` (cycles, `Stop`). The user interface calls `run` every
+frame with the cycles the `Pacer` allows, so a long step over takes several
+frames; `pause()` abandons the command. A stop pauses the debugger. `Stop`
+is `Done` (the goal was reached), `Breakpoint`, `InvalidOpcode` or
+`CpuStopped` (a step cannot complete after `STP`).
+
+Before each step the debugger asks `Machine::next_step()`: breakpoints and
+the run to cursor target count only when an instruction is about to be
+executed, not when an interrupt is served first or the CPU waits.
+
+| Command | Goal |
+| --- | --- |
+| Run | none: until a breakpoint or a pause |
+| Step into | the first `Instruction` or `Interrupt` step (`Halted` steps of `WAI` do not count) |
+| Step over `JSR` / `BRK` | after an instruction, PC = address behind the call (+3 / +2) at the starting level |
+| Step over another instruction | the instruction at the starting PC executed at the starting level (an interrupt coming first runs as a whole) |
+| Step out | an `RTS` or `RTI` at the starting stack that is not matched by a `JSR`, `BRK` or interrupt seen meanwhile |
+| Run to cursor | the address (and bank) is about to be executed |
+
+A *level* (`Frame`) is the stack pointer plus, when the stack page lies in
+the `MBANK` window, the selected bank: then each bank has its own stack
+(one process per bank), and code of another process at the same address
+and stack pointer is not taken for the stepped one. Step out counts the open
+calls and interrupts per stack for the same reason. A command remembers the
+instruction and level it started at (`resume`): until that instruction has
+executed, a breakpoint or the run to cursor target there does not stop the
+command, even when an interrupt returns to it first.
+
+### Breakpoints
+
+`Breakpoints` keeps the list in the order of adding; each breakpoint has a
+`BreakpointId`, the `Location` as entered, an optional bank, the enabled
+flag and the resolved address. `add` checks the label, the bank (the machine
+has `MBANK`, the bank exists, the address lies in the window) and
+duplicates. `resolve(labels)` finds the addresses of label breakpoints again
+after a power cycle and returns those whose label is gone; they stay listed
+but never stop. `hit(address, bus)` finds the first enabled breakpoint that
+stops there with the current bank.
+
+### Addresses entered by the user
+
+`parse_location` reads `$8400`, `%1000`, `33792` (as in the configuration),
+or a label with an optional offset (`_CH_PTR+1`). `Location::resolve`
+gives the address with the current labels.
+
+### Disassembler
+
+`disassemble(kind, address, read)` decodes one `Instruction` from a reader
+function (normally `Bus::peek`, which has no side effects); `text(labels)`
+writes it in ca65 syntax with labels instead of operand addresses;
+`target()` is the address the operand names (also for indexed and indirect
+modes, and branch targets). `disassemble_from` decodes a sequence,
+`disassemble_around` the code around the PC: it guesses where earlier
+instructions start by trying start addresses up to three bytes per line
+back and taking the farthest one that decodes exactly onto the PC without
+an unknown opcode.
+
+`tests/disassembler.rs` checks every opcode of both CPUs against ca65: the
+test data (`tests/data/disasm/`) are sources written as the disassembler
+shows each instruction, assembled by ca65; disassembling the binaries must
+give the source lines again.
 
 ## File formats (`sbc-core::formats`)
 

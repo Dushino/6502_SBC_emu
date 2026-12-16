@@ -14,7 +14,7 @@ mod tests;
 pub use timing::{Pacer, SpeedMeter};
 
 use crate::bus::{Bus, BusEvent, DeviceWarning, ItemId};
-use crate::cpu::{Cpu, CpuKind, Step};
+use crate::cpu::{Cpu, CpuKind, NextStep, Step};
 
 /// What happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +118,12 @@ impl Machine {
     /// interrupt or the IRQ button is pressed).
     pub fn irq_active(&self) -> bool {
         self.irq_button || self.bus.irq()
+    }
+
+    /// What the next [`Machine::step`] will do: execute an instruction,
+    /// serve an interrupt or stay halted.
+    pub fn next_step(&self) -> NextStep {
+        self.cpu.next_step(self.irq_active())
     }
 
     /// Executes one CPU step and advances the devices by its cycles.

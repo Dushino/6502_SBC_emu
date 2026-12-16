@@ -563,3 +563,62 @@ fn stp_stops_until_reset() {
     assert_eq!(cpu.halt(), None);
     assert_eq!(cpu.registers().pc, ORIGIN);
 }
+
+// ---------------------------------------------------------------------------
+// Predicting the next step
+
+/// Checks that `next_step` predicted what `step` then did.
+fn assert_prediction(cpu: &mut Cpu, memory: &mut FlatMemory, irq: bool, expected: NextStep) {
+    assert_eq!(cpu.next_step(irq), expected);
+    cpu.set_irq(irq);
+    let step = cpu.step(memory);
+    let happened = match step {
+        Step::Instruction { .. } => NextStep::Instruction,
+        Step::Interrupt { kind, .. } => NextStep::Interrupt(kind),
+        Step::Halted { halt, .. } => NextStep::Halted(halt),
+        Step::InvalidOpcode { .. } => panic!("invalid opcode"),
+    };
+    assert_eq!(happened, expected, "the step did what was predicted");
+}
+
+#[test]
+fn next_step_predicts_instructions_and_interrupts() {
+    // CLI; NOP; NOP; SEI; NOP
+    let (mut cpu, mut memory) = start(&[0x58, 0xEA, 0xEA, 0x78, 0xEA]);
+    memory.load(0x9000, &[0xEA]);
+    assert_prediction(&mut cpu, &mut memory, true, NextStep::Instruction); // CLI, I still set
+    assert_prediction(&mut cpu, &mut memory, false, NextStep::Instruction); // NOP
+    assert_prediction(
+        &mut cpu,
+        &mut memory,
+        true,
+        NextStep::Interrupt(InterruptKind::Irq),
+    );
+    cpu.set_nmi(true);
+    assert_prediction(
+        &mut cpu,
+        &mut memory,
+        false,
+        NextStep::Interrupt(InterruptKind::Nmi),
+    );
+}
+
+#[test]
+fn next_step_predicts_wai_and_stp() {
+    // WAI; LDA #$42; STP (interrupts disabled after reset)
+    let (mut cpu, mut memory) = start_cmos(&[0xCB, 0xA9, 0x42, 0xDB]);
+    assert_prediction(&mut cpu, &mut memory, false, NextStep::Instruction); // WAI
+    assert_prediction(
+        &mut cpu,
+        &mut memory,
+        false,
+        NextStep::Halted(Halt::Waiting),
+    );
+    // A masked IRQ wakes the CPU, which executes LDA in the same step.
+    assert_prediction(&mut cpu, &mut memory, true, NextStep::Instruction);
+    assert_eq!(cpu.registers().a, 0x42);
+    assert_prediction(&mut cpu, &mut memory, false, NextStep::Instruction); // STP
+    assert_prediction(&mut cpu, &mut memory, true, NextStep::Halted(Halt::Stopped));
+    cpu.set_nmi(true);
+    assert_eq!(cpu.next_step(true), NextStep::Halted(Halt::Stopped));
+}

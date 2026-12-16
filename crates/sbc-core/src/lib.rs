@@ -11,6 +11,7 @@ pub mod address;
 pub mod bus;
 pub mod config;
 pub mod cpu;
+pub mod debugger;
 pub mod devices;
 pub mod formats;
 pub mod machine;

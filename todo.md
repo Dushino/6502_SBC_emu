@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 12 of the plan: debugger core, part 1 (disassembler, execution control, breakpoints)
+- [ ] Step 13 of the plan: debugger core, part 2 (watchpoints, warnings, trace, stopwatch)
 
 ## Environment
 
@@ -23,10 +23,7 @@ _Nothing pending._
 
 ## Bugs
 
-- [ ] `hw_cfg/Ex65C02SBC_G3.cfg` (added by the author): relative paths are taken from the directory
-      of the configuration file (`hw_cfg/`), so `../Ex65C02SBC_G3/BIOS/out/bios.0` and
-      `../Ex65C02SBC_G3/BIOS/out/bios.lbl` point into the emulator repository, where they do not
-      exist. They need `../../Ex65C02SBC_G3/...`. Waiting for the author's consent to change the file.
+_None open._
 
 ## Done
 
@@ -38,6 +35,12 @@ _Nothing pending._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 12: debugger core part 1 (`sbc-core::debugger`): disassembler checked against
+      ca65 for every opcode, run / step into / step over / step out / run to cursor, breakpoints
+      at addresses or labels with an optional bank; step over and step out recognise processes
+      by their banked stacks; `Cpu::next_step`
+- [x] Bug: `hw_cfg/Ex65C02SBC_G3.cfg` pointed to the BIOS with `../`, relative to `hw_cfg/`;
+      fixed by the author (`../../Ex65C02SBC_G3/...`)
 - [x] Plan step 11: VGA4 (`sbc-core::devices::Vga`: video RAM, picture, palette), VGA areas as
       write listeners on the bus (also for program loading), `VGA_TEXT`, `VGA_FG`, `VGA_BG`,
       `VGA_FONT [<font-file>]` in the configuration; `--ui-test` uses the core palette
