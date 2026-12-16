@@ -586,7 +586,9 @@ the cycle count.
 ## 11. User interface
 
 - **Main window:** menu, toolbar with execution control (section 9.1) and the
-  maximum speed switch, status bar (state, PC, cycles, effective speed) and
+  maximum speed switch, status bar (state, PC, cycles, effective speed, the
+  share of time the CPU waits with `WAI`; refreshed a few times per second
+  while running, so that it can be read) and
   the debugger panels (section 9.5).
 - **Peripheral windows:** one window per peripheral, including the VGA
   display and the ACIA terminal. Every window can be dragged out of the main

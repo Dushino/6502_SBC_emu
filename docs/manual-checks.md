@@ -58,7 +58,7 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
 | # | Action | Expected result |
 | --- | --- | --- |
 | 1 | Look at the window | Title `sbc-emu - g3.cfg`; menu *File, Run, View, Help*; toolbar *Run, Pause, Step into, Step over, Step out, Reset, NMI, IRQ*, *Maximum speed*; the *Messages* panel docked at the bottom; status bar at the bottom |
-| 2 | Look at the status bar | `Running`, a PC, cycles growing, `6.125 MHz (100 %)` (give or take a little) |
+| 2 | Look at the status bar | `Running`, a PC, cycles growing, `6.125 MHz (100 %)` (give or take a little), `CPU waiting 96 %` (about); the values change four times per second, can be read and do not jump sideways (2026-12-16) |
 | 3 | Press F6 (or *Pause*) | `Paused`; the cycles stop; *Pause* greyed out, *Run* and the steps available |
 | 4 | Press F11 a few times | The PC changes with every press; the status bar stays `Paused` |
 | 5 | Press F10 and Shift+F11 | F10 steps; Shift+F11 shows `Stepping out` (the main loop of the test program never returns); press F6 |

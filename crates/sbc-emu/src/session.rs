@@ -19,7 +19,9 @@ use sbc_core::machine::{Machine, Pacer, SpeedMeter};
 use sbc_core::serial::{OfflinePorts, SerialPorts};
 
 use crate::controls::Control;
-use crate::status::{describe_command, describe_stop, format_address, format_cycles, format_speed};
+use crate::status::{
+    STOPPED, WAITING, describe_command, describe_stop, format_address, format_cycles, format_speed,
+};
 
 /// Wall time given to the emulation in one frame at maximum speed; the rest
 /// of a frame (1/60 s) is left for drawing.
@@ -41,7 +43,7 @@ pub struct StatusLine {
     /// The effective speed while running.
     pub speed: Option<String>,
     /// The CPU's own halt (`WAI`, `STP`), if any.
-    pub cpu: Option<&'static str>,
+    pub cpu: Option<String>,
 }
 
 /// Why a power cycle did not fully succeed.
@@ -496,8 +498,8 @@ impl Session {
             cycles: format_cycles(machine.cycles()),
             speed,
             cpu: match machine.cpu().halt() {
-                Some(Halt::Waiting) => Some("waiting (WAI)"),
-                Some(Halt::Stopped) => Some("stopped (STP)"),
+                Some(Halt::Waiting) => Some(WAITING.to_string()),
+                Some(Halt::Stopped) => Some(STOPPED.to_string()),
                 None => None,
             },
         }

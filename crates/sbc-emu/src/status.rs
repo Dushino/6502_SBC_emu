@@ -1,9 +1,82 @@
 //! Texts of the status bar (specification, section 11): state, PC,
 //! cycles, effective speed.
 
+use std::time::Duration;
+
 use sbc_core::bus::AccessKind;
 use sbc_core::debugger::{Command, Debugger, Stop};
 use sbc_core::formats::Labels;
+
+use crate::session::StatusLine;
+
+/// The CPU's own halt, as the status bar shows it when it is exact.
+pub const WAITING: &str = "waiting (WAI)";
+/// The CPU stopped by `STP`.
+pub const STOPPED: &str = "stopped (STP)";
+
+/// How often the status bar shows new values while the program runs.
+pub const STATUS_REFRESH: Duration = Duration::from_millis(250);
+
+/// The share of `cycles` the CPU spent waiting (`WAI`), e.g.
+/// `waiting 85 %`; `None` if it did not wait.
+pub fn waiting_share(cycles: u64, waiting: u64) -> Option<String> {
+    if cycles == 0 || waiting == 0 {
+        return None;
+    }
+    let percent = waiting.min(cycles) * 100 / cycles;
+    Some(if percent == 0 {
+        "waiting <1 %".to_string()
+    } else {
+        format!("waiting {percent} %")
+    })
+}
+
+/// What the status bar shows. While the program runs, the values are
+/// refreshed [`STATUS_REFRESH`] apart, so that they can be read (every
+/// frame they would flicker); a new state (e.g. a pause) is shown at once.
+/// While running, the CPU's `WAI` is shown as the share of the time since
+/// the last refresh: the halt itself is there only in some frames.
+#[derive(Debug, Clone, Default)]
+pub struct StatusDisplay {
+    shown: Option<StatusLine>,
+    refreshed: Duration,
+    /// Cycles and cycles spent waiting at the last refresh.
+    cycles: u64,
+    waiting: u64,
+}
+
+impl StatusDisplay {
+    /// The line to show at `now`, given the exact `line` of this moment,
+    /// whether the program runs, and the machine's cycles and cycles spent
+    /// waiting since power-on.
+    pub fn update(
+        &mut self,
+        mut line: StatusLine,
+        running: bool,
+        cycles: u64,
+        waiting: u64,
+        now: Duration,
+    ) -> &StatusLine {
+        let new_state = self
+            .shown
+            .as_ref()
+            .is_none_or(|shown| shown.state != line.state);
+        let due = now.saturating_sub(self.refreshed) >= STATUS_REFRESH;
+        if !running || new_state || due {
+            if running && line.cpu.as_deref() != Some(STOPPED) {
+                line.cpu = waiting_share(
+                    cycles.saturating_sub(self.cycles),
+                    waiting.saturating_sub(self.waiting),
+                );
+            }
+            self.shown = Some(line);
+            self.refreshed = now;
+            self.cycles = cycles;
+            self.waiting = waiting;
+        }
+        self.shown.as_ref().expect("set above")
+    }
+}
 
 /// A cycle count with spaces between groups of three digits, e.g.
 /// `12 345 678`.
@@ -220,6 +293,89 @@ mod tests {
         assert_eq!(
             describe_stop(&stop, &debugger, &labels).unwrap(),
             "watchpoint: write $41 to $8100"
+        );
+    }
+
+    fn line(state: &str, pc: &str, cpu: Option<&str>) -> StatusLine {
+        StatusLine {
+            state: state.to_string(),
+            pc: pc.to_string(),
+            cycles: "0".to_string(),
+            speed: None,
+            cpu: cpu.map(str::to_string),
+        }
+    }
+
+    fn ms(milliseconds: u64) -> Duration {
+        Duration::from_millis(milliseconds)
+    }
+
+    #[test]
+    fn waiting_as_a_share_of_the_time() {
+        assert_eq!(waiting_share(1000, 850).as_deref(), Some("waiting 85 %"));
+        assert_eq!(waiting_share(1000, 1000).as_deref(), Some("waiting 100 %"));
+        assert_eq!(waiting_share(100_000, 3).as_deref(), Some("waiting <1 %"));
+        assert_eq!(waiting_share(1000, 0), None);
+        assert_eq!(waiting_share(0, 0), None);
+    }
+
+    #[test]
+    fn running_values_are_refreshed_a_few_times_per_second() {
+        let mut display = StatusDisplay::default();
+        let shown = display.update(line("Running", "$8000", None), true, 0, 0, ms(0));
+        assert_eq!(shown.pc, "$8000");
+        let shown = display.update(line("Running", "$8123", None), true, 1000, 0, ms(100));
+        assert_eq!(shown.pc, "$8000", "kept between refreshes");
+        let shown = display.update(line("Running", "$8456", None), true, 4000, 0, ms(250));
+        assert_eq!(shown.pc, "$8456");
+    }
+
+    #[test]
+    fn a_new_state_is_shown_at_once() {
+        let mut display = StatusDisplay::default();
+        display.update(line("Running", "$8000", None), true, 0, 0, ms(0));
+        let shown = display.update(
+            line("Paused", "$8010", Some(WAITING)),
+            false,
+            500,
+            500,
+            ms(10),
+        );
+        assert_eq!(
+            (shown.state.as_str(), shown.pc.as_str()),
+            ("Paused", "$8010")
+        );
+        assert_eq!(shown.cpu.as_deref(), Some(WAITING), "exact while paused");
+        let shown = display.update(line("Paused", "$8011", None), false, 502, 500, ms(20));
+        assert_eq!(shown.pc, "$8011", "paused: always the latest");
+    }
+
+    #[test]
+    fn waiting_while_running_is_the_share_since_the_last_refresh() {
+        let mut display = StatusDisplay::default();
+        display.update(line("Running", "$8000", None), true, 0, 0, ms(0));
+        // The halt is seen only in some frames; the share in all.
+        let shown = display.update(line("Running", "$8000", None), true, 10_000, 9_000, ms(250));
+        assert_eq!(shown.cpu.as_deref(), Some("waiting 90 %"));
+        let shown = display.update(
+            line("Running", "$8000", Some(WAITING)),
+            true,
+            20_000,
+            9_000,
+            ms(500),
+        );
+        assert_eq!(shown.cpu, None, "no waiting since the last refresh");
+        let shown = display.update(
+            line("Running", "$8000", Some(STOPPED)),
+            true,
+            30_000,
+            9_000,
+            ms(750),
+        );
+        assert_eq!(
+            shown.cpu.as_deref(),
+            Some(STOPPED),
+            "STP is a state, not a share"
         );
     }
 }

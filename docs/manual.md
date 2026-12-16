@@ -302,7 +302,19 @@ From left to right: the state (`Running`, `Stepping over`, `Paused`, or
 `Paused:` with the reason, e.g. `Paused: breakpoint at $8524
 _RESET_HANDLER`), the program counter with its label, the cycles since
 power-on, the effective speed with the percentage of `CLOCK` while running,
-and `CPU waiting (WAI)` or `CPU stopped (STP)` when the CPU halts itself.
+and what the CPU's own halt instructions do:
+
+- While the program runs, `CPU waiting 85 %`: the share of the time the CPU
+  waited for an interrupt (`WAI`) since the last refresh; nothing when it
+  did not wait. The BIOS and many programs wait with `WAI` between
+  interrupts, so this tells how busy the program is.
+- While paused, `CPU waiting (WAI)` if the CPU is waiting now.
+- `CPU stopped (STP)` when `STP` stopped it (until reset).
+
+While the program runs, the values are refreshed four times per second, so
+that they can be read; a new state (e.g. a pause or a breakpoint) is shown
+at once, and while paused the values are exact. The fields stay in their
+columns, so a growing number does not shift the rest.
 
 ### 3.3 Messages panel
 

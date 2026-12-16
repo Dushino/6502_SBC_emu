@@ -14,7 +14,7 @@ mod tests;
 pub use timing::{Pacer, SpeedMeter};
 
 use crate::bus::{Bus, BusEvent, DeviceWarning, ItemId};
-use crate::cpu::{Cpu, CpuKind, NextStep, Step};
+use crate::cpu::{Cpu, CpuKind, Halt, NextStep, Step};
 
 /// What happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +72,8 @@ pub struct Machine {
     /// AND of all IRQ outputs.
     irq_button: bool,
     events: Vec<MachineEvent>,
+    /// Cycles the CPU spent waiting for an interrupt (`WAI`).
+    waiting_cycles: u64,
 }
 
 impl Machine {
@@ -84,6 +86,7 @@ impl Machine {
             bus,
             irq_button: false,
             events: Vec::new(),
+            waiting_cycles: 0,
         };
         machine.reset();
         machine
@@ -132,6 +135,13 @@ impl Machine {
         let start = self.cpu.cycles();
         self.cpu.set_irq(self.irq_active());
         let step = self.cpu.step(&mut self.bus);
+        if let Step::Halted {
+            halt: Halt::Waiting,
+            cycles,
+        } = step
+        {
+            self.waiting_cycles += u64::from(cycles);
+        }
         let pc = match step {
             Step::Instruction { address, .. } | Step::InvalidOpcode { address, .. } => address,
             Step::Interrupt { .. } | Step::Halted { .. } => pc,
@@ -162,6 +172,12 @@ impl Machine {
     /// Cycles since power-on.
     pub fn cycles(&self) -> u64 {
         self.cpu.cycles()
+    }
+
+    /// Cycles the CPU spent waiting for an interrupt (`WAI`) since
+    /// power-on, e.g. to show how busy the program is.
+    pub fn waiting_cycles(&self) -> u64 {
+        self.waiting_cycles
     }
 
     /// The CPU.

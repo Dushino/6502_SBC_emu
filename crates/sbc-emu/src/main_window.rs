@@ -22,8 +22,9 @@ use crate::peripherals::Peripherals;
 use crate::platform::{self, App, WindowSettings};
 use crate::points_panel::PointsPanel;
 use crate::registers_panel::RegistersPanel;
-use crate::session::{PowerCycleError, Session};
+use crate::session::{PowerCycleError, Session, StatusLine};
 use crate::stack_panel::StackPanel;
+use crate::status::StatusDisplay;
 use crate::trace_panel::TracePanel;
 
 /// The keys of the shortcuts.
@@ -80,6 +81,8 @@ pub struct MainWindow {
     apply_layout: Option<DockLayoutApply>,
     /// Help → About was chosen.
     show_about: bool,
+    /// What the status bar shows (refreshed a few times per second).
+    status: StatusDisplay,
     /// No frame was drawn yet.
     first_frame: bool,
 }
@@ -110,6 +113,7 @@ impl MainWindow {
             panels: Panels::default(),
             apply_layout: (!saved_layout).then_some(DockLayoutApply::IfMissing),
             show_about: false,
+            status: StatusDisplay::default(),
             first_frame: true,
             session,
         }
@@ -334,7 +338,19 @@ impl MainWindow {
             | WindowFlags::NO_SCROLL_WITH_MOUSE;
         let layout = self.default_layout();
         let apply = self.apply_layout.take();
+        let now = self.now();
         let session = &self.session;
+        let machine = session.machine();
+        let status = self
+            .status
+            .update(
+                session.status(),
+                session.is_running(),
+                machine.cycles(),
+                machine.waiting_cycles(),
+                now,
+            )
+            .clone();
         ui.window("##main")
             .position(viewport.work_pos(), Condition::Always)
             .size(viewport.work_size(), Condition::Always)
@@ -357,7 +373,7 @@ impl MainWindow {
                     eprintln!("dockspace failed: {error}");
                 }
                 ui.separator();
-                status_bar(ui, session);
+                status_bar(ui, &status);
                 irq
             })
             .unwrap_or(false)
@@ -411,21 +427,33 @@ fn toolbar(ui: &Ui, session: &Session, controls: &mut Vec<Control>) -> bool {
     irq
 }
 
+/// Where the fields of the status bar start, in characters: a field moves
+/// only when the one before it is longer than its column, so that changing
+/// values do not shift the rest.
+const STATUS_COLUMNS: [f32; 5] = [0.0, 30.0, 56.0, 78.0, 98.0];
+
 /// The status bar: state, PC, cycles, speed, halt of the CPU.
-fn status_bar(ui: &Ui, session: &Session) {
-    let status = session.status();
-    ui.text(&status.state);
-    ui.same_line_with_spacing(0.0, 32.0);
-    ui.text(format!("PC {}", status.pc));
-    ui.same_line_with_spacing(0.0, 32.0);
-    ui.text(format!("Cycles {}", status.cycles));
-    if let Some(speed) = &status.speed {
-        ui.same_line_with_spacing(0.0, 32.0);
-        ui.text(speed);
-    }
-    if let Some(cpu) = status.cpu {
-        ui.same_line_with_spacing(0.0, 32.0);
-        ui.text(format!("CPU {cpu}"));
+fn status_bar(ui: &Ui, status: &StatusLine) {
+    let char_width = ui.calc_text_size("0")[0];
+    let left = ui.cursor_pos()[0];
+    let fields = [
+        Some(status.state.clone()),
+        Some(format!("PC {}", status.pc)),
+        Some(format!("Cycles {}", status.cycles)),
+        status.speed.clone(),
+        status.cpu.as_ref().map(|cpu| format!("CPU {cpu}")),
+    ];
+    let mut end = left;
+    for (text, column) in fields.iter().zip(STATUS_COLUMNS) {
+        let Some(text) = text else {
+            continue;
+        };
+        if end > left {
+            let x = (left + column * char_width).max(end + 2.0 * char_width);
+            ui.same_line_with_pos(x);
+        }
+        ui.text(text);
+        end = ui.item_rect_max()[0] - ui.window_pos()[0];
     }
 }
 

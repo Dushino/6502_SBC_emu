@@ -18,12 +18,6 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Options of the program: choose the font and its size; some monitors show the current font
       badly. The windows and panels must then grow or shrink with it. The choice may be limited
       to monospaced fonts. (Author, 2026-12-16.)
-- [ ] Consider limiting how often the window contents are refreshed: mainly the status bar
-      flickers, texts appear for so short a time that they cannot be read. (Author, 2026-12-16.)
-      Likely causes: `CPU waiting (WAI)` shows only in the frames that end while the CPU waits
-      (the BIOS and the test ROM wait with WAI between interrupts), and the speed changes every
-      frame. Possible remedies: refresh the status texts a few times per second, show the WAI
-      state as the share of time spent waiting.
 - [ ] The VGA4 picture need not be made anew every frame, only after the text, the colours
       (attributes) or the font changed. (Author, 2026-12-16.) Now `Vga::render` and the texture
       upload run in every frame while the window is shown.
@@ -53,6 +47,12 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Requirement (author, 2026-12-16): the status bar flickered. While running, its values are
+      refreshed four times per second (`StatusDisplay`), a new state at once; `CPU waiting (WAI)`,
+      seen only in the frames that ended while the CPU waited, became the share of time waited
+      (`CPU waiting 85 %`, from `Machine::waiting_cycles`); the fields stay in fixed columns. A
+      second line was not needed. Manual check UI-2, step 2
 
 - [x] Bug (author, 2026-12-16): a click on a label in the list of a field did not take it (the
       view did not move). While the field is Dear ImGui's active item, `is_window_hovered`

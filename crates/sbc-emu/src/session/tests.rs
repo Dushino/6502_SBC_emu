@@ -276,7 +276,7 @@ fn invalid_opcode_and_stp_in_the_status() {
     frame_at(&mut session, ms(1));
     let status = session.status();
     assert_eq!(status.state, "Running");
-    assert_eq!(status.cpu, Some("stopped (STP)"));
+    assert_eq!(status.cpu.as_deref(), Some("stopped (STP)"));
 }
 
 // ---------------------------------------------------------------------------

@@ -118,6 +118,31 @@ fn halted_cpu_still_lets_time_pass() {
     assert_eq!(device.borrow().cycles, before + 10);
 }
 
+#[test]
+fn cycles_waiting_for_an_interrupt_are_counted() {
+    // NOP; WAI
+    let (mut machine, device) = machine(&[0xEA, 0xCB]);
+    machine.step();
+    machine.step();
+    assert_eq!(machine.waiting_cycles(), 0, "NOP and WAI themselves");
+    for _ in 0..10 {
+        machine.step();
+    }
+    assert_eq!(machine.waiting_cycles(), 10);
+    // An interrupt wakes it (masked: the next instruction runs).
+    device.borrow_mut().irq = true;
+    machine.step();
+    assert_eq!(machine.waiting_cycles(), 10);
+    assert_eq!(machine.cpu().halt(), None);
+
+    // STP is not waiting.
+    let (mut machine, _) = machine_with(CpuKind::Wdc65c02, &[0xDB]);
+    for _ in 0..5 {
+        machine.step();
+    }
+    assert_eq!(machine.waiting_cycles(), 0);
+}
+
 // ---------------------------------------------------------------------------
 // Interrupts
 

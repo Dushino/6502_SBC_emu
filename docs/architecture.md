@@ -99,7 +99,7 @@ SER-1).
 | `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar, the window of a failed power cycle; `run` starts it from the command line |
 | `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the maximum speed switch; `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar; `power_cycle`, `load_program` |
 | `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts |
-| `status.rs` | Texts of the status bar: cycles, speed, address with label, command, reason of a stop |
+| `status.rs` | Texts of the status bar: cycles, speed, address with label, command, reason of a stop; `StatusDisplay`: what the bar shows, refreshed `STATUS_REFRESH` (250 ms) apart while running, at once on a new state, with `WAI` as the share of cycles waited since the last refresh (`Machine::waiting_cycles`) |
 | `messages_panel.rs` | The messages panel and the settings of the automatic stops and warnings |
 | `panel.rs` | What the panels share: their window (closable, `PANEL_MIN_SIZE`), `parse_hex` for values, cell editing (`Editing`, `edit_field`) |
 | `registers_panel.rs` | Registers and flags (editable while paused), cycles and stopwatch |
