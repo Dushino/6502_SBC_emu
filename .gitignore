@@ -11,3 +11,6 @@
 
 # Built program (scripts/build.sh)
 /dist/
+
+# Window layouts of the test machines (written when they are run by hand)
+crates/*/tests/data/**/*.layout

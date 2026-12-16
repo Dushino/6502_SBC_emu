@@ -909,9 +909,17 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   maximised state of the main window, the VGA scale, the lanes, buffer
   size, units and trigger of the logic analyser, and the file of the
   pattern generator's window) is saved per configuration file and
-  restored at the next start. The layout files are kept in the
-  user's settings directory (`~/.config/sbc-emu/layouts/` on Linux), not
-  next to the configuration.
+  restored at the next start, in one file next to the configuration with
+  its name and the extension `.layout` (`machines/KIM-1/kim1.cfg` →
+  `kim1.layout`), so that every emulated system has its layout beside its
+  configuration and it can be versioned (author, 2026-12-16; earlier
+  versions kept it in the user's settings directory and it is taken over
+  once). `--layout <file>` names another file.
+- **Mouse:** Dear ImGui moves the windows it drags out of the main window
+  (docking needs it), but the desktop decides whether a mouse button is
+  held: every frame a button that X11 reports up is released in Dear
+  ImGui, so that a lost release cannot leave a window following the
+  mouse.
 - **Start:** the machine runs as soon as the window opens, and again after
   a power cycle. To debug the start of the BIOS, set a breakpoint and press
   Reset.

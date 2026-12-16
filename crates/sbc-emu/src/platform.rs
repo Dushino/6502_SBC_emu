@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{
-    BackendFlags, ConfigFlags, Context, FontId, FontSource, Style, StyleColor, TextureId, Ui,
+    BackendFlags, ConfigFlags, Context, FontId, FontSource, MouseButton, Style, StyleColor,
+    TextureId, Ui,
 };
 use dear_imgui_sdl3::Sdl3OpenGl3Backend;
 use glow::HasContext;
@@ -101,8 +102,9 @@ pub struct WindowSettings {
     /// Position and size of the main window saved at the last start; its
     /// position is used only if it lies on a screen.
     pub geometry: Option<WindowGeometry>,
-    /// Where Dear ImGui keeps the window layout; `None` keeps nothing.
-    pub layout_file: Option<PathBuf>,
+    /// The settings of Dear ImGui to start with (the panels and their
+    /// docking, in its INI format); empty: none.
+    pub layout: String,
     /// Close the window after this many frames (for automated tests).
     pub max_frames: Option<u64>,
     /// Save the main window's picture of the last frame of `max_frames`
@@ -255,6 +257,44 @@ pub struct Finished {
     /// Position and size of the main window when it closed; `None` if it
     /// was minimised.
     pub geometry: Option<WindowGeometry>,
+    /// The settings of Dear ImGui when the window closed (INI format).
+    pub layout: String,
+}
+
+/// The mouse buttons Dear ImGui uses, with their bits in SDL's button
+/// flags.
+const MOUSE_BUTTONS: [(MouseButton, u32); 3] = [
+    (MouseButton::Left, sdl3::sys::mouse::SDL_BUTTON_LMASK.0),
+    (MouseButton::Right, sdl3::sys::mouse::SDL_BUTTON_RMASK.0),
+    (MouseButton::Middle, sdl3::sys::mouse::SDL_BUTTON_MMASK.0),
+];
+
+/// The video drivers whose global mouse state is the real one of the
+/// desktop (the same list as Dear ImGui's SDL3 backend uses).
+const GLOBAL_MOUSE_DRIVERS: [&str; 3] = ["x11", "windows", "cocoa"];
+
+/// The buttons that Dear ImGui holds (`held`, by [`MOUSE_BUTTONS`]) but
+/// that are up on the desktop (`desktop`, SDL's button flags): their
+/// release was lost, e.g. while a window dragged out of the main window
+/// took over the pointer.
+pub fn lost_releases(held: [bool; 3], desktop: u32) -> Vec<MouseButton> {
+    MOUSE_BUTTONS
+        .iter()
+        .zip(held)
+        .filter(|((_, mask), held)| *held && desktop & mask == 0)
+        .map(|((button, _), _)| *button)
+        .collect()
+}
+
+/// Gives Dear ImGui the release of every button it holds that is up on the
+/// desktop (`desktop`, SDL's button flags): the desktop (X11) decides
+/// whether a button is held, so that a lost release cannot leave a window
+/// following the mouse.
+pub fn release_lost_buttons(imgui: &mut Context, desktop: u32) {
+    let held = MOUSE_BUTTONS.map(|(button, _)| imgui.io().mouse_down(button));
+    for button in lost_releases(held, desktop) {
+        imgui.io_mut().add_mouse_button_event(button, false);
+    }
 }
 
 /// The usable area of a screen (without e.g. the desktop's panels).
@@ -419,7 +459,9 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
     };
 
     let mut imgui = Context::create();
-    imgui.set_ini_filename(settings.layout_file.clone())?;
+    // The layout is read and written by the caller, with its own settings
+    // in the same file.
+    imgui.set_ini_filename(None::<PathBuf>)?;
     {
         let io = imgui.io_mut();
         io.set_config_flags(io.config_flags() | ConfigFlags::DOCKING_ENABLE);
@@ -463,6 +505,11 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
     app.start(&gl, &info)?;
     app.font_loaded(font_result);
 
+    if !settings.layout.is_empty() {
+        imgui.load_ini_settings(&settings.layout);
+    }
+    let desktop_buttons = GLOBAL_MOUSE_DRIVERS.contains(&video.current_video_driver());
+
     let mut event_pump = sdl.event_pump()?;
     let mut frames = 0;
     let started = Instant::now();
@@ -485,6 +532,18 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
                     } if window_id == window.id() => break 'frames,
                     _ => {}
                 }
+            }
+
+            if desktop_buttons {
+                // SAFETY: SDL is initialised; null pointers ask for no
+                // position.
+                let flags = unsafe {
+                    sdl3::sys::mouse::SDL_GetGlobalMouseState(
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    )
+                };
+                release_lost_buttons(&mut imgui, flags.0);
             }
 
             window.gl_make_current(&gl_context)?;
@@ -547,10 +606,16 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
             maximized: window.is_maximized(),
         }
     });
+    let mut layout = String::new();
+    imgui.save_ini_settings(&mut layout);
     window.gl_make_current(&gl_context)?;
     app.stop(&gl);
     backend.shutdown(&mut imgui)?;
-    result.map(|()| Finished { frames, geometry })
+    result.map(|()| Finished {
+        frames,
+        geometry,
+        layout,
+    })
 }
 
 #[cfg(test)]
@@ -638,5 +703,40 @@ mod tests {
             [0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0],
             "the top row first"
         );
+    }
+
+    #[test]
+    fn a_button_up_on_the_desktop_is_released_in_dear_imgui() {
+        let (left, right, middle) = (MOUSE_BUTTONS[0].1, MOUSE_BUTTONS[1].1, MOUSE_BUTTONS[2].1);
+        assert_eq!(lost_releases([true, false, false], left), vec![]);
+        assert_eq!(
+            lost_releases([true, false, false], 0),
+            vec![MouseButton::Left]
+        );
+        assert_eq!(
+            lost_releases([true, true, true], left | middle),
+            vec![MouseButton::Right]
+        );
+        assert_eq!(lost_releases([false, false, false], 0), vec![]);
+        assert_eq!(lost_releases([false, true, false], right), vec![]);
+
+        let _lock = crate::test_support::imgui_lock();
+        let mut context = crate::test_support::headless_context();
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        let _ = context.frame();
+        let _ = context.render_legacy();
+        assert!(context.io().mouse_down(MouseButton::Left));
+        // Still held on the desktop: nothing changes.
+        release_lost_buttons(&mut context, left);
+        let _ = context.frame();
+        let _ = context.render_legacy();
+        assert!(context.io().mouse_down(MouseButton::Left));
+        // Up on the desktop, the release never came: released now.
+        release_lost_buttons(&mut context, 0);
+        let _ = context.frame();
+        let _ = context.render_legacy();
+        assert!(!context.io().mouse_down(MouseButton::Left));
     }
 }

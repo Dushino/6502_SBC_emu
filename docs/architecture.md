@@ -115,7 +115,7 @@ SER-1).
 | `points_panel.rs` | Breakpoints, watchpoints and pin points: lists and entry fields (`pin_point_cells`; the device and pin from `Session::devices_with_pins`) |
 | `pin_watch.rs` | Pin points and analyser channels in the device windows: `PinMarks` (the point at a pin and whether it is recorded, `marks_at`), the right-click menu (`context_menu` → `PinRequest` with a `MenuChoice`: stop on an edge or record, carried out by `apply` through `Session::set_pin_point` or `Session::record_pin`), the rings or frames around a watched (red) or recorded (light blue) pin, the tooltip lines |
 | `analyzer_view.rs` | What the logic analyser's window shows, without drawing: `Lane` (a pin, a bus of pins, the registers of a device) and `sync_lanes` (the lanes follow the analyser's channels), `ports` (the 8-pin ports of a device), `TimeView` (start and cycles per pixel; zoom, pan, fit, follow), the axis (`ticks`, `nice_step`, `format_time`, `format_span`), `waves` (one pass over the recording: each lane's value at the left edge and at most one change per pixel column, `busy` where more fell into one), `accesses` (register marks per column), `next_change`, `previous_change`, `entry_near`, `value_at` |
-| `analyzer_settings.rs` | The settings of the analyser's window (`AnalyzerSettings`: buffer size, units, lanes as `SavedLane`, the trigger as entered, `TriggerForm`), saved per configuration as `….analyzer`; devices named as people see them, so the file fits after the configuration's items are reordered; `TriggerForm::trigger` makes the analyser's `Trigger` (pins found, label resolved, time in cycles) |
+| `analyzer_settings.rs` | The settings of the analyser's window (`AnalyzerSettings`: buffer size, units, lanes as `SavedLane`, the trigger as entered, `TriggerForm`), saved per configuration in the `.layout` file; devices named as people see them, so the file fits after the configuration's items are reordered; `TriggerForm::trigger` makes the analyser's `Trigger` (pins found, label resolved, time in cycles) |
 | `stim_table.rs` | The pattern generator's table without drawing: `Table` (rows of `StimLine`s, a row's error, insert / duplicate / move / delete, a changed row written canonically and indented by its repeats, the device of every row by the `$device` lines above), `Kind` (the command list and new commands), `PinDevice` (a device with its pins and its drivable `targets`), the fields of a row (`delay_fields` / `delay_of`, `value_text` / `value_of`, `count_text` / `count_of`) |
 | `generator_window.rs` | *View → Pattern generator*: Start / Restart / Stop through `Session::start_generator` (the table's text, other files from disk), the running files and the marked line, the mistakes; New / Open / Reload / Save / Save as with a file name window and "drop the changes?"; the table drawn with combos and text cells (`panel::edit_text_field`); `follow` opens the window with the file of `STIMULI` |
 | `analyzer_window.rs` | *View → Logic analyser*: the state, *Arm* / *Disarm* / *Clear*, the view buttons, the sections *Channels* and *Trigger*, the axis and the lanes drawn with the window's draw list (one invisible button over the waveforms takes the wheel, drags and clicks), the cursors, the tooltip with the instruction that caused a change (`place`: label + offset), the lane menu, *Export VCD...* (`export_file`); a new channel (e.g. from a device's window) opens it |
@@ -135,7 +135,7 @@ SER-1).
 | `keypad_window.rs` | The window of a keypad: keycaps (`draw_key`), keys held by the mouse, locked by the right button, by the keys of the computer while focused (`imgui_key`), `key_tooltip` |
 | `display7_window.rs` | The window of a seven-segment display: the panel with slanted digits (`segment_polygon`, `digit_offset`, `panel_size`), brightness with gamma (`perceived`), glow, codes (`code_text`), `digit_tooltip`; scale and *Show codes* (`DisplayLook`) |
 | `label_field.rs` | The field for an address or a label with the list of matching labels (`LabelField`; `search`, `fix_case`, `with_name` without drawing), used by the disassembly, memory and breakpoints panels |
-| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui), `….analyzer` (the logic analyser's window, `analyzer_file`), `….generator` (the file of the pattern generator's window, `generator_file`) and `….window` (`WindowFile`: position, size and maximised state of the main window, `WindowGeometry`, the VGA scale with `VGA_SCALE` at the time, `SavedScale`, and the looks of the seven-segment displays, `DisplayLook`; Dear ImGui keeps none of them); whether a saved position lies on a screen; which VGA scale to start with (`SavedScale::choose`) |
+| `layout.rs` | Where the windows of a configuration are kept: one file next to it with the extension `layout` (`layout_path`; `--layout` names another), `LayoutFile`: sections `[sbc-emu][window]` (`WindowFile`: position, size and maximised state of the main window, `WindowGeometry`, the VGA scale with `VGA_SCALE` at the time, `SavedScale`, the looks of the seven-segment displays, `DisplayLook`), `[sbc-emu][analyzer]` (the text of `AnalyzerSettings`), `[sbc-emu][generator]` (the stimuli file, relative to the layout when it lies in its directory), then the INI text of Dear ImGui; `from_old_files` takes over the four files of earlier versions in `~/.config/sbc-emu/layouts/` (by the hash of the path, or the only one of the name); whether a saved position lies on a screen; which VGA scale to start with (`SavedScale::choose`) |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
 
 The logic of the window lives in modules without drawing (`session`,
@@ -211,8 +211,21 @@ n frames and prints the state, for the smoke test.
 The dockspace lies in a host window covering the main viewport, between
 the toolbar and the status bar, with an explicit root ID. Its default
 layout (`DockLayout`) puts the messages at the bottom and leaves the centre
-free. It is applied only when no layout file existed at start, or on *View
-→ Reset layout*. Whether a layout was saved cannot be told from the dock
+free. It is applied only when the layout file had no part of Dear ImGui at
+start, or on *View → Reset layout*. Dear ImGui keeps no file itself
+(`set_ini_filename(None)`): its INI text is loaded before the first frame
+(`load_ini_settings`) and returned when the window closes
+(`save_ini_settings`, `Finished::layout`), and the main window writes it
+into the layout file with its own sections.
+
+Every frame, before Dear ImGui's frame, `platform::release_lost_buttons`
+asks the desktop for the real state of the mouse buttons
+(`SDL_GetGlobalMouseState`, on X11 `XQueryPointer`; only on the drivers x11,
+windows and cocoa): a button Dear ImGui holds but the desktop reports up is
+released. Dear ImGui moves the windows it drags out of the main window
+while the button is held; a release lost while the new desktop window takes
+the pointer would otherwise leave the window following the mouse (author's
+bug report, 2026-12-16). Whether a layout was saved cannot be told from the dock
 tree: at start Dear ImGui drops a saved dockspace that holds no window
 (`DockContextPruneUnusedSettingsNodes`), e.g. after its only panel was
 dragged out, and "apply if the dockspace is missing" would dock the panel
@@ -1026,8 +1039,8 @@ picture stays.
 In the user interface `display7_window.rs` draws the panel
 (`segment_polygon`: slanted hexagons; `perceived`: gamma 2.2; the glow a
 larger, transparent polygon), the codes and the tooltip (`digit_tooltip`);
-its scale and *Show codes* (`DisplayLook`) are saved in the `.window` file
-of the layout.
+its scale and *Show codes* (`DisplayLook`) are saved in the window section
+of the layout file.
 
 ## File formats (`sbc-core::formats`)
 

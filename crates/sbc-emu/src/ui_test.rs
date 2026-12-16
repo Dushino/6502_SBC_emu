@@ -64,7 +64,7 @@ pub fn run(options: UiTestOptions) -> Result<(), Box<dyn Error>> {
         size: (1100, 760),
         // The test window does not save its layout.
         geometry: None,
-        layout_file: None,
+        layout: String::new(),
         max_frames: options.max_frames,
         screenshot: None,
         font: FontSettings::default(),

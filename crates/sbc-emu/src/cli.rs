@@ -65,6 +65,9 @@ pub struct RunOptions {
     /// Save the picture of the last frame (`--screenshot`, with
     /// `--frames`).
     pub screenshot: Option<PathBuf>,
+    /// Keep the windows in this file instead of the one next to the
+    /// configuration (`--layout`).
+    pub layout: Option<PathBuf>,
 }
 
 /// What the program does after the command line has been handled.
@@ -90,7 +93,8 @@ pub fn usage_text() -> String {
     format!(
         "{PROGRAM_NAME} {version} - emulator of a 6502 single-board computer
 
-Usage: {PROGRAM_NAME} <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]... [--check]
+Usage: {PROGRAM_NAME} <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]...
+       [--layout <file.layout>] [--check]
 
 Arguments:
   <config-file>               Machine configuration file
@@ -99,6 +103,8 @@ Options:
   --load <file.com>:<bank>    Load an Atari .com program into a RAM bank (repeatable);
                               without MBANK in the configuration, give only the file
   --labels <file.lbl>         Load debugger labels (repeatable)
+  --layout <file.layout>      Keep the windows in this file instead of the one next to
+                              the configuration (<config-file> with the extension .layout)
   --check                     Check the configuration, print a summary of the machine and exit
   -h, --help                  Print this help
   -V, --version               Print the version
@@ -151,6 +157,7 @@ fn parse_startup(args: &[String]) -> Action {
     let mut check = false;
     let mut max_frames = None;
     let mut screenshot = None;
+    let mut layout = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -175,6 +182,10 @@ fn parse_startup(args: &[String]) -> Action {
             "--screenshot" => match rest.next() {
                 Some(file) => screenshot = Some(PathBuf::from(file)),
                 None => return usage_error("--screenshot needs a file"),
+            },
+            "--layout" => match rest.next() {
+                Some(file) => layout = Some(PathBuf::from(file)),
+                None => return usage_error("--layout needs a file"),
             },
             "--frames" => match rest.next().map(|value| value.parse::<u64>()) {
                 Some(Ok(frames)) if frames > 0 => max_frames = Some(frames),
@@ -210,6 +221,7 @@ fn parse_startup(args: &[String]) -> Action {
             startup: options,
             max_frames,
             screenshot,
+            layout,
         })
     }
 }
@@ -459,6 +471,13 @@ mod tests {
         ])) {
             Action::Run(options) => {
                 assert_eq!(options.screenshot, Some(PathBuf::from("a.ppm")));
+                assert_eq!(options.layout, None, "next to the configuration");
+            }
+            other => panic!("expected run, got {other:?}"),
+        }
+        match parse(&args(&["--layout", "/tmp/a.layout", "machine.cfg"])) {
+            Action::Run(options) => {
+                assert_eq!(options.layout, Some(PathBuf::from("/tmp/a.layout")));
             }
             other => panic!("expected run, got {other:?}"),
         }
@@ -468,6 +487,7 @@ mod tests {
             &["machine.cfg", "--frames", "x"][..],
             &["machine.cfg", "--screenshot", "a.ppm"][..],
             &["machine.cfg", "--frames", "3", "--screenshot"][..],
+            &["machine.cfg", "--layout"][..],
         ] {
             assert_eq!(run(list).exit_code, EXIT_USAGE, "{list:?}");
         }

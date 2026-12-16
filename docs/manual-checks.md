@@ -75,9 +75,9 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
 | 8 | Press *Reset* | The program starts again (the cycles keep counting), still `Running` |
 | 9 | Hold *IRQ*, press *NMI* | Nothing breaks; the program keeps running |
 | 10 | Open *Stops and warnings* in the messages panel | All events listed; the stop of the invalid opcode cannot be changed |
-| 11 | Drag the *Messages* panel out of the main window, then back | It becomes a separate desktop window with the desktop's frame, then docks again |
+| 11 | Drag the *Messages* panel out of the main window, release the button, move the mouse; then drag it back | It becomes a separate desktop window with the desktop's frame and stays where the button was released (it does not follow the mouse; added after a bug report, 2026-12-16), then docks again |
 | 11a | Resize the dragged-out panel by its edges and corners, also to the smallest size and back | The size follows the mouse; it cannot become smaller than about 320 × 120 and can always be enlarged |
-| 12 | Move the panel somewhere else, close the window with its close button, start again | The panel is where it was left |
+| 12 | Move the panel somewhere else, close the window with its close button, start again | The panel is where it was left; the layout is in `crates/sbc-core/tests/data/g3/g3.layout` next to the configuration (ignored by git) |
 | 13 | *View → Reset layout* | The panel is back at the bottom |
 | 13a | Move and resize the main window, close it, start again | The window opens at the same place and size |
 | 13b | With an external monitor: put the window on it, close, disconnect the monitor, start again | The window opens fully visible on the remaining screen |
@@ -87,7 +87,7 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
 | 17 | Look at *Maximum speed* (unticked), *Follow PC* and the *Go to* field of the disassembly | Check boxes, input fields and buttons have a visible frame; an unticked check box is easy to find |
 
 The same with the real BIOS and the ESP32: `cargo run -p sbc-emu --
-machines/Ex65C02SBC_G3.cfg` (step 20 checks the BIOS itself).
+machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg` (step 20 checks the BIOS itself).
 
 Results of the last run:
 
@@ -323,7 +323,7 @@ Results of the last run:
 | 2 | `ldd dist/sbc-emu` | No `libSDL3` in the list (SDL3 is linked in) |
 | 3 | In another directory: `<repository>/dist/sbc-emu --ui-test` | The test window of UI-1 with `SDL video driver: x11` and `Separate desktop windows (multi-viewport): available` |
 | 4 | `scripts/build.sh ~/.local/bin`, log out and in if `~/.local/bin` was new, then `sbc-emu --version` in any directory | `sbc-emu 0.1.0` |
-| 5 | `sbc-emu ~/src/6502_SBC_emu/machines/Ex65C02SBC_G3.cfg` from another directory | The emulator starts with the BIOS, as through cargo |
+| 5 | `sbc-emu ~/src/6502_SBC_emu/machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg` from another directory | The emulator starts with the BIOS, as through cargo |
 
 Results of the last run:
 
@@ -583,10 +583,10 @@ SBC_ESP32=/dev/serial/by-id/usb-...-port0 \
 | # | Action | Expected result |
 | --- | --- | --- |
 | 1 | Run the hardware tests | `2 passed`; the output shows `ESP32 firmware version: …` |
-| 2 | Run `cargo run -p sbc-emu -- machines/Ex65C02SBC_G3.cfg --check` | The summary, with the ACIA line naming the adapter |
+| 2 | Run `cargo run -p sbc-emu -- machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg --check` | The summary, with the ACIA line naming the adapter |
 | 3 | Run the hardware tests twice at the same time (two terminals) | One of them fails with `is in use by another program` |
 | 4 | Unplug the adapter and repeat step 2 | `does not exist; is the USB serial adapter plugged in?` and the list of devices connected now |
-| 5 | Plug the adapter in, run `cargo run -p sbc-emu -- machines/Ex65C02SBC_G3.cfg`, open the *6551 ACIA* window, then *File → Power cycle* (plan step 19) | `connected` before and after the power cycle, no error (the old machine closes the device before the new one opens it) |
+| 5 | Plug the adapter in, run `cargo run -p sbc-emu -- machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`, open the *6551 ACIA* window, then *File → Power cycle* (plan step 19) | `connected` before and after the power cycle, no error (the old machine closes the device before the new one opens it) |
 | 6 | Unplug the adapter, power cycle | The window *Power cycle failed* says the device does not exist and that the machine was powered on without it; the ACIA window says `not connected (power cycle to try again)` |
 | 7 | Plug it in again, power cycle | `connected` again |
 
@@ -608,7 +608,7 @@ expected results are those of the BIOS of 2026-12-15 (screen cleared, a
 blinking cursor, then waiting for the ESP32); a newer BIOS may show more.
 
 ```bash
-cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3.cfg
+cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg
 ```
 
 Choose *View → Reset layout* first.

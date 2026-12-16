@@ -51,6 +51,36 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-16): the saved state of the windows next to the
+      configuration file, with the name of the `.cfg` and another extension, so that each
+      emulated system has its own layout beside its configuration (the author changes the
+      earlier decision). Today it is per configuration too, but in
+      `~/.config/sbc-emu/layouts/<name>-<hash>` as four files: `.ini` (Dear ImGui), `.window`
+      (main window, VGA scale, displays), `.analyzer`, `.generator`. Decided by the author:
+      one file `<name>.layout` next to the `.cfg` with all four parts; versioned in git (a
+      machine may bring its layout); when it does not exist yet, the old files of
+      `~/.config/sbc-emu/layouts/` are taken over once (they stay there); the font settings
+      stay global; a directory that cannot be written gives a warning
+  Done: `layout.rs` (`LayoutFile`, `layout_path`, `from_old_files`), Dear ImGui's settings
+  through memory, `--layout <file>`; the layouts of the test machines are ignored by git;
+  manual section 3.5
+- [x] Bug (author, 2026-12-16): after dragging the keypad window (and the display window) out
+      of the main window, the release of the mouse button was not noticed: the window kept
+      following the mouse. Dragging a tab out is done by Dear ImGui (it opens the desktop window
+      and moves it while the button is held); its SDL3 backend knows the buttons only from SDL's
+      events, so a release lost while the pointer grab and the focus move to the new window
+      leaves the button "held". The author asks whether this can be left to X11. Decided: Dear
+      ImGui keeps moving the windows it drags out (docking needs it), but X11 decides whether a
+      button is held: every frame the real state (`SDL_GetGlobalMouseState`, `XQueryPointer`)
+      releases in Dear ImGui a button that X11 says is up
+  Done: `platform::release_lost_buttons` every frame (x11, windows, cocoa); manual check
+  UI-2 step 11 extended; to be confirmed by the author on his desktop
+- [x] Found while moving the layout (2026-12-16): the author moved the configurations of the
+      G2 and G3 into their own directories (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`, …), so
+      their relative paths to the BIOS (ROM, labels) lead one directory too high; and the old
+      layouts in `~/.config` are found by the full path of the configuration, which changed.
+      Fixed: one `../` more in both configurations; an old layout is also taken over when it
+      is the only one of the configuration's name; the documentation names the new paths
 - [x] Requirement (author, 2026-12-16): the 6530 RRIOT (plan steps 31 and 32), aiming at the
       most general solution. Decided after the proposal (the data: MCS6500 Hardware Manual,
       KIM-1 User Manual):

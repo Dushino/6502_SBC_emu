@@ -1,10 +1,12 @@
-//! Where the window layout of a configuration is saved (specification,
-//! section 11), in the user's settings directory: per configuration file a
-//! Dear ImGui settings file with the panels, e.g.
-//! `~/.config/sbc-emu/layouts/Ex65C02SBC_G3-1a2b3c4d5e6f7a8b.ini`, and a
-//! file with the position and size of the main window, the scale of the
-//! VGA window and the look of the seven-segment displays (`….window`),
-//! which Dear ImGui does not keep.
+//! Where the windows of a configuration are kept (specification, section
+//! 11): in one file next to the configuration file, with its name and the
+//! extension `layout` (`machines/KIM-1/kim1.cfg` → `kim1.layout`). It holds
+//! the position and size of the main window, the scale of the VGA window
+//! and the look of the seven-segment displays (which Dear ImGui does not
+//! keep), the settings of the logic analyser, the stimuli file of the
+//! pattern generator and, at the end, the settings of Dear ImGui (the
+//! panels and their docking). Earlier versions kept these as four files in
+//! the user's settings directory; they are taken over once.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -21,11 +23,20 @@ pub fn settings_home(variable: impl Fn(&str) -> Option<OsString>) -> Option<Path
         .or_else(|| present("HOME").map(|home| PathBuf::from(home).join(".config")))
 }
 
-/// The layout file of the configuration file `config` (an absolute path)
-/// in the settings directory `home`. The name is the configuration's file
-/// name and a hash of its full path, so two configurations with the same
-/// name in different directories keep separate layouts.
-pub fn layout_file(home: &Path, config: &Path) -> PathBuf {
+/// The extension of the layout file.
+pub const LAYOUT_EXTENSION: &str = "layout";
+
+/// The layout file of the configuration file `config`: next to it, with
+/// its name and the extension `layout`.
+pub fn layout_path(config: &Path) -> PathBuf {
+    config.with_extension(LAYOUT_EXTENSION)
+}
+
+/// Where earlier versions kept the layout of the configuration file
+/// `config` (an absolute path) in the settings directory `home`: the
+/// configuration's file name and a hash of its full path, the extension
+/// `ini` (Dear ImGui), with `window`, `analyzer` and `generator` beside it.
+fn old_layout_file(home: &Path, config: &Path) -> PathBuf {
     let stem = config
         .file_stem()
         .map_or_else(|| "config".into(), |stem| stem.to_string_lossy());
@@ -35,22 +46,155 @@ pub fn layout_file(home: &Path, config: &Path) -> PathBuf {
         .join(format!("{stem}-{hash:016x}.ini"))
 }
 
-/// The file with the main window's position and size and the VGA scale,
-/// next to the layout file `layout` (same name, extension `window`).
-pub fn window_file(layout: &Path) -> PathBuf {
-    layout.with_extension("window")
+/// The only old layout file of the name of `exact` (`<name>-<hash>.ini`)
+/// in its directory, whatever the hash; `None` if there are none or more.
+fn only_old_layout_of_name(exact: &Path) -> Option<PathBuf> {
+    let name = exact.file_name()?.to_string_lossy().into_owned();
+    let stem = &name[..name.len().checked_sub("-0123456789abcdef.ini".len())?];
+    let mut found = std::fs::read_dir(exact.parent()?)
+        .ok()?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name().is_some_and(|file| {
+                let file = file.to_string_lossy();
+                file.len() == name.len()
+                    && file.starts_with(&format!("{stem}-"))
+                    && file.ends_with(".ini")
+            })
+        });
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
 }
 
-/// The file with the settings of the logic analyser's window, next to the
-/// layout file `layout` (same name, extension `analyzer`).
-pub fn analyzer_file(layout: &Path) -> PathBuf {
-    layout.with_extension("analyzer")
+/// The start of the sections of the emulator in a layout file; the other
+/// sections (`[Window][…]`, `[Docking][…]`) are those of Dear ImGui.
+const SECTION: &str = "[sbc-emu][";
+
+/// What a layout file holds.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LayoutFile {
+    /// The main window, the VGA scale, the displays.
+    pub window: WindowFile,
+    /// The settings of the logic analyser's window (its own text), if
+    /// saved.
+    pub analyzer: Option<String>,
+    /// The stimuli file shown last in the pattern generator's window.
+    pub generator: Option<PathBuf>,
+    /// The settings of Dear ImGui (its INI text).
+    pub imgui: String,
 }
 
-/// The file naming the stimuli file of the pattern generator's window,
-/// next to the layout file `layout` (same name, extension `generator`).
-pub fn generator_file(layout: &Path) -> PathBuf {
-    layout.with_extension("generator")
+impl LayoutFile {
+    /// Reads the text of a layout file; what is not understood is left
+    /// out.
+    pub fn parse(text: &str) -> Self {
+        #[derive(PartialEq)]
+        enum Part {
+            Other,
+            Window,
+            Analyzer,
+            Generator,
+            Imgui,
+        }
+        let mut part = Part::Other;
+        let mut window = String::new();
+        let mut analyzer: Option<String> = None;
+        let mut generator = None;
+        let mut imgui = String::new();
+        for line in text.lines() {
+            if let Some(name) = line
+                .strip_prefix(SECTION)
+                .and_then(|rest| rest.strip_suffix(']'))
+            {
+                part = match name {
+                    "window" => Part::Window,
+                    "analyzer" => {
+                        analyzer.get_or_insert_default();
+                        Part::Analyzer
+                    }
+                    "generator" => Part::Generator,
+                    _ => Part::Other,
+                };
+                continue;
+            }
+            if line.starts_with('[') {
+                part = Part::Imgui;
+            }
+            let text = match part {
+                Part::Window => &mut window,
+                Part::Analyzer => analyzer.get_or_insert_default(),
+                Part::Imgui => &mut imgui,
+                Part::Generator => {
+                    if let Some(file) = line.strip_prefix("file=") {
+                        generator = Some(PathBuf::from(file));
+                    }
+                    continue;
+                }
+                Part::Other => continue,
+            };
+            text.push_str(line);
+            text.push('\n');
+        }
+        Self {
+            window: WindowFile::parse(&window),
+            analyzer,
+            generator,
+            imgui,
+        }
+    }
+
+    /// The text of the layout file of the configuration `name`.
+    pub fn to_text(&self, name: &str) -> String {
+        let mut text = format!("; The windows of sbc-emu for {name}; written by the emulator.\n");
+        if let Some(window) = self.window.to_text() {
+            text.push_str(&format!("{SECTION}window]\n{window}"));
+        }
+        if let Some(analyzer) = &self.analyzer {
+            text.push_str(&format!("{SECTION}analyzer]\n{analyzer}"));
+            if !analyzer.is_empty() && !analyzer.ends_with('\n') {
+                text.push('\n');
+            }
+        }
+        if let Some(file) = &self.generator {
+            text.push_str(&format!("{SECTION}generator]\nfile={}\n", file.display()));
+        }
+        if !self.imgui.is_empty() {
+            text.push('\n');
+            text.push_str(&self.imgui);
+            if !self.imgui.ends_with('\n') {
+                text.push('\n');
+            }
+        }
+        text
+    }
+
+    /// The layout an earlier version kept for the configuration `config`
+    /// (an absolute path) in the settings directory `home`: that of its
+    /// path or, if there is none (the configuration was moved), the only
+    /// one of its name; `None` if there is none.
+    pub fn from_old_files(home: &Path, config: &Path) -> Option<Self> {
+        let exact = old_layout_file(home, config);
+        let base = if exact.exists() || exact.with_extension("window").exists() {
+            exact
+        } else {
+            only_old_layout_of_name(&exact)?
+        };
+        let read = |extension: &str| std::fs::read_to_string(base.with_extension(extension)).ok();
+        let imgui = read("ini");
+        let window = read("window");
+        if imgui.is_none() && window.is_none() {
+            return None;
+        }
+        Some(Self {
+            window: window.map_or_else(WindowFile::default, |text| WindowFile::parse(&text)),
+            analyzer: read("analyzer"),
+            generator: read("generator").and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix("file=").map(PathBuf::from))
+            }),
+            imgui: imgui.unwrap_or_default(),
+        })
+    }
 }
 
 /// Position and size of the main window on the desktop, in screen pixels.
@@ -148,7 +292,7 @@ pub struct DisplayLook {
     pub codes: bool,
 }
 
-/// What a `.window` file holds.
+/// The section `window` of a layout file.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WindowFile {
     /// The main window.
@@ -333,31 +477,135 @@ mod tests {
     }
 
     #[test]
-    fn layout_file_per_configuration() {
+    fn the_layout_is_next_to_the_configuration() {
+        assert_eq!(
+            layout_path(Path::new("machines/KIM-1/kim1.cfg")),
+            Path::new("machines/KIM-1/kim1.layout")
+        );
+        assert_eq!(
+            layout_path(Path::new("/m/board")),
+            Path::new("/m/board.layout")
+        );
+    }
+
+    #[test]
+    fn old_layout_files_were_per_configuration() {
         let home = Path::new("/home/user/.config");
-        let g3 = layout_file(home, Path::new("/src/emu/machines/Ex65C02SBC_G3.cfg"));
+        let g3 = old_layout_file(home, Path::new("/src/emu/machines/Ex65C02SBC_G3.cfg"));
         assert!(g3.starts_with("/home/user/.config/sbc-emu/layouts"));
         let name = g3.file_name().unwrap().to_string_lossy().into_owned();
         assert!(name.starts_with("Ex65C02SBC_G3-"), "{name}");
         assert!(name.ends_with(".ini"), "{name}");
         assert_eq!(name.len(), "Ex65C02SBC_G3-".len() + 16 + ".ini".len());
-
-        let other = layout_file(home, Path::new("/other/Ex65C02SBC_G3.cfg"));
+        let other = old_layout_file(home, Path::new("/other/Ex65C02SBC_G3.cfg"));
         assert_ne!(g3, other, "same name, another directory");
+    }
+
+    #[test]
+    fn a_layout_file_round_trip() {
+        let layout = LayoutFile {
+            window: WindowFile {
+                geometry: Some(WindowGeometry {
+                    x: 10,
+                    y: 20,
+                    width: 800,
+                    height: 600,
+                    maximized: false,
+                }),
+                vga_scale: None,
+                displays: vec![DisplayLook {
+                    scale: 3,
+                    codes: true,
+                }],
+            },
+            analyzer: Some("capacity=4096\nunits=time\n".to_string()),
+            generator: Some(PathBuf::from("/m/kbd [1].stim")),
+            imgui: "[Window][messages]\nPos=8,546\n\n[Docking][Data]\nDockSpace ID=0x1\n"
+                .to_string(),
+        };
+        let text = layout.to_text("kim1.cfg");
         assert_eq!(
-            g3,
-            layout_file(home, Path::new("/src/emu/machines/Ex65C02SBC_G3.cfg")),
-            "stable"
+            text,
+            "; The windows of sbc-emu for kim1.cfg; written by the emulator.\n\
+             [sbc-emu][window]\nx=10\ny=20\nwidth=800\nheight=600\nmaximized=0\n\
+             display0_scale=3\ndisplay0_codes=1\n\
+             [sbc-emu][analyzer]\ncapacity=4096\nunits=time\n\
+             [sbc-emu][generator]\nfile=/m/kbd [1].stim\n\
+             \n[Window][messages]\nPos=8,546\n\n[Docking][Data]\nDockSpace ID=0x1\n"
+        );
+        assert_eq!(LayoutFile::parse(&text), layout);
+        // Nothing to keep: only the first line.
+        assert_eq!(LayoutFile::default().to_text("g3.cfg").lines().count(), 1);
+        assert_eq!(LayoutFile::parse(""), LayoutFile::default());
+    }
+
+    #[test]
+    fn the_layout_of_an_earlier_version_is_taken_over() {
+        let home = std::env::temp_dir().join(format!("sbc-emu-old-layout-{}", std::process::id()));
+        let config = Path::new("/src/machines/kim1.cfg");
+        assert_eq!(LayoutFile::from_old_files(&home, config), None);
+        let base = old_layout_file(&home, config);
+        std::fs::create_dir_all(base.parent().unwrap()).unwrap();
+        std::fs::write(&base, "[Window][messages]\nPos=1,2\n").unwrap();
+        std::fs::write(
+            base.with_extension("window"),
+            "vga_scale=2\nvga_scale_config=3\n",
+        )
+        .unwrap();
+        std::fs::write(base.with_extension("generator"), "file=/m/a.stim\n").unwrap();
+        let old = LayoutFile::from_old_files(&home, config);
+        let _ = std::fs::remove_dir_all(&home);
+        let old = old.expect("taken over");
+        assert_eq!(old.imgui, "[Window][messages]\nPos=1,2\n");
+        assert_eq!(old.analyzer, None);
+        assert_eq!(old.generator, Some(PathBuf::from("/m/a.stim")));
+        assert_eq!(
+            old.window.vga_scale,
+            Some(SavedScale {
+                scale: 2,
+                configured: 3
+            })
         );
     }
 
     #[test]
-    fn window_file_is_next_to_the_layout() {
-        let layout = Path::new("/home/user/.config/sbc-emu/layouts/g3-0123456789abcdef.ini");
-        assert_eq!(
-            window_file(layout),
-            Path::new("/home/user/.config/sbc-emu/layouts/g3-0123456789abcdef.window")
-        );
+    fn the_only_old_layout_of_the_name_is_taken_over_after_a_move() {
+        let home =
+            std::env::temp_dir().join(format!("sbc-emu-moved-layout-{}", std::process::id()));
+        let before = old_layout_file(&home, Path::new("/src/machines/g3.cfg"));
+        std::fs::create_dir_all(before.parent().unwrap()).unwrap();
+        std::fs::write(&before, "[Window][vga]\nPos=1,2\n").unwrap();
+        // Moved: another path, the same name.
+        let moved = Path::new("/src/machines/g3/g3.cfg");
+        let taken = LayoutFile::from_old_files(&home, moved).map(|layout| layout.imgui);
+        // Another configuration of the same name: two candidates, none taken.
+        let other = old_layout_file(&home, Path::new("/elsewhere/g3.cfg"));
+        std::fs::write(&other, "[Window][vga]\nPos=3,4\n").unwrap();
+        let ambiguous = LayoutFile::from_old_files(&home, moved);
+        let unrelated = LayoutFile::from_old_files(&home, Path::new("/src/kim1.cfg"));
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(taken.as_deref(), Some("[Window][vga]\nPos=1,2\n"));
+        assert_eq!(ambiguous, None);
+        assert_eq!(unrelated, None);
+    }
+
+    #[test]
+    fn an_old_layout_with_only_the_window_file() {
+        let home = std::env::temp_dir().join(format!("sbc-emu-old-window-{}", std::process::id()));
+        let config = Path::new("/src/machines/kim1.cfg");
+        let base = old_layout_file(&home, config);
+        std::fs::create_dir_all(base.parent().unwrap()).unwrap();
+        std::fs::write(
+            base.with_extension("window"),
+            "vga_scale=2\nvga_scale_config=3\n",
+        )
+        .unwrap();
+        let old = LayoutFile::from_old_files(&home, config);
+        let _ = std::fs::remove_dir_all(&home);
+        let old = old.expect("taken over");
+        assert_eq!(old.imgui, "");
+        assert_eq!(old.window.vga_scale.map(|saved| saved.scale), Some(2));
+        assert_eq!(old.generator, None);
     }
 
     #[test]

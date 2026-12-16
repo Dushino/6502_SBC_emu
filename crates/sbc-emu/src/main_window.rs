@@ -19,9 +19,7 @@ use crate::disassembly_panel::{DisassemblyPanel, Request};
 use crate::font_window::FontWindow;
 use crate::fonts::{FontSettings, settings_file};
 use crate::generator_window::GeneratorWindow;
-use crate::layout::{
-    SavedScale, WindowFile, analyzer_file, generator_file, layout_file, settings_home, window_file,
-};
+use crate::layout::{LayoutFile, SavedScale, WindowFile, layout_path, settings_home};
 use crate::load_dialog::LoadDialog;
 use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
@@ -608,29 +606,40 @@ pub fn run(options: &RunOptions) -> Outcome {
     eprint!("{}", crate::cli::warnings_text(&setup.warnings));
     let config = &options.startup.config;
     let mut stderr = String::new();
-    let layout = std::fs::canonicalize(config).ok().and_then(|config| {
-        let file = layout_file(&settings_home(|name| std::env::var_os(name))?, &config);
-        match std::fs::create_dir_all(file.parent()?) {
-            Ok(()) => Some(file),
-            Err(error) => {
-                stderr = format!("warning: the window layout is not saved: {error}\n");
-                None
-            }
-        }
-    });
     let name = config.file_name().map_or_else(
         || config.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
-    let window_path = layout.as_deref().map(window_file);
-    let analyzer_path = layout.as_deref().map(analyzer_file);
-    let generator_path = layout.as_deref().map(generator_file);
-    let saved = window_path
-        .as_ref()
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .map(|text| WindowFile::parse(&text))
+    // The layout next to the configuration (or that of `--layout`); without
+    // it, the one an earlier version kept in the settings directory.
+    let layout_file = options
+        .layout
+        .clone()
+        .unwrap_or_else(|| layout_path(config));
+    let layout_dir = layout_file
+        .parent()
+        .map(Path::to_path_buf)
         .unwrap_or_default();
-    let vga_scale = SavedScale::choose(saved.vga_scale, setup.config.vga_scale);
+    let saved = match std::fs::read_to_string(&layout_file) {
+        Ok(text) => LayoutFile::parse(&text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => options
+            .layout
+            .is_none()
+            .then(|| std::fs::canonicalize(config).ok())
+            .flatten()
+            .and_then(|config| {
+                LayoutFile::from_old_files(&settings_home(|name| std::env::var_os(name))?, &config)
+            })
+            .unwrap_or_default(),
+        Err(error) => {
+            stderr.push_str(&format!(
+                "warning: the window layout `{}` cannot be read: {error}\n",
+                layout_file.display()
+            ));
+            LayoutFile::default()
+        }
+    };
+    let vga_scale = SavedScale::choose(saved.window.vga_scale, setup.config.vga_scale);
     let settings_path =
         settings_home(|name| std::env::var_os(name)).map(|home| settings_file(&home));
     let font = settings_path
@@ -641,17 +650,14 @@ pub fn run(options: &RunOptions) -> Outcome {
     let settings = WindowSettings {
         title: format!("sbc-emu - {name}"),
         size: (1280, 800),
-        geometry: saved.geometry,
-        layout_file: layout,
+        geometry: saved.window.geometry,
+        layout: saved.imgui.clone(),
         max_frames: options.max_frames,
         screenshot: options.screenshot.clone(),
         font: font.clone(),
     };
     let started = Instant::now();
-    let saved_layout = settings
-        .layout_file
-        .as_ref()
-        .is_some_and(|file| file.exists());
+    let saved_layout = !saved.imgui.trim().is_empty();
     let mut window = MainWindow::new(
         Session::new(setup, Duration::ZERO),
         options.startup.clone(),
@@ -659,24 +665,19 @@ pub fn run(options: &RunOptions) -> Outcome {
         saved_layout,
     );
     window.peripherals.set_vga_scale(vga_scale);
-    window.peripherals.set_display_looks(&saved.displays);
-    if let Some(text) = analyzer_path
-        .as_ref()
-        .and_then(|file| std::fs::read_to_string(file).ok())
-    {
-        let settings = AnalyzerSettings::parse(&text);
+    window.peripherals.set_display_looks(&saved.window.displays);
+    if let Some(text) = &saved.analyzer {
+        let settings = AnalyzerSettings::parse(text);
         window.analyzer.load(&settings, &mut window.session);
     }
-    // The stimuli file of `STIMULI`, or the one shown last.
+    // The stimuli file of `STIMULI`, or the one shown last (a relative
+    // path is in the directory of the layout).
     if window.session.generator().is_some() {
         window.generator.follow(&window.session);
-    } else if let Some(file) = generator_path
+    } else if let Some(file) = saved
+        .generator
         .as_ref()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("file=").map(PathBuf::from))
-        })
+        .map(|file| layout_dir.join(file))
         .filter(|file| file.exists())
     {
         let _ = window.generator.open_file(&file, &DiskFiles, false);
@@ -686,40 +687,35 @@ pub fn run(options: &RunOptions) -> Outcome {
     window.saved_font = font;
     match platform::run(&settings, &mut window) {
         Ok(finished) => {
-            let file = WindowFile {
-                // A minimised window keeps the place it had.
-                geometry: finished.geometry.or(saved.geometry),
-                vga_scale: window.peripherals.vga_scale().map(|scale| SavedScale {
-                    scale,
-                    configured: window.session.config().vga_scale,
+            let analyzer = window.analyzer.settings(&window.session);
+            let generator = window.generator.path();
+            let file = LayoutFile {
+                window: WindowFile {
+                    // A minimised window keeps the place it had.
+                    geometry: finished.geometry.or(saved.window.geometry),
+                    vga_scale: window.peripherals.vga_scale().map(|scale| SavedScale {
+                        scale,
+                        configured: window.session.config().vga_scale,
+                    }),
+                    displays: window.peripherals.display_looks(),
+                },
+                analyzer: (analyzer != AnalyzerSettings::default() || saved.analyzer.is_some())
+                    .then(|| analyzer.to_text()),
+                // Relative to the layout when it lies in its directory, so
+                // that a versioned layout works in any copy of the files.
+                generator: (generator.exists() || saved.generator.is_some()).then(|| {
+                    generator
+                        .strip_prefix(&layout_dir)
+                        .ok()
+                        .filter(|_| !layout_dir.as_os_str().is_empty())
+                        .map_or_else(|| generator.to_path_buf(), Path::to_path_buf)
                 }),
-                displays: window.peripherals.display_looks(),
+                imgui: finished.layout,
             };
-            if let (Some(path), Some(text)) = (&window_path, file.to_text())
-                && let Err(error) = std::fs::write(path, text)
-            {
+            if let Err(error) = std::fs::write(&layout_file, file.to_text(&name)) {
                 stderr.push_str(&format!(
-                    "warning: the window position is not saved: {error}\n"
-                ));
-            }
-            if let Some(path) = &generator_path
-                && (window.generator.path().exists() || path.exists())
-                && let Err(error) = std::fs::write(
-                    path,
-                    format!("file={}\n", window.generator.path().display()),
-                )
-            {
-                stderr.push_str(&format!(
-                    "warning: the pattern generator's file is not remembered: {error}\n"
-                ));
-            }
-            let settings = window.analyzer.settings(&window.session);
-            if let Some(path) = &analyzer_path
-                && (settings != AnalyzerSettings::default() || path.exists())
-                && let Err(error) = std::fs::write(path, settings.to_text())
-            {
-                stderr.push_str(&format!(
-                    "warning: the logic analyser's settings are not saved: {error}\n"
+                    "warning: the window layout is not saved in `{}`: {error}\n",
+                    layout_file.display()
                 ));
             }
             let frames = finished.frames;

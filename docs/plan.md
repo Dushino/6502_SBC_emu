@@ -341,7 +341,7 @@ All of this phase lives in `sbc-core` and runs without a window.
 
 **Goal:** the emulator does the job it was made for.
 
-- A G3 configuration file in the repository (`machines/Ex65C02SBC_G3.cfg`,
+- A G3 configuration file in the repository (now `machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`,
   added by the author during step 11, moved from `hw_cfg/` in step 16).
 - The author runs the real BIOS with the ESP32 connected; problems found go
   into `todo.md` and are fixed.

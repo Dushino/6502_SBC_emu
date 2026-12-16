@@ -17,7 +17,8 @@ the pins of the chips (e.g. for a KIM-1). Not implemented: the 6532 RIOT
 ## 1. Starting the emulator
 
 ```text
-sbc-emu <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]... [--check]
+sbc-emu <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]...
+        [--layout <file.layout>] [--check]
 ```
 
 `sbc-emu` is one executable file, built by `scripts/build.sh` in the
@@ -25,8 +26,8 @@ repository directory:
 
 | Command | Where the program goes | How to start it |
 | --- | --- | --- |
-| `scripts/build.sh` | `dist/sbc-emu` in the repository | `dist/sbc-emu machines/Ex65C02SBC_G3.cfg` |
-| `scripts/build.sh ~/.local/bin` | `~/.local/bin/sbc-emu` ([development-setup.md](development-setup.md), section 10) | `sbc-emu machines/Ex65C02SBC_G3.cfg` in any directory |
+| `scripts/build.sh` | `dist/sbc-emu` in the repository | `dist/sbc-emu machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg` |
+| `scripts/build.sh ~/.local/bin` | `~/.local/bin/sbc-emu` ([development-setup.md](development-setup.md), section 10) | `sbc-emu machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg` in any directory |
 
 SDL3 is linked into the file; it needs no other library than those of every
 Linux system. Run the script again after the source code changed.
@@ -35,7 +36,7 @@ During development, start it through cargo in the repository directory
 instead; everything after `--` goes to the emulator:
 
 ```bash
-cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3.cfg
+cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg
 cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg --check
 ```
 
@@ -48,6 +49,7 @@ in the normal (debug) build too, but the window reacts more smoothly.
 | `<config-file>` | The machine configuration (section 2). Mandatory. |
 | `--load <file.com>:<bank>` | Load an Atari `.com` program into RAM bank `<bank>`. If the configuration has no `MBANK`, give only the file: `--load prog.com`. May be repeated. |
 | `--labels <file.lbl>` | Load debugger labels written by `ld65 -Ln`. May be repeated. |
+| `--layout <file.layout>` | Keep the windows in this file instead of the one next to the configuration (section 3.5). |
 | `--check` | Build the machine, print a summary and exit. Use it to check a configuration. |
 | `-h`, `--help` | Print the usage. |
 | `-V`, `--version` | Print the version. |
@@ -61,8 +63,8 @@ to the current directory.
 ### Checking a configuration
 
 ```text
-$ sbc-emu machines/Ex65C02SBC_G3.cfg --check
-Configuration: machines/Ex65C02SBC_G3.cfg
+$ sbc-emu machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg --check
+Configuration: machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg
 CPU:           WDC 65C02, 6.125 MHz
 Memory map:
   $0000-$3FFF  MBANK window, 8 banks
@@ -330,7 +332,7 @@ Not implemented yet (the configuration reports it): `RIOT6532` (deferred).
 
 ### 2.4 Examples: Ex65C02SBC_G3 and KIM-1
 
-The configuration of the reference machine, `machines/Ex65C02SBC_G3.cfg`
+The configuration of the reference machine, `machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`
 (the BIOS repository lies next to this one, in `~/src/Ex65C02SBC_G3`):
 
 ```text
@@ -550,11 +552,20 @@ Panels can be docked inside the main window or dragged out as separate
 desktop windows (Dear ImGui docking and multi-viewport). A dragged-out panel
 gets the normal frame of the desktop: resize it by its edges like any other
 window (it has the desktop's title bar and its own). A panel that is not
-docked cannot be made smaller than 320 × 120 pixels. The layout and the
-position, size and maximised state of the main window are saved for each
-configuration file in `~/.config/sbc-emu/layouts/` (or
-`$XDG_CONFIG_HOME/sbc-emu/layouts/`) and restored at the next start, so that
-the window is always fully visible:
+docked cannot be made smaller than 320 × 120 pixels.
+
+When the emulator ends, the windows are saved next to the configuration
+file, in a file of its name with the extension `.layout`
+(`machines/KIM-1/kim1.cfg` → `machines/KIM-1/kim1.layout`), and restored at
+the next start: the panels and their docking, the position, size and
+maximised state of the main window, the VGA scale, the look of the
+seven-segment displays, the settings of the logic analyser and the file of
+the pattern generator. Each emulated system thus has its own layout beside
+its configuration, and it can be versioned with it. `--layout <file>` keeps
+them in another file. A layout of an earlier version (in
+`~/.config/sbc-emu/layouts/`) is taken over once, when there is no `.layout`
+file yet. If the directory cannot be written, the emulator warns and does
+not save. The main window opens so that it is always fully visible:
 
 - The saved position is used only if the top left part of the window's
   title bar lies on one of the monitors connected now. If the window does
@@ -863,7 +874,7 @@ a wire `trigger` that goes high at the trigger; the time unit is 1 ns, time
 PulseView can decode protocols (UART, SPI, I²C) from the exported pins.
 
 The lanes, the buffer size, the units and the trigger are saved per
-configuration (next to its layout, `….analyzer`) and are back at the next
+configuration (in its `.layout` file, section 3.5) and are back at the next
 start.
 
 ### 3.10 Pattern generator
@@ -924,12 +935,12 @@ analyser records its changes *by the pattern generator*.
 
 ## 4. Working on the BIOS
 
-A typical session with the reference machine (`machines/Ex65C02SBC_G3.cfg`,
+A typical session with the reference machine (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`,
 section 2.4), the BIOS built in `~/src/Ex65C02SBC_G3/BIOS` with `make` and
 the ESP32 peripheral on the USB serial adapter:
 
 1. Start the emulator:
-   `cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3.cfg`.
+   `cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`.
    The BIOS runs at once; the VGA window shows its screen. The first time,
    or when windows are missing from their places, choose *View → Reset
    layout*.
