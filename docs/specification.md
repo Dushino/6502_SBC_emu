@@ -517,6 +517,9 @@ decided much later (section 14).
 | Write to ROM (outside the VGA areas) | warning, stop optional |
 | `BRK` executed | runs normally, stop optional |
 | Loading failed (*Load program*, power cycle) | message; never stops (the program did not cause it) |
+| Pattern generator: `$break` (section 9.7) | message, stops |
+| Pattern generator: error in a file (e.g. a loop without a delay) | message, stops |
+| Pattern generator drives an output of a device to the other level | warning, stop optional |
 
 Warnings are written to the **messages** panel with the PC, the address and
 the cycle count.
@@ -644,6 +647,46 @@ as for the stopwatch.
   a port during an instruction sees the levels from the start of the
   instruction (the devices are advanced after it), up to 2-7 cycles off;
   the ACIA's TxD and RxD are not pins (the ACIA works with whole bytes).
+
+### 9.7 Pattern generator
+
+Drives the inputs of the devices at exact cycles and can wait for the
+program's outputs, to imitate a peripheral (a keyboard answering a
+handshake, a clock for the shift register, pulses for a counter) the same
+way every time. What it does is written in a **stimuli file**; the format
+is that of the stimuli files of the AVR simulator of Microchip Studio, with
+extensions, and is described in full in [stimuli.md](stimuli.md).
+
+- **Commands:** delays in cycles (`#20`) or in time (`#20us`, an extension);
+  assignments to pins and ports of a device (`PA = 0x41`, `CA1 = 0`, with
+  `|=`, `&=`, `^=`, or `*PB` to copy levels); `$repeat n` … `$endrep`
+  (without a count for ever, an extension), `$break` (stops the program),
+  `$quit`, `$stimulate file` (another file at the same time); the
+  extensions `$device <address>` (the device of the lines below) and
+  `$wait <pin> rise / fall / change / high / low` (waits for the program).
+- **Pins:** those that can be driven from outside: the ports and control
+  lines of the VIA and PIA, the ports, CNT, SP and FLAG of the CIA, the bits
+  of `PORT_IN`. All pins can be waited for. Every device has one method to
+  drive a pin, used by the generator.
+- **Time:** the cycles of the machine; commands without a delay between
+  them happen in the same cycle; a change is seen by the devices at the
+  exact cycle, also inside an instruction (the CPU reads the levels at the
+  start of its instruction, as everywhere). Time units count at `CLOCK`
+  (or 1 MHz).
+- **Checks:** a file and the files it starts are checked against the
+  machine when loaded; all mistakes are reported by file and line, and
+  nothing runs until they are corrected. While running, a loop without a
+  delay (more than 100,000 commands at once) ends the file with an error.
+- **Outputs:** driving a pin the device drives itself (an output) keeps the
+  level until the pin is an input again; driving it to the other level
+  gives a warning (section 9.3).
+- **Window** (plan step 28): the file as a table, one row per line, also
+  edited there; load, save, start, stop, restart; the line being carried
+  out; the errors; pins driven by the generator take precedence over clicks
+  in the device windows; a configuration item that starts a file at
+  power-on.
+- **Analyser:** changes made by the generator are recorded with the cause
+  *by the pattern generator*.
 
 ## 10. Loading programs
 

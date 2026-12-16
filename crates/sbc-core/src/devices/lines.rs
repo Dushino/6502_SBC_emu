@@ -13,6 +13,16 @@ pub fn port_pin_levels(port_a: u8, port_b: u8) -> u64 {
     u64::from(port_a) | u64::from(port_b) << 8
 }
 
+/// The pins of ports A and B and of the four lines after them (16-19) as
+/// in `Device::input_pins` of the PIA, the VIA and the CIA.
+pub const PORT_AND_LINE_PINS: u64 = 0xF_FFFF;
+
+/// `levels` with bit `bit` set to `high`.
+pub fn with_bit(levels: u8, bit: usize, high: bool) -> u8 {
+    let mask = 1 << bit;
+    if high { levels | mask } else { levels & !mask }
+}
+
 /// A control line of a VIA or a PIA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ControlLine {

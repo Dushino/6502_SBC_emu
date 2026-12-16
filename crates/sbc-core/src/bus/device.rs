@@ -80,6 +80,28 @@ pub trait Device {
         0
     }
 
+    /// The pins of [`Device::pin_names`] that can be driven from outside
+    /// (inputs, also those the program can switch to outputs): bit n is
+    /// pin n. Pins that are always outputs (`IRQ`, `PORT_OUT`) are not.
+    fn input_pins(&self) -> u64 {
+        0
+    }
+
+    /// The pins the device drives itself now (outputs, by its registers or
+    /// always): bit n is pin n.
+    fn output_pins(&self) -> u64 {
+        0
+    }
+
+    /// Sets the level driven from outside on pin `pin` of
+    /// [`Device::input_pins`], as a switch or another chip would. While the
+    /// device drives the pin itself, the level waits until the pin is an
+    /// input again. Returns false (and changes nothing) for a pin that
+    /// cannot be driven.
+    fn drive_pin(&mut self, _pin: usize, _high: bool) -> bool {
+        false
+    }
+
     /// Hardware reset, as by the RES line of the computer.
     fn reset(&mut self) {}
 

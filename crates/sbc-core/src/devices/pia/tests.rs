@@ -286,3 +286,17 @@ fn pin_levels_follow_the_ports_lines_and_irqs() {
     assert!(!pin(&pia, "IRQB"), "active low");
     assert!(pin(&pia, "IRQA"));
 }
+
+#[test]
+fn pins_are_driven_from_outside_by_their_number() {
+    let mut pia = Pia::new();
+    assert_eq!(pia.input_pins(), 0xF_FFFF);
+    assert_eq!(pia.output_pins(), 0b11 << 20, "IRQA and IRQB");
+    assert!(pia.drive_pin(0, false));
+    assert_eq!(pia.port_a_input(), 0xFE);
+    assert!(pia.drive_pin(9, false));
+    assert_eq!(pia.port_b_input(), 0xFD);
+    assert!(pia.drive_pin(18, false));
+    assert!(!pia.control_input(ControlLine::Cb1));
+    assert!(!pia.drive_pin(20, true), "IRQA is an output");
+}

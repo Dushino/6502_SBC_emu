@@ -23,7 +23,7 @@ use std::any::Any;
 
 use crate::bus::Device;
 
-use super::lines::{LineState, port_pin_levels};
+use super::lines::{LineState, PORT_AND_LINE_PINS, port_pin_levels, with_bit};
 
 /// The pins the debugger can watch (`Device::pin_names`): the ports, the
 /// lines CNT, SP, PC, FLAG and the IRQ output.
@@ -783,6 +783,30 @@ impl Device for Cia {
         port_pin_levels(self.port_a_pins(), self.port_b_pins())
             | lines << 16
             | u64::from(!self.irq()) << 20
+    }
+
+    fn input_pins(&self) -> u64 {
+        // PC is an output only.
+        PORT_AND_LINE_PINS & !(1 << 18)
+    }
+
+    fn output_pins(&self) -> u64 {
+        let lines = CiaLine::ALL
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| self.line(**line).output)
+            .fold(0, |pins, (bit, _)| pins | 1 << bit);
+        port_pin_levels(self.port_a_outputs(), self.port_b_outputs()) | lines << 16 | 1 << 20
+    }
+
+    fn drive_pin(&mut self, pin: usize, high: bool) -> bool {
+        match pin {
+            0..=7 => self.set_port_a_input(with_bit(self.input_a, pin, high)),
+            8..=15 => self.set_port_b_input(with_bit(self.input_b, pin - 8, high)),
+            16 | 17 | 19 => self.set_line_input(CiaLine::ALL[pin - 16], high),
+            _ => return false,
+        }
+        true
     }
 
     /// RES clears the registers and the time of day, stops the timers and

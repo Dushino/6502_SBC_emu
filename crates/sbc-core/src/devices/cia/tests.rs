@@ -325,3 +325,17 @@ fn pin_levels_follow_the_ports_lines_and_irq() {
     assert!(cia.irq());
     assert!(!pin(&cia, "IRQ"), "active low");
 }
+
+#[test]
+fn pins_are_driven_from_outside_by_their_number() {
+    let mut cia = Cia::new(CLOCK_HZ);
+    assert_eq!(cia.input_pins(), 0xF_FFFF & !(1 << 18), "all but PC");
+    assert_eq!(cia.output_pins(), 1 << 18 | 1 << 20, "PC and IRQ");
+    assert!(cia.drive_pin(8, false));
+    assert_eq!(cia.port_b_input(), 0xFE);
+    write(&mut cia, reg::ICR, icr::IR | icr::FLAG);
+    assert!(cia.drive_pin(19, false), "FLAG");
+    assert!(cia.irq(), "a falling edge on FLAG");
+    assert!(!cia.drive_pin(18, false), "PC is an output");
+    assert!(cia.drive_pin(16, false) && !cia.line_input(CiaLine::Cnt));
+}

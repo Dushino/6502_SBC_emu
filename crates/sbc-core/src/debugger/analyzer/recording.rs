@@ -21,6 +21,9 @@ pub enum Cause {
     /// window or by the RES line. The entry's PC is that of the next
     /// instruction.
     Outside,
+    /// The pattern generator changed it, during the instruction at the
+    /// entry's PC (or before the next one).
+    Generator,
 }
 
 /// What a recorded entry is.

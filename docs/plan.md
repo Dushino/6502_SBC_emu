@@ -68,7 +68,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 24 | 6526 CIA | A5, A9 | done (manual check UI-9 not run yet) |
 | 25 | Logic analyser, part 1: recording, trigger, VCD export | A8 | done |
 | 26 | Logic analyser, part 2: its window | A9 | done (manual check UI-12 not run yet) |
-| 27 | Pattern generator, part 1: file format and driving the pins | A5, A8 | planned |
+| 27 | Pattern generator, part 1: file format and driving the pins | A5, A8 | done |
 | 28 | Pattern generator, part 2: its window and table editor | A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
@@ -428,10 +428,15 @@ manual section 3.9; manual check UI-12.
 
 ### Step 27: Pattern generator, part 1: file format and driving the pins
 
-The file format (to be chosen with the author), its reader and writer; the
-generator drives the inputs of devices at exact cycles through one method
-of the devices instead of code for every chip; waiting for edges of the
-program's outputs; delays in cycles or in time; repeats.
+The file format (chosen with the author: the stimuli files of Microchip
+Studio's AVR simulator with extensions, documented in
+[stimuli.md](stimuli.md)), its reader and writer; the generator drives the
+inputs of devices at exact cycles through one method of the devices
+(`Device::drive_pin`, with `input_pins` and `output_pins`) instead of code
+for every chip; waiting for edges and levels of the program's outputs;
+delays in cycles or in time; repeats; files running at the same time
+(`$stimulate`); `$break`; the debugger's events (break, error, driving an
+output); the analyser's cause *by the pattern generator*. No window yet.
 
 ### Step 28: Pattern generator, part 2: its window and table editor
 

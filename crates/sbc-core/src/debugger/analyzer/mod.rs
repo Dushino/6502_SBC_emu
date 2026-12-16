@@ -32,7 +32,7 @@ use super::pins::{self, Edge, PinPointError};
 use super::watchpoints::WatchKind;
 use crate::address::AddressRange;
 use crate::bus::{Access, Bus, ItemId};
-use crate::machine::{Machine, PinEdge};
+use crate::machine::{Machine, Origin, PinEdge};
 
 /// Changes kept by default: 1 M, 16 MB.
 pub const DEFAULT_CAPACITY: usize = 1 << 20;
@@ -494,7 +494,7 @@ impl Analyzer {
                     pin,
                     high: levels & (1 << pin) != 0,
                     cycle,
-                    outside: true,
+                    origin: Origin::Outside,
                 });
             }
         }
@@ -574,12 +574,11 @@ impl Analyzer {
                 slot.1 ^= bit;
                 edge_fired |= self.edge_fires(&edge);
                 if let Some(channel) = self.recording.channel_of(edge.item, edge.pin) {
-                    let cause = if edge.outside {
-                        Cause::Outside
-                    } else if step == Some(edge.cycle) {
-                        Cause::Program
-                    } else {
-                        Cause::Device
+                    let cause = match edge.origin {
+                        Origin::Outside => Cause::Outside,
+                        Origin::Generator => Cause::Generator,
+                        Origin::Machine if step == Some(edge.cycle) => Cause::Program,
+                        Origin::Machine => Cause::Device,
                     };
                     let what = What::Pin {
                         channel,

@@ -754,3 +754,27 @@ fn pin_levels_follow_the_ports_lines_and_irq() {
     assert!(via.irq());
     assert!(!pin(&via, "IRQ"), "active low");
 }
+
+#[test]
+fn pins_are_driven_from_outside_by_their_number() {
+    let mut via = Via::new();
+    assert_eq!(via.input_pins(), 0xF_FFFF, "ports and control lines");
+    assert_eq!(via.output_pins(), 1 << 20, "only IRQ at power on");
+    assert!(via.drive_pin(3, false));
+    assert_eq!(via.port_a_input(), 0xF7);
+    assert!(via.drive_pin(15, false));
+    assert_eq!(via.port_b_input(), 0x7F);
+    // CA1: a falling edge sets its flag, as a click in the window does.
+    assert!(via.drive_pin(16, false));
+    assert!(!via.control_input(ControlLine::Ca1));
+    assert_eq!(via.registers().ifr, irq::CA1);
+    assert!(!via.drive_pin(20, false), "IRQ is an output");
+    assert!(!via.drive_pin(21, false));
+    write(&mut via, reg::DDRA, 0x0F);
+    write(&mut via, reg::PCR, 0xC0);
+    assert_eq!(
+        via.output_pins(),
+        0x0F | 1 << 19 | 1 << 20,
+        "PA0-PA3 and CB2 (manual output)"
+    );
+}

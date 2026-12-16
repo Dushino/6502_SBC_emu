@@ -327,7 +327,9 @@ Under *Stops and warnings* every event can be set to write a message and to
 stop the program after the instruction that caused it. An undocumented or
 reserved opcode always stops. *Loading failed* (a program or a power cycle,
 section 3.7) is not caused by the program and never stops it. The defaults:
-messages for everything except `BRK`, no stops.
+messages for everything except `BRK`; stops only for the invalid opcode and
+the pattern generator's `$break` and errors (the pattern generator's files:
+[stimuli.md](stimuli.md)).
 
 ### 3.4 Debugger panels
 

@@ -4,7 +4,9 @@
 //! The machine executes the CPU step by step. Before every step it sets the
 //! CPU's IRQ input from the devices and the IRQ button; after every step it
 //! advances the devices by the cycles the step took, and attaches the
-//! program counter and cycle count to the events the bus recorded.
+//! program counter and cycle count to the events the bus recorded. The
+//! devices with watched pins, and those the pattern generator drives or
+//! watches while it runs, are advanced one cycle at a time.
 
 mod timing;
 
@@ -15,6 +17,7 @@ pub use timing::{Pacer, SpeedMeter};
 
 use crate::bus::{Bus, BusEvent, DeviceWarning, ItemId};
 use crate::cpu::{Cpu, CpuKind, Halt, NextStep, Step};
+use crate::generator::{Generator, GeneratorEvent};
 
 /// What happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +31,8 @@ pub enum EventKind {
         /// The warning.
         warning: DeviceWarning,
     },
+    /// Something in the pattern generator, e.g. `$break`.
+    Generator(GeneratorEvent),
 }
 
 /// An event with the moment it happened.
@@ -40,6 +45,19 @@ pub struct MachineEvent {
     pub pc: u16,
     /// What happened.
     pub kind: EventKind,
+}
+
+/// Who changed a pin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Origin {
+    /// The machine: the instruction by a register access, or the device
+    /// itself (a timer, a pulse).
+    Machine,
+    /// Something outside the machine between two instructions, e.g. a
+    /// click in the device's window.
+    Outside,
+    /// The pattern generator.
+    Generator,
 }
 
 /// A change of a watched pin of a device (see [`Machine::set_pin_watches`]).
@@ -55,9 +73,8 @@ pub struct PinEdge {
     /// instruction changed it (by a register access), a later cycle if the
     /// device did.
     pub cycle: u64,
-    /// It was changed from outside (e.g. in the device's window), between
-    /// two instructions.
-    pub outside: bool,
+    /// Who changed it.
+    pub origin: Origin,
 }
 
 /// The watched pins of one device and their levels at the last look.
@@ -106,6 +123,10 @@ pub struct Machine {
     watched_items: Vec<ItemId>,
     /// Changes of watched pins not taken yet.
     pin_edges: Vec<PinEdge>,
+    /// The pattern generator, if one is loaded.
+    generator: Option<Generator>,
+    /// The devices of `pin_watches` and of the generator.
+    exact_items: Vec<ItemId>,
 }
 
 impl Machine {
@@ -122,6 +143,8 @@ impl Machine {
             pin_watches: Vec::new(),
             watched_items: Vec::new(),
             pin_edges: Vec::new(),
+            generator: None,
+            exact_items: Vec::new(),
         };
         machine.reset();
         machine
@@ -170,6 +193,11 @@ impl Machine {
     pub fn step(&mut self) -> Step {
         let pc = self.cpu.registers().pc;
         let start = self.cpu.cycles();
+        let generating = self.generator.as_ref().is_some_and(Generator::is_running);
+        if generating {
+            // What is due before the instruction.
+            self.run_generator(start);
+        }
         self.cpu.set_irq(self.irq_active());
         let step = self.cpu.step(&mut self.bus);
         if let Step::Halted {
@@ -183,28 +211,94 @@ impl Machine {
             Step::Instruction { address, .. } | Step::InvalidOpcode { address, .. } => address,
             Step::Interrupt { .. } | Step::Halted { .. } => pc,
         };
-        if self.pin_watches.is_empty() {
+        if self.pin_watches.is_empty() && !generating {
             self.bus.tick(step.cycles());
         } else {
-            self.tick_watched(start, step.cycles());
+            self.tick_exact(start, step.cycles(), generating);
         }
         self.collect_events(pc, start);
         step
     }
 
     /// Advances the devices by the `cycles` of a step that began at cycle
-    /// `start`, the watched ones one cycle at a time, and records the
-    /// changes of their watched pins: first those the instruction made,
-    /// then those of every cycle.
-    fn tick_watched(&mut self, start: u64, cycles: u32) {
-        self.check_pins(start, false);
-        self.bus.tick_others(&self.watched_items, cycles);
+    /// `start`, the watched ones (and those of the generator while it runs)
+    /// one cycle at a time, and records the changes of their watched pins:
+    /// first those the instruction made, then those of every cycle. The
+    /// generator looks at the pins and drives them after each.
+    fn tick_exact(&mut self, start: u64, cycles: u32, generating: bool) {
+        let items = std::mem::take(if generating {
+            &mut self.exact_items
+        } else {
+            &mut self.watched_items
+        });
+        self.check_pins(start, Origin::Machine);
+        if generating {
+            self.run_generator(start);
+        }
+        self.bus.tick_others(&items, cycles);
         for cycle in 1..=cycles {
-            for &item in &self.watched_items {
+            let now = start + u64::from(cycle);
+            for &item in &items {
                 self.bus.tick_device(item, 1);
             }
-            self.check_pins(start + u64::from(cycle), false);
+            self.check_pins(now, Origin::Machine);
+            if generating {
+                self.run_generator(now);
+            }
         }
+        if generating {
+            self.exact_items = items;
+        } else {
+            self.watched_items = items;
+        }
+    }
+
+    /// Lets the generator act at `cycle` and records the pins it changed.
+    fn run_generator(&mut self, cycle: u64) {
+        if let Some(generator) = &mut self.generator {
+            generator.run(cycle, &mut self.bus);
+        }
+        self.check_pins(cycle, Origin::Generator);
+    }
+
+    /// Loads a pattern generator (`None`: removes it); it does nothing until
+    /// [`Machine::start_generator`].
+    pub fn set_generator(&mut self, generator: Option<Generator>) {
+        self.generator = generator;
+        self.update_exact_items();
+    }
+
+    /// The pattern generator, if one is loaded.
+    pub fn generator(&self) -> Option<&Generator> {
+        self.generator.as_ref()
+    }
+
+    /// Starts the pattern generator's first file now (from its beginning).
+    pub fn start_generator(&mut self) {
+        let cycle = self.cycles();
+        if let Some(generator) = &mut self.generator {
+            generator.start(cycle);
+        }
+    }
+
+    /// Stops the pattern generator's files.
+    pub fn stop_generator(&mut self) {
+        if let Some(generator) = &mut self.generator {
+            generator.stop();
+        }
+    }
+
+    /// The devices advanced one cycle at a time while the generator runs.
+    fn update_exact_items(&mut self) {
+        let mut items = self.watched_items.clone();
+        if let Some(generator) = &self.generator {
+            for &item in generator.items() {
+                if !items.contains(&item) {
+                    items.push(item);
+                }
+            }
+        }
+        self.exact_items = items;
     }
 
     /// The pin levels of the device added as `item`.
@@ -215,7 +309,7 @@ impl Machine {
     }
 
     /// Records the changes of the watched pins since the last look.
-    fn check_pins(&mut self, cycle: u64, outside: bool) {
+    fn check_pins(&mut self, cycle: u64, origin: Origin) {
         for index in 0..self.pin_watches.len() {
             let watch = self.pin_watches[index];
             let levels = self.pin_levels(watch.item);
@@ -229,7 +323,7 @@ impl Machine {
                     pin,
                     high: levels & (1 << pin) != 0,
                     cycle,
-                    outside,
+                    origin,
                 });
             }
         }
@@ -252,6 +346,7 @@ impl Machine {
             self.pin_watches.push(PinWatch { item, mask, levels });
         }
         self.watched_items = self.pin_watches.iter().map(|watch| watch.item).collect();
+        self.update_exact_items();
     }
 
     /// Takes the levels of now as the last look, e.g. when the program
@@ -266,7 +361,7 @@ impl Machine {
     /// Records the changes of the watched pins since the last look as made
     /// from outside (between instructions).
     pub fn poll_pins(&mut self) {
-        self.check_pins(self.cycles(), true);
+        self.check_pins(self.cycles(), Origin::Outside);
     }
 
     /// The changes of watched pins recorded since the last call, oldest
@@ -347,6 +442,15 @@ impl Machine {
                 pc,
                 kind: EventKind::Device { item, warning },
             });
+        }
+        if let Some(generator) = &mut self.generator {
+            for event in generator.take_events() {
+                self.events.push(MachineEvent {
+                    cycle,
+                    pc,
+                    kind: EventKind::Generator(event),
+                });
+            }
         }
     }
 }

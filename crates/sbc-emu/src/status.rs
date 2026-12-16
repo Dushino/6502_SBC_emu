@@ -6,6 +6,7 @@ use std::time::Duration;
 use sbc_core::bus::AccessKind;
 use sbc_core::debugger::{Command, Debugger, Stop};
 use sbc_core::formats::Labels;
+use sbc_core::machine::Origin;
 
 use crate::session::StatusLine;
 
@@ -168,10 +169,10 @@ pub fn describe_stop(stop: &Stop, debugger: &Debugger, labels: &Labels) -> Optio
                 (true, true) => "high (inactive)",
                 (false, true) => "low (active)",
             };
-            let source = if edge.outside {
-                " (changed from outside)"
-            } else {
-                ""
+            let source = match edge.origin {
+                Origin::Machine => "",
+                Origin::Outside => " (changed from outside)",
+                Origin::Generator => " (changed by the pattern generator)",
             };
             match debugger.pin_points().get(*id) {
                 Some(point) => {
@@ -352,12 +353,16 @@ mod tests {
             .pin_points_mut()
             .add(&bus, via, "PB7", Edge::Any)
             .unwrap();
-        let edge = |high, outside| PinEdge {
+        let edge = |high, outside: bool| PinEdge {
             item: via,
             pin: 15,
             high,
             cycle: 100,
-            outside,
+            origin: if outside {
+                Origin::Outside
+            } else {
+                Origin::Machine
+            },
         };
         let labels = labels();
         let stop = Stop::Pin {

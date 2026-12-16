@@ -47,6 +47,18 @@ impl Device for PortIn {
         u64::from(self.value)
     }
 
+    fn input_pins(&self) -> u64 {
+        0xFF
+    }
+
+    fn drive_pin(&mut self, pin: usize, high: bool) -> bool {
+        if pin >= 8 {
+            return false;
+        }
+        self.value = super::lines::with_bit(self.value, pin, high);
+        true
+    }
+
     fn name(&self) -> &str {
         "PORT_IN"
     }
@@ -100,6 +112,10 @@ impl Device for PortOut {
 
     fn pin_levels(&self) -> u64 {
         u64::from(self.value)
+    }
+
+    fn output_pins(&self) -> u64 {
+        0xFF
     }
 
     fn name(&self) -> &str {
@@ -178,5 +194,19 @@ mod tests {
         output.write(0, 0x42);
         assert_eq!(output.pin_names(), PIN_NAMES);
         assert_eq!(output.pin_levels(), 0x42);
+    }
+
+    #[test]
+    fn the_input_port_is_driven_and_the_output_port_drives() {
+        let mut input = PortIn::new();
+        assert_eq!((input.input_pins(), input.output_pins()), (0xFF, 0));
+        assert!(input.drive_pin(7, true) && input.drive_pin(0, true));
+        assert_eq!(input.value(), 0x81);
+        assert!(input.drive_pin(0, false));
+        assert_eq!(input.value(), 0x80);
+        assert!(!input.drive_pin(8, true));
+        let mut output = PortOut::new();
+        assert_eq!((output.input_pins(), output.output_pins()), (0, 0xFF));
+        assert!(!output.drive_pin(0, true));
     }
 }

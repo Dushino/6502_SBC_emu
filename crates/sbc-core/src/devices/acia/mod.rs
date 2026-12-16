@@ -381,6 +381,10 @@ impl Device for Acia {
         u64::from(!self.irq())
     }
 
+    fn output_pins(&self) -> u64 {
+        1
+    }
+
     fn reset(&mut self) {
         self.command = 0;
         self.control = 0;

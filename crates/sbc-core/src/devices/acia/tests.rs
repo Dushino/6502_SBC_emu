@@ -371,3 +371,11 @@ fn the_irq_pin_is_active_low() {
     assert!(acia.irq());
     assert_eq!(acia.pin_levels(), 0);
 }
+
+#[test]
+fn the_irq_pin_cannot_be_driven() {
+    let (mut acia, _link) = acia();
+    assert_eq!(acia.input_pins(), 0);
+    assert_eq!(acia.output_pins(), 1);
+    assert!(!acia.drive_pin(0, false));
+}

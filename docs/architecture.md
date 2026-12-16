@@ -52,7 +52,8 @@ error.
 | `cpu/` | The CPU: `Cpu`, the `CpuBus` trait, opcode tables, `FlatMemory` for tests |
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
 | `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, `Watchpoints`, `PinPoints`, events and `Messages`, `Trace`, `Stopwatch`, the logic analyser (`analyzer/`: `Analyzer`, `Recording`, the trigger, `write_vcd`), the disassembler, `Location` (address or label entered by the user) |
-| `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
+| `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts, stimuli files of the pattern generator (`stimuli`) |
+| `generator/` | The pattern generator: `Generator` (stimuli files bound to the machine, running files, events) |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
 | `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Cia` (6526), `Acia` (6551), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
 | `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`), `OfflinePorts` / `OfflineLink` (a device left unconnected) |
@@ -361,7 +362,7 @@ through ROM (`$F000-$F7FF` read and written back) is silent.
 A peripheral chip implements the `Device` trait: `name`, `register_count`,
 `read` (may have side effects), `peek` (none), `write`, `as_any` and
 `as_any_mut`, and optionally `tick`, `irq`, `reset`, `readable`,
-`pin_names` and `pin_levels`. The bus
+`pin_names`, `pin_levels`, `input_pins`, `output_pins` and `drive_pin`. The bus
 passes the register number, already reduced by the low address bits. A
 register that is not `readable` (the output port) is read like an unmapped
 address: `$FF` and an `UnmappedRead` event, without calling the device.
@@ -376,6 +377,15 @@ gives their levels as bits (bit n = pin n, 1 = high). The levels are those
 of the chip's pins: an `IRQ` output is active low, 0 while the device
 requests an interrupt. `devices::lines::PORT_PIN_NAMES` and
 `port_pin_levels` give the 16 port pins the VIA, PIA and CIA share.
+
+`input_pins` is the mask of the pins that can be driven from outside (also
+those the program can switch to outputs), `output_pins` the mask of those
+the device drives now (by its direction registers and modes, and the
+`IRQ` outputs always). `drive_pin(pin, high)` sets the level driven from
+outside on one pin, by its number, as the device's window does for a click
+(e.g. `Via::set_port_a_input` for one bit, `set_control_input` for CA1):
+the one way the pattern generator drives every chip. It returns false for
+a pin that cannot be driven.
 
 `Bus::devices()` lists the devices with the `ItemId` that added them and
 their address range; `Bus::device_mut(item)` gives access to one. To reach
@@ -493,7 +503,8 @@ Specification, sections 7.1 and 8.
 | `take_events()` | Bus events and device warnings as `MachineEvent`s (`EventKind::Bus` or `EventKind::Device`) with the instruction address and the cycle count |
 | `set_pin_watches(&[(item, mask)])` | Watch the pins `mask` of these devices (replaces the earlier watches; a device watched already keeps its last levels) |
 | `sync_pins()`, `poll_pins()` | Take the levels of now as the last look (when the program starts again: changes made while paused do not count); record changes since the last look as made from outside |
-| `take_pin_edges()` | The recorded `PinEdge`s (device, pin, new level, cycle, `outside`), oldest first |
+| `take_pin_edges()` | The recorded `PinEdge`s (device, pin, new level, cycle, `origin`: machine, outside or generator), oldest first |
+| `set_generator`, `generator`, `start_generator`, `stop_generator` | The pattern generator (section *The pattern generator*) |
 
 **Watched pins.** Without watches `step()` advances all devices by the
 step's cycles at once, as before. With watches it first compares the
@@ -775,6 +786,9 @@ device's name and range. `Messages` keeps the last 1000 `Message`s
 (event, PC, first and last cycle, count, `Detail`); a message equal in
 event, PC and details to one of the last eight is counted there instead.
 `collect_events` turns events that happened outside `run` into messages.
+The pattern generator's events (`EventKind::Generator`) become
+`GeneratorBreak`, `GeneratorError` and `GeneratorDrivesOutput`, with the
+file and line in the text.
 
 ### Trace and stopwatch
 
@@ -873,6 +887,48 @@ test data (`tests/data/disasm/`) are sources written as the disassembler
 shows each instruction, assembled by ca65; disassembling the binaries must
 give the source lines again.
 
+## The pattern generator (`sbc-core::generator`)
+
+Specification, section 9.7; the format: `docs/stimuli.md`.
+
+**Loading.** `Generator::load(path, files, bus, clock_hz)` (or `from_text`
+with the text of the first file) reads the first file and every file it
+names in `$stimulate` (relative to the first file's directory, each once),
+parses them (`formats::stimuli`) and binds them to the machine: `$device`
+lines choose the device of the lines below them (or the only device with
+pins), names become pin numbers or the eight pins of a port, values are
+checked (0 or 1 for a pin, at most `$FF` for a port), targets must be in
+`Device::input_pins`, delays become cycles at the clock, and each `$repeat`
+learns its `$endrep`. All errors come back as `LoadError`s (file, line,
+message). The result holds per file a list of bound commands (`Op`), and
+the devices (`items`) the files drive or watch.
+
+**Running.** `start(cycle)` starts the first file as a process (a place in
+its file, its open repeats, its state: ready, sleeping until a cycle,
+waiting for a pin, done); `stop()` ends all. `run(cycle, bus)` does
+nothing unless a process is due (`wake`) or waits for a pin; otherwise each
+waiting process compares its pin with the level seen last (`rise`, `fall`,
+`change`) or looks at the level (`high`, `low`), and each ready process
+carries out its commands until a delay, a wait, `$quit` or its end; a
+process started by `$stimulate` runs in the same call. An assignment reads
+the present levels (`Device::pin_levels`) for `|=`, `&=`, `^=` and `*`, and
+calls `Device::drive_pin` for each pin; a pin in `output_pins` driven to the
+other level gives a `DrivesOutput` event. More than `MAX_COMMANDS_AT_ONCE`
+commands in one call end the process with an error; at most
+`MAX_PROCESSES` run. `processes(bus)` describes the running files and
+`driven()` the pins driven since the start, for the user interface.
+
+**In the machine.** `Machine::set_generator`, `start_generator`,
+`stop_generator`. While the generator runs, `step()` lets it act at the
+cycle the step begins (before the CPU), then advances the devices of the
+pin watches and of the generator one cycle at a time (`exact_items`),
+letting the generator act after the instruction's changes and after every
+cycle. The pins it changed are found by `check_pins` with
+`Origin::Generator`, so pin points and the logic analyser see them as the
+generator's (`Cause::Generator`). Its events are collected with the bus
+events after every step. While it does not run, nothing changes in the
+machine's loop.
+
 ## File formats (`sbc-core::formats`)
 
 The functions work on the bytes or text of a file; reading the file and
@@ -884,6 +940,7 @@ naming it in messages is the caller's job (the configuration, step 8).
 | `parse_com(file)` | Atari binary file: `$FFFF`, then segments (start, end, data); `$FFFF` may repeat before a segment | `Vec<Segment>`; the run address `$02E0` is plain data |
 | `parse_labels(text)` | `ld65 -Ln`: lines `al 008400 .name` | `Labels`: names by address and addresses by name; `__` symbols skipped |
 | `parse_font(file)` | 2048 bytes: 256 characters × 8 rows | The font |
+| `parse_stimuli(text)` | Stimuli files of the pattern generator (`docs/stimuli.md`): one command per line | `Stimuli` (lines with their text, `StimCommand` and comment); all errors by line; `$repeat` / `$endrep` paired. `parse_line` reads one line, `StimCommand::to_text` writes one |
 
 Every error names the problem precisely (offsets in the file, line numbers
 in label files). Test data built by ca65/ld65 are in

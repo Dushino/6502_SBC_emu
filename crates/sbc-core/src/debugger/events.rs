@@ -34,11 +34,19 @@ pub enum Event {
     /// A file could not be loaded by the user interface (*Load program*,
     /// power cycle); the program caused nothing, so it never stops.
     LoadFailed,
+    /// The pattern generator met `$break`.
+    GeneratorBreak,
+    /// A file of the pattern generator cannot go on (e.g. a loop without a
+    /// delay).
+    GeneratorError,
+    /// The pattern generator drove a pin the device drives itself, to the
+    /// other level.
+    GeneratorDrivesOutput,
 }
 
 impl Event {
     /// All events, in the order of the specification.
-    pub const ALL: [Event; 9] = [
+    pub const ALL: [Event; 12] = [
         Event::InvalidOpcode,
         Event::Stp,
         Event::AciaTransmitOverrun,
@@ -48,6 +56,9 @@ impl Event {
         Event::RomWrite,
         Event::Brk,
         Event::LoadFailed,
+        Event::GeneratorBreak,
+        Event::GeneratorError,
+        Event::GeneratorDrivesOutput,
     ];
 
     /// Description for the settings, e.g. `"BRK executed"`.
@@ -64,6 +75,11 @@ impl Event {
             }
             Event::SerialDeviceError => "Serial device error (e.g. disconnected)",
             Event::LoadFailed => "Loading failed (Load program, power cycle)",
+            Event::GeneratorBreak => "Pattern generator: $break",
+            Event::GeneratorError => "Pattern generator: error in a file",
+            Event::GeneratorDrivesOutput => {
+                "Pattern generator drives an output of a device to the other level"
+            }
         }
     }
 
@@ -100,7 +116,8 @@ pub struct EventSettings {
 
 impl Default for EventSettings {
     /// The defaults of the specification: every event writes a message
-    /// except `BRK`; only an invalid opcode stops.
+    /// except `BRK`; an invalid opcode, the generator's `$break` and its
+    /// errors stop.
     fn default() -> Self {
         let mut settings = Self {
             settings: [EventSetting {
@@ -115,13 +132,19 @@ impl Default for EventSettings {
                 stop: false,
             },
         );
-        settings.set(
+        for event in [
             Event::InvalidOpcode,
-            EventSetting {
-                message: true,
-                stop: true,
-            },
-        );
+            Event::GeneratorBreak,
+            Event::GeneratorError,
+        ] {
+            settings.set(
+                event,
+                EventSetting {
+                    message: true,
+                    stop: true,
+                },
+            );
+        }
         settings
     }
 }

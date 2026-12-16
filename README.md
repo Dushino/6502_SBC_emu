@@ -17,7 +17,8 @@ The [specification](docs/specification.md), the
 [project areas](docs/areas.md) and the
 [implementation plan](docs/plan.md) are agreed; steps 1-24 of the plan are
 done, the logic analyser and pattern generator (phase 7) are being added
-(the analyser works), other work goes on with [todo.md](todo.md). The emulation core (CPU, memory, bank switching,
+(the analyser works; the generator's core and its file format,
+[docs/stimuli.md](docs/stimuli.md), too), other work goes on with [todo.md](todo.md). The emulation core (CPU, memory, bank switching,
 file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
 (the ESP32 peripheral through a USB serial adapter). The emulator can check a

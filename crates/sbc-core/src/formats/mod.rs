@@ -1,5 +1,5 @@
 //! File formats read by the emulator (specification, sections 6.2, 7.9,
-//! 9.4 and 10).
+//! 9.4, 9.7 and 10).
 //!
 //! The functions here work on the bytes or the text of a file; reading the
 //! file from disk and reporting its name is left to the caller.
@@ -8,8 +8,10 @@ pub mod com;
 pub mod font;
 pub mod labels;
 pub mod rom;
+pub mod stimuli;
 
 pub use com::{ComError, Segment, parse_com};
 pub use font::{FONT_SIZE, FontError, parse_font};
 pub use labels::{LabelError, Labels, parse_labels};
 pub use rom::{RomError, rom_content};
+pub use stimuli::{Stimuli, parse_stimuli};

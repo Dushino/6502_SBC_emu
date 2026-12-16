@@ -46,7 +46,17 @@ Every new bug or requirement is written here first and only then worked on.
         pin of the device windows (a light blue ring); *Export VCD...*; the settings saved
         per configuration (`….analyzer`). Headless Dear ImGui tests of the window, smoke
         test of the settings file; manual check UI-12
-  - [ ] Plan step 27: the generator's core and its file format
+  - [x] Plan step 27: the generator's core (`sbc-core::generator`) and its file format
+        (`formats::stimuli`, documented in `docs/stimuli.md`; a test reads all examples of
+        the document): delays in cycles and time, assignments to pins and ports with `=`,
+        `|=`, `&=`, `^=` and `*copy`, `$repeat` (also for ever), `$break`, `$quit`,
+        `$stimulate`, `$device`, `$wait`; `Device::drive_pin`, `input_pins`,
+        `output_pins` for all devices; exact cycles inside instructions; the events
+        break, error and driving an output; `Origin::Generator` and the analyser's
+        `Cause::Generator`. No window yet
+  - [ ] For step 28: the `PORT_IN` window sets the port from its switches every frame, so it
+        would undo the generator's levels; the windows must leave the pins driven by the
+        generator (`Generator::driven`) alone and say so in the tooltip
   - [ ] Plan step 28: the generator's window
   - [x] The file format of the generator (author, 2026-12-16): the stimuli file of Microchip
         Studio's AVR simulator (`.stim`: `#` delays, assignments `=`, `|=`, `&=`, `^=`,
@@ -80,6 +90,13 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Bug report (author, 2026-12-16): "non-exhaustive patterns: `Stop::Pin` not covered" in
+      `status.rs`, `describe_stop`. Not in the code: `describe_stop` covers `Stop::Pin`, the
+      build and `scripts/check.sh` pass. The editor showed a stale diagnostic of an earlier
+      build (from the work on the pin points), and rust-analyzer had not loaded the workspace
+      (it called the file "not included anywhere in the module tree"). Remedy: *rust-analyzer:
+      Restart server* or *Developer: Reload Window* in VS Code
 
 - [x] Requirement (author, 2026-12-16): stop the program when a chosen pin of a chosen device
       changes (pin points). Decided after the proposal: the pins of the ports, the control lines

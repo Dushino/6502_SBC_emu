@@ -26,8 +26,8 @@ use std::any::Any;
 
 use crate::bus::Device;
 
-use super::lines::port_pin_levels;
 pub use super::lines::{ControlLine, LineState};
+use super::lines::{PORT_AND_LINE_PINS, port_pin_levels, with_bit};
 
 /// The pins the debugger can watch (`Device::pin_names`): the ports, the
 /// control lines and the IRQ output.
@@ -882,6 +882,29 @@ impl Device for Via {
         port_pin_levels(self.port_a_pins(), self.port_b_pins())
             | lines << 16
             | u64::from(!self.irq()) << 20
+    }
+
+    fn input_pins(&self) -> u64 {
+        PORT_AND_LINE_PINS
+    }
+
+    fn output_pins(&self) -> u64 {
+        let lines = ControlLine::ALL
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| self.control_line(**line).output)
+            .fold(0, |pins, (bit, _)| pins | 1 << bit);
+        port_pin_levels(self.port_a_outputs(), self.port_b_outputs()) | lines << 16 | 1 << 20
+    }
+
+    fn drive_pin(&mut self, pin: usize, high: bool) -> bool {
+        match pin {
+            0..=7 => self.set_port_a_input(with_bit(self.input_a, pin, high)),
+            8..=15 => self.set_port_b_input(with_bit(self.input_b, pin - 8, high)),
+            16..=19 => self.set_control_input(ControlLine::ALL[pin - 16], high),
+            _ => return false,
+        }
+        true
     }
 
     /// RES clears all registers except the timer counters and latches and

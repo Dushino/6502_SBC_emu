@@ -46,6 +46,7 @@ pub use watchpoints::{WatchKind, Watchpoint, WatchpointId, Watchpoints};
 use crate::bus::{Access, AccessKind, Bus, BusEvent, BusEventKind, DeviceWarningKind, ItemId};
 use crate::cpu::{Halt, Mnemonic, NextStep, Step};
 use crate::formats::Labels;
+use crate::generator::{GeneratorEvent, GeneratorEventKind};
 use crate::machine::{EventKind, Machine, PinEdge};
 
 /// What the user asks the debugger to do.
@@ -604,6 +605,26 @@ impl Debugger {
                     let text = format!("{}: {}", device_place(machine.bus(), item), warning);
                     (event, Detail::Device { item, text })
                 }
+                EventKind::Generator(GeneratorEvent { file, line, kind }) => match kind {
+                    GeneratorEventKind::Break => (
+                        Event::GeneratorBreak,
+                        Detail::Text(format!("pattern generator: $break in {file}, line {line}")),
+                    ),
+                    GeneratorEventKind::Error(message) => (
+                        Event::GeneratorError,
+                        Detail::Text(format!("pattern generator: {file}, line {line}: {message}")),
+                    ),
+                    GeneratorEventKind::DrivesOutput { item, pin } => (
+                        Event::GeneratorDrivesOutput,
+                        Detail::Device {
+                            item,
+                            text: format!(
+                                "pattern generator: {file}, line {line} drives {pin} of {}, an output of the device, to the other level",
+                                device_place(machine.bus(), item)
+                            ),
+                        },
+                    ),
+                },
             };
             if self.report(event, machine_event.pc, machine_event.cycle, detail) && stop.is_none() {
                 stop = Some(event);

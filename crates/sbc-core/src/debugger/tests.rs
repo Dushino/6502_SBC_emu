@@ -1270,7 +1270,7 @@ fn a_pin_point_stops_after_the_instruction_that_changed_the_pin() {
         panic!("{report:?}");
     };
     assert_eq!(hit, id);
-    assert!(edge.high && !edge.outside);
+    assert!(edge.high && edge.origin == crate::machine::Origin::Machine);
     assert_eq!(
         pc(&machine),
         0x0208,
@@ -1316,7 +1316,7 @@ fn a_pin_changed_from_outside_stops_before_the_next_instruction() {
     let Some(Stop::Pin { edge, .. }) = report.stop else {
         panic!("{report:?}");
     };
-    assert!(edge.outside);
+    assert_eq!(edge.origin, crate::machine::Origin::Outside);
     assert!(!debugger.is_running());
 }
 

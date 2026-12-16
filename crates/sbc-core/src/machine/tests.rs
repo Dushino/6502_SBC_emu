@@ -308,7 +308,7 @@ fn a_pin_changed_by_the_program() {
             pin: PA0,
             high: false,
             cycle: start,
-            outside: false
+            origin: Origin::Machine
         }]
     );
     machine.step(); // STA ORA
@@ -371,7 +371,7 @@ fn a_change_from_outside_is_found_by_polling() {
     machine.poll_pins();
     let edges = machine.take_pin_edges();
     assert_eq!(edges.len(), 1);
-    assert!(edges[0].outside && !edges[0].high);
+    assert!(edges[0].origin == Origin::Outside && !edges[0].high);
     assert_eq!(edges[0].cycle, machine.cycles());
 
     // Watched again: the level of the last look stays.
