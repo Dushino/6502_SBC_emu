@@ -4,10 +4,13 @@ How to use the 6502 SBC emulator. The manual grows with the implementation;
 it describes what works now. What is planned is described in the
 [specification](specification.md).
 
-**Current state:** the emulator runs a machine in its window with the
-debugger (section 3) and checks a machine configuration (`--check`). The
-peripheral windows (VGA, terminal, VIA, `MBANK`) come in the next step of the
-implementation plan (18).
+**Current state:** the emulator runs the reference machine Ex65C02SBC_G3
+with VGA4 and its real BIOS: the CPUs 6502 and 65C02, memory with bank
+switching, the 6522 VIA (without handshake and shift register), the 6551
+ACIA on the terminal or a real serial device, VGA4; the debugger (section 3),
+the peripheral windows (section 3.6), loading programs and the power cycle
+(section 3.7). Section 4 shows the typical work on the BIOS. Not yet
+implemented: `PORT_IN`, `PORT_OUT`, `PIA`, `CIA` (section 2.3).
 
 ## 1. Starting the emulator
 
@@ -19,12 +22,13 @@ During development, start it through cargo in the repository directory;
 everything after `--` goes to the emulator:
 
 ```bash
-cargo run -p sbc-emu -- machines/Ex65C02SBC_G3.cfg
-cargo run -p sbc-emu -- machines/g3.cfg --check
+cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3.cfg
+cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg --check
 ```
 
 Without `--check` the emulator opens its window and the machine runs at
-once.
+once. `--release` builds an optimised program: the emulation is fast enough
+in the normal (debug) build too, but the window reacts more smoothly.
 
 | Argument | Meaning |
 | --- | --- |
@@ -44,8 +48,8 @@ to the current directory.
 ### Checking a configuration
 
 ```text
-$ sbc-emu machines/g3.cfg --check
-Configuration: machines/g3.cfg
+$ sbc-emu machines/Ex65C02SBC_G3.cfg --check
+Configuration: machines/Ex65C02SBC_G3.cfg
 CPU:           WDC 65C02, 6.125 MHz
 Memory map:
   $0000-$3FFF  MBANK window, 8 banks
@@ -54,25 +58,27 @@ Memory map:
   $7000-$77FF  VGA_FG
   $7800-$7FFF  VGA_BG
   $8000-$80FF  6522 VIA
-  $8100-$81FF  6551 ACIA, terminal
+  $8100-$81FF  6551 ACIA, /dev/serial/by-id/usb-Prolific_Technology_Inc._USB-Serial_Controller_D-if00-port0
   $8200-$82FF  MBANK register
-  $8400-$FFFF  ROM ../bios/out/bios.0 from offset $0400
+  $8400-$FFFF  ROM ../../Ex65C02SBC_G3/BIOS/out/bios.0 from offset $0400
   $F000-$F7FF  VGA_FONT
-Program:       programs/hello.com into bank 2: 2 segments, 4 bytes
 Labels:        53
 Reset vector:  $8524
 ```
 
 The summary shows the memory map sorted by address, the programs loaded at
-power-on and the reset vector the CPU will start from.
+power-on (e.g. `Program: programs/hello.com into bank 2: 2 segments, 4
+bytes`), the number of labels and the reset vector the CPU will start from.
+`--check` also opens the serial devices, so it tells whether the adapter is
+there.
 
 ### Errors and exit codes
 
 An error names the file and the line, or the command-line argument:
 
 ```text
-error: machines/g3.cfg:12: overlaps RAM $0000-$7FFF
-error: machines/g3.cfg:8: ROM file `bios.0`: No such file or directory (os error 2)
+error: machines/my.cfg:12: overlaps RAM $0000-$7FFF
+error: machines/my.cfg:8: ROM file `bios.0`: No such file or directory (os error 2)
 error: command line `--load prog.com:9`: bank 9 does not exist; MBANK has 8 banks (0-7)
 ```
 
@@ -131,8 +137,8 @@ Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
 | `RAM BANK <n>` | bank number | The range always shows bank n of the `MBANK` window (same size as the window). |
 | `ROM` | `<file> [OFFSET <n>]` | ROM with the content of a binary file, used from byte `OFFSET` (default 0). The rest of the file must fill the range exactly. Writes are ignored. |
 | `MBANK` | `<mask> <from> - <to>` | Bank switch: a write-only register at the item's range; the low bits selected by `<mask>` choose the bank shown in the window `<from> - <to>`. There are mask + 1 banks; the mask must be `$00`, `$01`, `$03`, `$07`, … `$FF`. Bank 0 after power-on and reset. |
-| `VIA` | — | 6522 VIA, 16 registers. Ports A and B, timers 1 and 2, interrupts. Input pins read as 1 until something drives them. The control lines CA1–CB2 and the shift register keep their register values but have no function yet (plan step 21). |
-| `ACIA` | `[<serial-device>] [BAUD <n>]` | 6551 ACIA as made by WDC (W65C51N), 4 registers. With a serial device (e.g. `/dev/serial/by-id/usb-…-port0`) it is connected to it, see below; without one it is connected to the terminal (its window comes in plan step 18). `BAUD <n>` fixes the speed of the serial device: 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600 or 115200. |
+| `VIA` | — | 6522 VIA, 16 registers. Ports A and B, timers 1 and 2, interrupts. Input pins read as 1 until they are switched in the VIA window (section 3.6). The control lines CA1–CB2 and the shift register keep their register values but have no function yet (plan step 21). |
+| `ACIA` | `[<serial-device>] [BAUD <n>]` | 6551 ACIA as made by WDC (W65C51N), 4 registers. With a serial device (e.g. `/dev/serial/by-id/usb-…-port0`) it is connected to it, see below; without one it is connected to the terminal (its window, section 3.6). `BAUD <n>` fixes the speed of the serial device: 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600 or 115200. |
 | `VGA_TEXT` | — | VGA4 character codes, 40 × 30, row by row (`$000-$4AF` of the area). `$00` at power-on. |
 | `VGA_FG` | — | VGA4 foreground colour of every character, `BBGGGRRR`. `$FF` (white) at power-on. |
 | `VGA_BG` | — | VGA4 background colour of every character, `BBGGGRRR`. `$00` (black) at power-on. |
@@ -175,13 +181,17 @@ reads come from the memory under it (an area over unused addresses reads
 `$F000-$F7FF` and writing the same bytes back, and such writes to ROM are
 not reported. Each VGA area may appear once; an area that is left out keeps
 its power-on content. Reset does not change the video RAM. The picture is
-320 × 240 pixels (40 × 30 characters of 8 × 8 pixels); its window comes in
-plan step 18. VGA4's internal registers (`$8304-$8306`) are not emulated.
+320 × 240 pixels (40 × 30 characters of 8 × 8 pixels); its window is
+described in section 3.6. VGA4's internal registers (`$8304-$8306`) are not
+emulated.
 
 Not implemented yet (the configuration reports them): `PORT_IN`, `PORT_OUT`
 (step 22), `PIA` (step 23), `CIA` (step 24), `RIOT` (deferred).
 
 ### 2.4 Example: Ex65C02SBC_G3
+
+The configuration of the reference machine, `machines/Ex65C02SBC_G3.cfg`
+(the BIOS repository lies next to this one, in `~/src/Ex65C02SBC_G3`):
 
 ```text
 ; Ex65C02SBC_G3 + VGA4
@@ -192,16 +202,16 @@ VGA_SCALE 3
 $8200 - $82FF MBANK $07 $0000 - $3FFF       ; 8 banks of 16 KiB at $0000-$3FFF
 $4000 - $7FFF RAM BANK 0                    ; system process data: always bank 0
 
-$8000 - $80FF VIA                           ; system timer
-$8100 - $81FF ACIA /dev/serial/by-id/usb-Prolific_Technology_Inc._USB-Serial_Controller_D-if00-port0
-$8400 - $FFFF ROM ../BIOS/out/bios.0 OFFSET $0400
+$8000 - $80FF VIA
+$8100 - $81FF ACIA /dev/serial/by-id/usb-Prolific_Technology_Inc._USB-Serial_Controller_D-if00-port0   ; real ESP32 peripheral
+$8400 - $FFFF ROM ../../Ex65C02SBC_G3/BIOS/out/bios.0 OFFSET $0400
 
 $6800 - $6FFF VGA_TEXT
 $7000 - $77FF VGA_FG
 $7800 - $7FFF VGA_BG
 $F000 - $F7FF VGA_FONT                      ; font is copied by the BIOS
 
-LABELS ../BIOS/out/bios.lbl
+LABELS ../../Ex65C02SBC_G3/BIOS/out/bios.lbl
 ```
 
 - `bios.0` is a 32 KiB image of `$8000-$FFFF`; the first `$400` bytes lie
@@ -238,8 +248,8 @@ LABELS ../BIOS/out/bios.lbl
 Label files are written by the ld65 linker with the option `-Ln`
 (`al 008400 .START`). Labels whose name starts with `__` are generated by
 the linker and ignored. The labels of all files are combined; the debugger
-will show them in the disassembly and accept them wherever an address is
-entered.
+shows them (disassembly, registers, trace, messages, status bar) and accepts
+them wherever an address is entered, also with an offset (`_CH_PTR+1`).
 
 ## 3. The main window
 
@@ -456,3 +466,43 @@ after rebuilding the BIOS:
 - If only a serial device cannot be opened (e.g. the USB adapter is not
   plugged in), the machine is powered on without it: its ACIA window says
   *not connected*, until a power cycle finds the device again.
+
+## 4. Working on the BIOS
+
+A typical session with the reference machine (`machines/Ex65C02SBC_G3.cfg`,
+section 2.4), the BIOS built in `~/src/Ex65C02SBC_G3/BIOS` with `make` and
+the ESP32 peripheral on the USB serial adapter:
+
+1. Start the emulator:
+   `cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3.cfg`.
+   The BIOS runs at once; the VGA window shows its screen. The first time,
+   or when windows are missing from their places, choose *View → Reset
+   layout*.
+2. Look for problems: the *Messages* panel lists what the program did that
+   the hardware would not like (accesses to unmapped addresses, writes to
+   ROM, an ACIA byte written too early, …). Each event can also stop the
+   program (*Stops and warnings*).
+3. Stop where something happens: in *Breakpoints* enter a label of the BIOS
+   (`_IRQ_HANDLER`, `_CIO_ONRECEIVE`, `_VGA_INIT`) and press *Add*, or select
+   a line in the disassembly and press F9. F5 runs to it.
+4. Step: F11 into, F10 over a `JSR` (interrupts that come meanwhile are run
+   whole), Shift+F11 out of the subroutine or interrupt handler. *Registers*,
+   *Stack*, *Memory* (with labels in *Go to*) and *Trace* show the state;
+   registers and RAM can be changed while paused.
+5. Watch data: a watchpoint at a variable (`_SYS_TMR`, `_ACIA_WPOS`) stops
+   after the instruction that wrote (or read) it.
+6. Measure: press *Reset* of the stopwatch at one stop; at the next one it
+   shows the cycles and microseconds between them (e.g. 61 250 cycles =
+   10 000 µs between two system timer interrupts).
+7. Debug the start of the BIOS: set a breakpoint at `_RESET_HANDLER` (or at
+   `_INIT`) and press *Reset*: the BIOS starts again and stops there.
+8. Change the BIOS, rebuild it with `make`, and press Ctrl+Shift+F5 (*File →
+   Power cycle*): the new ROM and labels are loaded and the machine starts
+   from the beginning; breakpoints at labels move with their labels.
+9. Test a program for the machine: pause, *File → Load program...* (Ctrl+O),
+   choose the `.com` file and the bank; then set the PC and run it.
+
+The ESP32 peripheral answers the requests the BIOS sends through the ACIA
+(the protocol is described in `~/src/Ex65C02SBC_G3/ESP32/comm_protocol.md`);
+the *6551 ACIA* window shows the line settings and whether the device is
+connected.

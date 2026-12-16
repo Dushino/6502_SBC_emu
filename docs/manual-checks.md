@@ -5,6 +5,16 @@ the screen or to handle real hardware. Each check names the plan step that
 introduced it. Run the relevant checks after changes to the user interface,
 and all of them before a release.
 
+| Check | What | Last run |
+| --- | --- | --- |
+| [UI-1](#ui-1-user-interface-libraries-plan-step-2) | SDL, OpenGL, Dear ImGui docking and desktop windows | 2026-12-15, passed |
+| [UI-2](#ui-2-main-window-plan-step-16) | Main window, run control, layout | 2026-12-16, passed after fixes |
+| [UI-3](#ui-3-debugger-panels-plan-step-17) | Debugger panels | 2026-12-16, partly run |
+| [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | not run yet |
+| [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | not run yet |
+| [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
+| [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | not run yet |
+
 ## UI-1: User interface libraries (plan step 2)
 
 Start the user interface test in the repository directory:
@@ -219,3 +229,37 @@ Results of the last run:
 | Date | System | Result |
 | --- | --- | --- |
 | 2026-12-16 | Xubuntu 26.04.1 LTS, Prolific USB serial adapter, ESP32 firmware `esp32_if 0.1` | steps 1–3 passed (run by Claude; step 3 happened when the two tests ran in parallel); step 4 not run |
+
+## BIOS-1: The real BIOS with the ESP32 (plan step 20)
+
+Needs the BIOS built in `~/src/Ex65C02SBC_G3/BIOS` (`out/bios.0`,
+`out/bios.lbl`) and the ESP32 peripheral on the USB serial adapter. The
+expected results are those of the BIOS of 2026-12-15 (screen cleared, a
+blinking cursor, then waiting for the ESP32); a newer BIOS may show more.
+
+```bash
+cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3.cfg
+```
+
+Choose *View → Reset layout* first.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Look at the window | The VGA picture is dark teal with an orange-red cursor block at the top left, blinking (about 0.55 s on, 0.35 s off); the status bar shows `Running` and `6.125 MHz (100 %)`; *Messages* stays empty |
+| 2 | Open the *6551 ACIA* tab | `Line 19200 baud, 8N1`; `Device /dev/serial/by-id/usb-Prolific…: connected, 19200 baud, 8N1` |
+| 3 | Open the *6522 VIA* and *MBANK* tabs | VIA: `ACR $40`, `IER $C0`, `T1L $EF40`, the counter `T1C` changing; MBANK: `Selected bank 7 of 8` (the BIOS writes `$FF` to the register) |
+| 4 | *Breakpoints*: add `_IRQ_HANDLER`, press F5 | Stops within 10 ms: `Paused: breakpoint at $855A _IRQ_HANDLER` (the address may differ in a newer BIOS) |
+| 5 | Press *Reset* of the stopwatch, then F5 | Stops again after about 61 250 cycles = 10 000 µs (the 100 Hz system timer) |
+| 6 | Press Shift+F11 | Back in the main loop (`_MAIN`), paused |
+| 7 | Delete the breakpoint; add a watchpoint `_SYS_TMR`, kind *write*; F5 | Stops after `INC _SYS_TMR` in the interrupt handler; delete the watchpoint |
+| 8 | Add a breakpoint `_RESET_HANDLER`, press F5, then *Reset* | Stops at `_RESET_HANDLER`; F5 runs the BIOS again (the screen is cleared again); delete the breakpoint |
+| 9 | In the BIOS directory run `make`, then press Ctrl+Shift+F5 | The BIOS starts again without an error; the ACIA is `connected` again |
+| 10 | Run the BIOS for a few minutes | Still 100 %, no messages; the cursor keeps blinking |
+
+Problems found go to [todo.md](../todo.md).
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| 2026-12-16 | Xubuntu 26.04.1 LTS, offscreen, ESP32 connected (run by Claude) | step 1 checked in a screenshot (teal screen, cursor, 6.125 MHz, no messages after 10 million cycles); the other steps need the author |

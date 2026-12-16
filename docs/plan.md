@@ -58,7 +58,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 17 | Debugger panels | A9 | done (manual check UI-3 by the author) |
 | 18 | G3 peripheral windows | A9 | done (manual check UI-4 not run yet) |
 | 19 | *Load program* dialog and power cycle | A9 | done (manual check UI-5 not run yet) |
-| 20 | First run with the real BIOS and ESP32 | all | planned |
+| 20 | First run with the real BIOS and ESP32 | all | in progress: prepared, the author's run (manual check BIOS-1) pending |
 | 21 | 6522 VIA, part 2: handshake, shift register | A5, A9 | planned |
 | 22 | `PORT_IN` and `PORT_OUT` | A5, A9 | planned |
 | 23 | 6520 PIA | A5, A9 | planned |

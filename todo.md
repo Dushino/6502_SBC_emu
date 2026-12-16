@@ -7,7 +7,8 @@ Every new bug or requirement is written here first and only then worked on.
 
 - [ ] Manual check UI-4 (peripheral windows) by the author
 - [ ] Manual check UI-5 (loading a program, power cycle) and SER-1 steps 5-7 by the author
-- [ ] Step 20 of the plan: first run with the real BIOS and ESP32
+- [ ] Step 20 of the plan: the author runs the real BIOS with the ESP32 (manual check BIOS-1);
+      problems found go here
 
 ## Requirements
 
@@ -52,6 +53,11 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 20, preparation: the real BIOS (2026-12-15) checked offscreen with the ESP32
+      connected (it sends nothing to the ESP32: the requests in `CIO_Init` are commented out):
+      screen, cursor, timer, ACIA, bank 7, no messages in 10 million cycles; manual brought up to
+      date (current state, examples from the repository, section 4 on working on the BIOS);
+      overview of the manual checks; manual check BIOS-1
 - [x] Plan step 19: *File → Load program...* (Ctrl+O, only while paused): a file browser drawn
       with Dear ImGui (`file_browser`, `load_dialog`) with the bank; *File → Power cycle*
       (Ctrl+Shift+F5): reads the configuration and all files again, opens the serial devices

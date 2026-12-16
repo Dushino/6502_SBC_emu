@@ -24,8 +24,9 @@ machine configuration (`--check`). The debugger core (disassembler, execution
 control, breakpoints, watchpoints, warnings, trace) works, and the main window
 runs the machine with the debugger panels and the peripheral windows (VGA
 display, ACIA terminal, VIA pins, bank switch); programs can be loaded while
-paused and the machine power cycled after rebuilding the BIOS. The first run
-with the real BIOS follows. How to use it: [docs/manual.md](docs/manual.md).
+paused and the machine power cycled after rebuilding the BIOS. It runs the
+real BIOS; the author's first run with the ESP32 is in progress. How to use
+it: [docs/manual.md](docs/manual.md).
 Current tasks are in [todo.md](todo.md).
 
 ## Repository layout
