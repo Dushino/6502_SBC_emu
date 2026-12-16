@@ -429,6 +429,8 @@ maximum speed without it.
 | Maximum speed | | Runs as fast as the computer can instead of in real time. Only with `CLOCK`; without it the emulator always runs at maximum speed. |
 | File → Load program... | Ctrl+O | Opens the dialog for loading a program (section 3.7); only while paused. |
 | File → Power cycle | Ctrl+Shift+F5 | Switches the machine off and on, reading all files again (section 3.7). |
+| File → Save debug setup... | — | Saves the breakpoints, watchpoints, pin points, switches and locked keys into a file (section 3.11). |
+| File → Open debug setup... | — | Loads them back from such a file (section 3.11). |
 | File → Quit | Ctrl+Q | Ends the emulator, like closing the window. |
 
 The buttons that make no sense at the moment are greyed out: while the
@@ -559,10 +561,15 @@ had.
 When the emulator ends, the windows are saved next to the configuration
 file, in a file of its name with the extension `.layout`
 (`machines/KIM-1/kim1.cfg` → `machines/KIM-1/kim1.layout`), and restored at
-the next start: the panels and their docking, the position, size and
-maximised state of the main window, the VGA scale, the look of the
-seven-segment displays, the settings of the logic analyser and the file of
-the pattern generator. Each emulated system thus has its own layout beside
+the next start: the panels and their docking, which windows are open, the
+position, size and maximised state of the main window, *Maximum speed*,
+*Follow PC* and the address of the disassembly, the view and position of
+the memory panel, the *Go to* fields, the settings of stops and warnings,
+the VGA scale, the look of the seven-segment displays, the settings and
+*Follow* of the logic analyser, the file of the pattern generator, which
+bits of the `PORT_IN` windows are push-buttons, and the directory and *All
+files* of *Load program*. Breakpoints and the like are kept separately, in a
+debug setup (section 3.11). Each emulated system thus has its own layout beside
 its configuration, and it can be versioned with it. `--layout <file>` keeps
 them in another file. A layout of an earlier version (in
 `~/.config/sbc-emu/layouts/`) is taken over once, when there is no `.layout`
@@ -934,6 +941,37 @@ until it stops. Driving a pin that the program uses as an output to the
 other level gives a warning in the messages panel; `$break` and the
 mistakes found while running stop the program (section 3.3). The logic
 analyser records its changes *by the pattern generator*.
+
+### 3.11 Debug setup
+
+Breakpoints, watchpoints, pin points, the positions of the switches of the
+`PORT_IN` windows and the locked keys of the keypads are not kept with the
+layout: they belong to the part of the program being debugged. *File → Save
+debug setup...* saves them into a file of their own (`.debug`, offered
+next to the configuration under its name), *File → Open debug setup...*
+loads one back, so that each part of the BIOS can have its setup:
+
+- The dialog lists the directories and the `.debug` files; type a name (the
+  extension is added) or pick a file. Saving over an existing file needs a
+  second press of *Save*.
+- Opening replaces all breakpoints, watchpoints and pin points, and sets
+  the switches and the locked keys. What does not fit the machine (an
+  unknown label or device, a key that is not there) is listed in the dialog;
+  the rest is set.
+- Addresses are kept as they were entered: a breakpoint at a label stays at
+  the label, so the setup fits a BIOS built again.
+
+The file is text, one line each, e.g.:
+
+```text
+; sbc-emu debug setup, made with Ex65C02SBC_G3.cfg
+breakpoint=_RESET
+breakpoint=$8524 bank 2 off
+watchpoint=_CH_PTR to _CH_PTR+1 write
+pin=IRQ falling @ 6522 VIA ($8000-$80FF)
+switches=$5A @ PORT_IN ($8300-$8300)
+locked=keypad 1: GO ST
+```
 
 ## 4. Working on the BIOS
 

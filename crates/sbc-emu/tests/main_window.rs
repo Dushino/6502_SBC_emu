@@ -538,3 +538,60 @@ fn the_layout_of_an_earlier_version_is_taken_over_once() {
     );
     assert!(old.exists(), "the old files stay");
 }
+
+#[test]
+fn the_options_of_the_panels_are_read_and_saved_again() {
+    let settings = SettingsDir::new("options");
+    let first = run_and_read_layout(&settings);
+    let defaults = section(&first, "options");
+    for line in [
+        "open.registers=1\n",
+        "open.vga=1\n",
+        "max_speed=0\n",
+        "disassembly.follow_pc=1\n",
+        "memory.view=0\n",
+        "event.RomWrite=message=1 stop=0\n",
+        "event.InvalidOpcode=message=1 stop=1\n",
+    ] {
+        assert!(defaults.contains(line), "{line}in:\n{defaults}");
+    }
+    // Changed as the user would.
+    let changed = defaults
+        .replace("open.registers=1\n", "open.registers=0\n")
+        .replace("open.vga=1\n", "open.vga=0\n")
+        .replace("max_speed=0\n", "max_speed=1\n")
+        .replace("disassembly.follow_pc=1\n", "disassembly.follow_pc=0\n")
+        .replace("memory.view=0\n", "memory.view=2\n")
+        .replace(
+            "event.RomWrite=message=1 stop=0\n",
+            "event.RomWrite=message=0 stop=1\n",
+        )
+        .replace(
+            "event.InvalidOpcode=message=1 stop=1\n",
+            "event.InvalidOpcode=message=0 stop=0\n",
+        );
+    let disassembly_top = changed
+        .lines()
+        .find(|line| line.starts_with("disassembly.top="))
+        .unwrap()
+        .to_string();
+    let changed = changed
+        .replace(&disassembly_top, "disassembly.top=$8524")
+        .replace("disassembly.goto=\n", "disassembly.goto=_RESET\n");
+    std::fs::write(settings.layout(), format!("[sbc-emu][options]\n{changed}")).unwrap();
+    let saved = section(&run_and_read_layout(&settings), "options");
+    for line in [
+        "open.registers=0\n",
+        "open.vga=0\n",
+        "max_speed=1\n",
+        "disassembly.follow_pc=0\n",
+        "disassembly.top=$8524\n",
+        "disassembly.goto=_RESET\n",
+        "memory.view=2\n",
+        "event.RomWrite=message=0 stop=1\n",
+        // The invalid opcode always gives a message and stops.
+        "event.InvalidOpcode=message=1 stop=1\n",
+    ] {
+        assert!(saved.contains(line), "{line}in:\n{saved}");
+    }
+}

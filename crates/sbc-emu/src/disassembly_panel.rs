@@ -14,6 +14,7 @@ use sbc_core::debugger::{
 use sbc_core::formats::Labels;
 
 use crate::label_field::LabelField;
+use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
 
@@ -161,6 +162,31 @@ impl DisassemblyPanel {
     /// Its identity in the layout.
     pub fn key(&self) -> &WindowKey {
         &self.key
+    }
+
+    /// Keeps *Follow PC*, the address shown, the selected line and the
+    /// *Go to* field.
+    pub fn save_options(&self, options: &mut Options) {
+        options.set_flag("disassembly.follow_pc", self.follow_pc);
+        options.set_address("disassembly.top", self.top);
+        if let Some(cursor) = self.cursor {
+            options.set_address("disassembly.cursor", cursor);
+        }
+        options.set("disassembly.goto", &self.goto.text);
+    }
+
+    /// Takes them back.
+    pub fn load_options(&mut self, options: &Options) {
+        if let Some(follow) = options.flag("disassembly.follow_pc") {
+            self.follow_pc = follow;
+        }
+        if let Some(top) = options.address("disassembly.top") {
+            self.top = top;
+        }
+        self.cursor = options.address("disassembly.cursor").or(self.cursor);
+        if let Some(text) = options.get("disassembly.goto") {
+            self.goto.text = text.to_string();
+        }
     }
 
     /// The selected line, for run to cursor and F9.

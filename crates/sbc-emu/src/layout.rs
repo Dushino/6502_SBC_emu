@@ -70,11 +70,91 @@ fn only_old_layout_of_name(exact: &Path) -> Option<PathBuf> {
 /// sections (`[Window][…]`, `[Docking][…]`) are those of Dear ImGui.
 const SECTION: &str = "[sbc-emu][";
 
+/// The options of the windows and panels (section `options`): lines
+/// `<key>=<value>`, a key may repeat; e.g. `disassembly.follow_pc=1`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Options {
+    lines: Vec<(String, String)>,
+}
+
+impl Options {
+    /// Reads the lines `<key>=<value>`; other lines are left out.
+    pub fn parse(text: &str) -> Self {
+        Self {
+            lines: text
+                .lines()
+                .filter_map(|line| line.split_once('='))
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect(),
+        }
+    }
+
+    /// The lines.
+    pub fn to_text(&self) -> String {
+        self.lines
+            .iter()
+            .map(|(key, value)| format!("{key}={value}\n"))
+            .collect()
+    }
+
+    /// Whether there are none.
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    /// Adds `key` with `value`.
+    pub fn set(&mut self, key: &str, value: impl std::fmt::Display) {
+        self.lines.push((key.to_string(), value.to_string()));
+    }
+
+    /// Adds `key` as `1` or `0`.
+    pub fn set_flag(&mut self, key: &str, on: bool) {
+        self.set(key, u8::from(on));
+    }
+
+    /// The value of `key` (the last one if repeated).
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.lines
+            .iter()
+            .rev()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The value of `key` as `1` or `0`.
+    pub fn flag(&self, key: &str) -> Option<bool> {
+        match self.get(key) {
+            Some("1") => Some(true),
+            Some("0") => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The value of `key` as a number.
+    pub fn number<T: std::str::FromStr>(&self, key: &str) -> Option<T> {
+        self.get(key).and_then(|value| value.parse().ok())
+    }
+
+    /// The value of `key` as an address `$hhhh`.
+    pub fn address(&self, key: &str) -> Option<u16> {
+        self.get(key)
+            .and_then(|value| value.strip_prefix('$'))
+            .and_then(|digits| u16::from_str_radix(digits, 16).ok())
+    }
+
+    /// Adds `key` as an address `$hhhh`.
+    pub fn set_address(&mut self, key: &str, address: u16) {
+        self.set(key, format!("${address:04X}"));
+    }
+}
+
 /// What a layout file holds.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LayoutFile {
     /// The main window, the VGA scale, the displays.
     pub window: WindowFile,
+    /// The options of the windows and panels.
+    pub options: Options,
     /// The settings of the logic analyser's window (its own text), if
     /// saved.
     pub analyzer: Option<String>,
@@ -92,12 +172,14 @@ impl LayoutFile {
         enum Part {
             Other,
             Window,
+            Options,
             Analyzer,
             Generator,
             Imgui,
         }
         let mut part = Part::Other;
         let mut window = String::new();
+        let mut options = String::new();
         let mut analyzer: Option<String> = None;
         let mut generator = None;
         let mut imgui = String::new();
@@ -108,6 +190,7 @@ impl LayoutFile {
             {
                 part = match name {
                     "window" => Part::Window,
+                    "options" => Part::Options,
                     "analyzer" => {
                         analyzer.get_or_insert_default();
                         Part::Analyzer
@@ -122,6 +205,7 @@ impl LayoutFile {
             }
             let text = match part {
                 Part::Window => &mut window,
+                Part::Options => &mut options,
                 Part::Analyzer => analyzer.get_or_insert_default(),
                 Part::Imgui => &mut imgui,
                 Part::Generator => {
@@ -137,6 +221,7 @@ impl LayoutFile {
         }
         Self {
             window: WindowFile::parse(&window),
+            options: Options::parse(&options),
             analyzer,
             generator,
             imgui,
@@ -148,6 +233,9 @@ impl LayoutFile {
         let mut text = format!("; The windows of sbc-emu for {name}; written by the emulator.\n");
         if let Some(window) = self.window.to_text() {
             text.push_str(&format!("{SECTION}window]\n{window}"));
+        }
+        if !self.options.is_empty() {
+            text.push_str(&format!("{SECTION}options]\n{}", self.options.to_text()));
         }
         if let Some(analyzer) = &self.analyzer {
             text.push_str(&format!("{SECTION}analyzer]\n{analyzer}"));
@@ -187,6 +275,7 @@ impl LayoutFile {
         }
         Some(Self {
             window: window.map_or_else(WindowFile::default, |text| WindowFile::parse(&text)),
+            options: Options::default(),
             analyzer: read("analyzer"),
             generator: read("generator").and_then(|text| {
                 text.lines()
@@ -518,6 +607,7 @@ mod tests {
                     codes: true,
                 }],
             },
+            options: Options::parse("disassembly.follow_pc=0\nopen.via 8000=1\n"),
             analyzer: Some("capacity=4096\nunits=time\n".to_string()),
             generator: Some(PathBuf::from("/m/kbd [1].stim")),
             imgui: "[Window][messages]\nPos=8,546\n\n[Docking][Data]\nDockSpace ID=0x1\n"
@@ -529,6 +619,7 @@ mod tests {
             "; The windows of sbc-emu for kim1.cfg; written by the emulator.\n\
              [sbc-emu][window]\nx=10\ny=20\nwidth=800\nheight=600\nmaximized=0\n\
              display0_scale=3\ndisplay0_codes=1\n\
+             [sbc-emu][options]\ndisassembly.follow_pc=0\nopen.via 8000=1\n\
              [sbc-emu][analyzer]\ncapacity=4096\nunits=time\n\
              [sbc-emu][generator]\nfile=/m/kbd [1].stim\n\
              \n[Window][messages]\nPos=8,546\n\n[Docking][Data]\nDockSpace ID=0x1\n"
@@ -537,6 +628,27 @@ mod tests {
         // Nothing to keep: only the first line.
         assert_eq!(LayoutFile::default().to_text("g3.cfg").lines().count(), 1);
         assert_eq!(LayoutFile::parse(""), LayoutFile::default());
+    }
+
+    #[test]
+    fn options_by_key() {
+        let mut options = Options::default();
+        options.set_flag("memory.follow", true);
+        options.set_address("disassembly.top", 0x8524);
+        options.set("memory.view", 2);
+        options.set("load.dir", "/m/a b=c");
+        options.set("memory.view", 3);
+        let options = Options::parse(&options.to_text());
+        assert_eq!(options.flag("memory.follow"), Some(true));
+        assert_eq!(options.address("disassembly.top"), Some(0x8524));
+        assert_eq!(
+            options.number::<usize>("memory.view"),
+            Some(3),
+            "the last one"
+        );
+        assert_eq!(options.get("load.dir"), Some("/m/a b=c"));
+        assert_eq!(options.flag("load.dir"), None);
+        assert_eq!(options.get("nothing"), None);
     }
 
     #[test]

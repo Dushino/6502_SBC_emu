@@ -20,6 +20,7 @@ use crate::analyzer_view::{
     Lane, PinKey, Source, TimeView, Units, accesses, bus_text, entry_near, format_cycles,
     format_span, members, next_change, ports, previous_change, sync_lanes, ticks, value_at, waves,
 };
+use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
 
@@ -249,6 +250,22 @@ pub struct AnalyzerWindow {
 }
 
 impl AnalyzerWindow {
+    /// Keeps *Follow* and the file to export to.
+    pub fn save_options(&self, options: &mut Options) {
+        options.set_flag("analyzer.follow", self.follow);
+        options.set("analyzer.export", &self.export_path);
+    }
+
+    /// Takes them back.
+    pub fn load_options(&mut self, options: &Options) {
+        if let Some(follow) = options.flag("analyzer.follow") {
+            self.follow = follow;
+        }
+        if let Some(path) = options.get("analyzer.export") {
+            self.export_path = path.to_string();
+        }
+    }
+
     /// The window, exporting next to the configuration file `config`.
     pub fn new(config: &Path) -> Self {
         let stem = config

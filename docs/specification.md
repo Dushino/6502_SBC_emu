@@ -905,16 +905,27 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   and its size, 10 to 24 pixels; windows, panels and fields scale with it.
   Saved for the whole program in the user's settings directory
   (`~/.config/sbc-emu/settings` on Linux).
-- **Layout** (window positions, sizes, docking, the position, size and
-  maximised state of the main window, the VGA scale, the lanes, buffer
-  size, units and trigger of the logic analyser, and the file of the
-  pattern generator's window) is saved per configuration file and
+- **Layout** (window positions, sizes, docking, which windows are open,
+  the position, size and maximised state of the main window, and all
+  options of the windows and panels: *Maximum speed*, *Follow PC* and the
+  address of the disassembly, the view and position of the memory panel,
+  the *Go to* fields, the settings of stops and warnings, the VGA scale, the
+  look of the displays, the logic analyser's lanes, buffer size, units,
+  trigger and *Follow*, the pattern generator's file, push-buttons of
+  `PORT_IN`, the directory of *Load program*) is saved per configuration
+  file and
   restored at the next start, in one file next to the configuration with
   its name and the extension `.layout` (`machines/KIM-1/kim1.cfg` →
   `kim1.layout`), so that every emulated system has its layout beside its
   configuration and it can be versioned (author, 2026-12-16; earlier
   versions kept it in the user's settings directory and it is taken over
   once). `--layout <file>` names another file.
+- **Debug setup** (author, 2026-12-16): breakpoints, watchpoints, pin
+  points, the switches of `PORT_IN` and the locked keys of the keypads are
+  not kept with the layout; *File → Save debug setup* writes them into a
+  file of their own (`.debug`) and *File → Open debug setup* loads it back
+  (replacing the points), for debugging different parts of a program.
+  Addresses are kept as entered (labels stay labels).
 - **Mouse:** Dear ImGui moves the windows it drags out of the main window
   (docking needs it), but the desktop decides whether a mouse button is
   held: every frame a button that X11 reports up is released in Dear

@@ -9,17 +9,19 @@ use dear_imgui_rs::{
     Condition, DockLayout, DockLayoutApply, DockSplit, Key, Ui, WindowFlags, WindowKey,
 };
 use sbc_core::config::{DiskFiles, StartupOptions, power_on};
+use sbc_core::debugger::Event;
 use sbc_host::HostSerialPorts;
 
 use crate::analyzer_settings::AnalyzerSettings;
 use crate::analyzer_window::AnalyzerWindow;
 use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
 use crate::controls::{Control, ShortcutKey, control_for_key};
+use crate::debug_setup::DebugSetup;
 use crate::disassembly_panel::{DisassemblyPanel, Request};
 use crate::font_window::FontWindow;
 use crate::fonts::{FontSettings, settings_file};
 use crate::generator_window::GeneratorWindow;
-use crate::layout::{LayoutFile, SavedScale, WindowFile, layout_path, settings_home};
+use crate::layout::{LayoutFile, Options, SavedScale, WindowFile, layout_path, settings_home};
 use crate::load_dialog::LoadDialog;
 use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
@@ -29,6 +31,7 @@ use crate::platform::{self, App, WindowSettings};
 use crate::points_panel::PointsPanel;
 use crate::registers_panel::RegistersPanel;
 use crate::session::{PowerCycleError, Session, StatusLine};
+use crate::setup_dialog::{SetupAction, SetupDialog};
 use crate::stack_panel::StackPanel;
 use crate::status::StatusDisplay;
 use crate::trace_panel::TracePanel;
@@ -72,6 +75,8 @@ pub struct MainWindow {
     panels: Panels,
     peripherals: Peripherals,
     load_dialog: LoadDialog,
+    /// *File → Save / Open debug setup*.
+    setup_dialog: SetupDialog,
     /// The logic analyser.
     analyzer: AnalyzerWindow,
     /// The pattern generator.
@@ -122,6 +127,14 @@ impl MainWindow {
         Self {
             started,
             load_dialog: LoadDialog::new(config_dir),
+            setup_dialog: SetupDialog::new(
+                config_dir,
+                &startup
+                    .config
+                    .with_extension("debug")
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            ),
             analyzer: AnalyzerWindow::new(&startup.config),
             generator: GeneratorWindow::new(config_dir),
             startup,
@@ -198,6 +211,114 @@ impl MainWindow {
     }
 
     /// The window telling why the last power cycle failed.
+    /// Whether each panel (not of a peripheral) is open, by the stable id
+    /// of its window.
+    fn panel_flags(&mut self) -> Vec<(String, &mut bool)> {
+        let panels = &mut self.panels;
+        let id = |key: &WindowKey| key.stable_id().to_string();
+        vec![
+            (id(panels.registers.key()), &mut panels.registers.open),
+            (id(panels.disassembly.key()), &mut panels.disassembly.open),
+            (id(panels.memory.key()), &mut panels.memory.open),
+            (id(panels.stack.key()), &mut panels.stack.open),
+            (id(panels.points.key()), &mut panels.points.open),
+            (id(panels.trace.key()), &mut panels.trace.open),
+            (id(panels.messages.key()), &mut panels.messages.open),
+            (id(self.analyzer.key()), &mut self.analyzer.open),
+            (id(self.generator.key()), &mut self.generator.open),
+        ]
+    }
+
+    /// The options of the windows and panels, for the layout file
+    /// (`docs/manual.md`, section 3.5).
+    pub fn save_options(&mut self) -> Options {
+        let mut options = Options::default();
+        for (id, open) in self.panel_flags() {
+            options.set_flag(&format!("open.{id}"), *open);
+        }
+        self.peripherals.save_options(&mut options);
+        options.set_flag("max_speed", self.session.max_speed());
+        self.panels.disassembly.save_options(&mut options);
+        self.panels.memory.save_options(&mut options);
+        self.analyzer.save_options(&mut options);
+        self.load_dialog.save_options(&mut options);
+        let settings = self.session.debugger().settings();
+        for event in Event::ALL {
+            let setting = settings.get(event);
+            options.set(
+                &format!("event.{event:?}"),
+                format!(
+                    "message={} stop={}",
+                    u8::from(setting.message),
+                    u8::from(setting.stop)
+                ),
+            );
+        }
+        options
+    }
+
+    /// Takes the options of the layout file back.
+    pub fn load_options(&mut self, options: &Options) {
+        for (id, open) in self.panel_flags() {
+            if let Some(flag) = options.flag(&format!("open.{id}")) {
+                *open = flag;
+            }
+        }
+        self.peripherals.load_options(options);
+        if let Some(on) = options.flag("max_speed") {
+            let now = self.started.elapsed();
+            self.session.set_max_speed(on, now);
+        }
+        self.panels.disassembly.load_options(options);
+        self.panels.memory.load_options(options);
+        self.analyzer.load_options(options);
+        self.load_dialog.load_options(options);
+        for event in Event::ALL {
+            let Some(value) = options.get(&format!("event.{event:?}")) else {
+                continue;
+            };
+            let mut setting = self.session.debugger().settings().get(event);
+            for part in value.split_whitespace() {
+                match part.split_once('=') {
+                    Some(("message", flag)) => setting.message = flag == "1",
+                    Some(("stop", flag)) => setting.stop = flag == "1",
+                    _ => {}
+                }
+            }
+            // An event that always stops keeps stopping.
+            setting.stop = (setting.stop || event.always_stops()) && event.can_stop();
+            self.session
+                .debugger_mut()
+                .settings_mut()
+                .set(event, setting);
+        }
+    }
+
+    /// The name of the configuration file, for the files written.
+    fn config_name(&self) -> String {
+        self.startup.config.file_name().map_or_else(
+            || self.startup.config.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
+
+    /// Saves the debug setup into `path`.
+    fn save_setup(&self, path: &Path) -> Result<Vec<String>, String> {
+        let setup = DebugSetup::collect(&self.session, &self.peripherals);
+        std::fs::write(path, setup.to_text(&self.config_name()))
+            .map(|()| Vec::new())
+            .map_err(|error| format!("`{}` cannot be written: {error}", path.display()))
+    }
+
+    /// Opens the debug setup of `path`; returns what could not be set.
+    fn open_setup(&mut self, path: &Path) -> Result<Vec<String>, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| format!("`{}` cannot be read: {error}", path.display()))?;
+        let (setup, mut problems) = DebugSetup::parse(&text);
+        problems.extend(setup.apply(&mut self.session, &mut self.peripherals));
+        Ok(problems)
+    }
+
     fn draw_power_cycle_error(&mut self, ui: &Ui) {
         if std::mem::take(&mut self.show_power_cycle_error) {
             ui.open_popup(POWER_CYCLE_FAILED);
@@ -285,6 +406,13 @@ impl MainWindow {
                     if item(ui, control, false) {
                         controls.push(control);
                     }
+                }
+                ui.separator();
+                if ui.menu_item("Save debug setup...") {
+                    self.setup_dialog.open(SetupAction::Save);
+                }
+                if ui.menu_item("Open debug setup...") {
+                    self.setup_dialog.open(SetupAction::Open);
                 }
                 ui.separator();
                 if item(ui, Control::Quit, false) {
@@ -589,6 +717,13 @@ impl App for MainWindow {
             None => {}
         }
         self.load_dialog.draw(ui, &mut self.session);
+        if let Some((action, path)) = self.setup_dialog.draw(ui) {
+            let result = match action {
+                SetupAction::Save => self.save_setup(&path),
+                SetupAction::Open => self.open_setup(&path),
+            };
+            self.setup_dialog.done(result);
+        }
         self.font_window.draw(ui);
         self.draw_power_cycle_error(ui);
         self.about(ui);
@@ -682,14 +817,17 @@ pub fn run(options: &RunOptions) -> Outcome {
     {
         let _ = window.generator.open_file(&file, &DiskFiles, false);
     }
+    window.load_options(&saved.options);
     window.font_window = FontWindow::new(font.clone());
     window.settings_path = settings_path;
     window.saved_font = font;
     match platform::run(&settings, &mut window) {
         Ok(finished) => {
+            let ui_options = window.save_options();
             let analyzer = window.analyzer.settings(&window.session);
             let generator = window.generator.path();
             let file = LayoutFile {
+                options: ui_options,
                 window: WindowFile {
                     // A minimised window keeps the place it had.
                     geometry: finished.geometry.or(saved.window.geometry),

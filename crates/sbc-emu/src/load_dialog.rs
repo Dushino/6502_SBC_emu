@@ -9,6 +9,7 @@ use dear_imgui_rs::{Condition, MouseButton, Ui, WindowFlags};
 use sbc_core::config::DiskFiles;
 
 use crate::file_browser::FileBrowser;
+use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
 
@@ -67,6 +68,26 @@ impl LoadDialog {
             shown_selection: None,
             bank: 0,
             error: None,
+        }
+    }
+
+    /// Keeps the directory shown and *All files*.
+    pub fn save_options(&self, options: &mut Options) {
+        options.set("load.dir", self.browser.dir().display());
+        options.set_flag("load.all_files", self.browser.all_files());
+    }
+
+    /// Takes them back (a directory that is gone is left out).
+    pub fn load_options(&mut self, options: &Options) {
+        if let Some(dir) = options
+            .get("load.dir")
+            .map(Path::new)
+            .filter(|dir| dir.is_dir())
+        {
+            self.browser.open_dir(dir);
+        }
+        if let Some(all_files) = options.flag("load.all_files") {
+            self.browser.set_all_files(all_files);
         }
     }
 

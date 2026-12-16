@@ -1,4 +1,5 @@
-//! The file browser of the *Load program* dialog (decision D5: drawn with
+//! The file browser of the *Load program* dialog and of the debug setups
+//! (decision D5: drawn with
 //! Dear ImGui, no system dialog): the entries of a directory, filtered and
 //! sorted, and moving between directories. Nothing here draws, so it is
 //! tested on a temporary directory.
@@ -11,14 +12,15 @@ use std::path::{Path, PathBuf};
 /// The extensions of programs (Atari DOS `.com` / `.xex`), in lower case.
 pub const PROGRAM_EXTENSIONS: [&str; 2] = ["com", "xex"];
 
-/// Whether `path` names a program by its extension (in any case).
-pub fn is_program(path: &Path) -> bool {
+/// Whether `path` has one of `extensions` (in lower case; any case in the
+/// path).
+pub fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
         .is_some_and(|extension| {
-            PROGRAM_EXTENSIONS
+            extensions
                 .iter()
-                .any(|program| extension.eq_ignore_ascii_case(program))
+                .any(|wanted| extension.eq_ignore_ascii_case(wanted))
         })
 }
 
@@ -42,8 +44,9 @@ fn order(a: &Entry, b: &Entry) -> Ordering {
 }
 
 /// The entries of `dir`, directories first: hidden ones (starting with
-/// `.`) left out, files only if they are programs or `all_files` is set.
-pub fn read_entries(dir: &Path, all_files: bool) -> io::Result<Vec<Entry>> {
+/// `.`) left out, files only if they have one of `extensions` or
+/// `all_files` is set.
+pub fn read_entries(dir: &Path, all_files: bool, extensions: &[&str]) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     // An entry that cannot be read (e.g. removed meanwhile) is left out.
     for entry in std::fs::read_dir(dir)?.flatten() {
@@ -53,7 +56,7 @@ pub fn read_entries(dir: &Path, all_files: bool) -> io::Result<Vec<Entry>> {
         }
         let path = entry.path();
         let is_dir = std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_dir());
-        if is_dir || all_files || is_program(&path) {
+        if is_dir || all_files || has_extension(&path, extensions) {
             entries.push(Entry { name, path, is_dir });
         }
     }
@@ -77,17 +80,25 @@ pub struct FileBrowser {
     error: Option<String>,
     all_files: bool,
     selected: Option<PathBuf>,
+    /// The extensions of the files shown (without *All files*).
+    extensions: &'static [&'static str],
 }
 
 impl FileBrowser {
     /// A browser showing the programs in `dir`.
     pub fn new(dir: &Path) -> Self {
+        Self::with_extensions(dir, &PROGRAM_EXTENSIONS)
+    }
+
+    /// A browser showing the files with `extensions` in `dir`.
+    pub fn with_extensions(dir: &Path, extensions: &'static [&'static str]) -> Self {
         let mut browser = Self {
             dir: absolute(dir),
             entries: Vec::new(),
             error: None,
             all_files: false,
             selected: None,
+            extensions,
         };
         browser.refresh();
         browser
@@ -128,7 +139,7 @@ impl FileBrowser {
 
     /// Reads the directory again.
     pub fn refresh(&mut self) {
-        match read_entries(&self.dir, self.all_files) {
+        match read_entries(&self.dir, self.all_files, self.extensions) {
             Ok(entries) => {
                 self.entries = entries;
                 self.error = None;
@@ -144,7 +155,7 @@ impl FileBrowser {
     /// where it was and tells why.
     pub fn open_dir(&mut self, dir: &Path) {
         let dir = absolute(dir);
-        match read_entries(&dir, self.all_files) {
+        match read_entries(&dir, self.all_files, self.extensions) {
             Ok(entries) => {
                 self.dir = dir;
                 self.entries = entries;
@@ -240,6 +251,7 @@ mod tests {
                 ".hidden.com",
                 "bios/bios.0",
                 "bios/monitor.com",
+                "irq.debug",
             ] {
                 std::fs::write(dir.join(file), b"").unwrap();
             }
@@ -263,11 +275,12 @@ mod tests {
 
     #[test]
     fn programs_by_their_extension() {
-        assert!(is_program(Path::new("a/hello.com")));
-        assert!(is_program(Path::new("GAME.XEX")));
-        assert!(!is_program(Path::new("bios.0")));
-        assert!(!is_program(Path::new("com")));
-        assert!(!is_program(Path::new("hello.com.txt")));
+        let is_program = |path: &str| has_extension(Path::new(path), &PROGRAM_EXTENSIONS);
+        assert!(is_program("a/hello.com"));
+        assert!(is_program("GAME.XEX"));
+        assert!(!is_program("bios.0"));
+        assert!(!is_program("com"));
+        assert!(!is_program("hello.com.txt"));
     }
 
     #[test]
@@ -280,9 +293,18 @@ mod tests {
         browser.set_all_files(true);
         assert_eq!(
             names(&browser),
-            ["bios", "Demos", "Game.XEX", "hello.com", "notes.txt"]
+            [
+                "bios",
+                "Demos",
+                "Game.XEX",
+                "hello.com",
+                "irq.debug",
+                "notes.txt"
+            ]
         );
         assert!(browser.error().is_none());
+        let setups = FileBrowser::with_extensions(&temp.0, &["debug"]);
+        assert_eq!(names(&setups), ["bios", "Demos", "irq.debug"]);
     }
 
     #[test]

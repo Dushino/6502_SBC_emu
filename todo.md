@@ -19,6 +19,7 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-15 (seven-segment display) by the author
 - [ ] Manual check UI-16 (6530 RRIOT and MIRROR) by the author
 - [ ] Manual check UI-17 (KIM-1) by the author
+- [ ] Manual check UI-18 (options and debug setups) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
@@ -51,6 +52,21 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-16): the layout file of a machine keeps all the other
+      options of the user interface too (e.g. *Follow PC* of the disassembly), generally all
+      of them. Decided after the list:
+  - kept in the layout file (automatically): which windows are open, *Maximum speed*,
+    *Follow PC*, the view of the memory panel, the settings of stops and warnings, *Follow*
+    of the analyser, switch or push-button of each `PORT_IN` bit, the directory, *All
+    files* and bank of *Load program*, and where one looks: the address of the disassembly
+    (without *Follow PC*), the position of the memory panel, the *Go to* fields (author: a);
+  - not kept automatically (author): breakpoints, watchpoints, pin points, the positions of
+    the `PORT_IN` switches and the locked keys of the keypads; *File* gets saving them into a
+    file of their own and loading it back, for debugging different parts of the BIOS
+  Done: `layout::Options` (section `options`), `save_options` / `load_options` of the
+  windows; `debug_setup.rs`, `setup_dialog.rs`, *File → Save / Open debug setup*; the bank
+  of *Load program* is not kept: it offers the bank selected when it opens; manual sections
+  3.5 and 3.11, manual check UI-18
 - [x] Bug (author, 2026-12-16): a panel dragged out of the main window, collapsed with the
       triangle of its title bar and expanded again, did not get its size back (e.g. the keypad
       came back at about 320 × 120). Dear ImGui takes every size the window manager reports

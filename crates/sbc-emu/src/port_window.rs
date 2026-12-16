@@ -89,6 +89,31 @@ pub struct PortInWindow {
 }
 
 impl PortInWindow {
+    /// The configuration item of the port.
+    pub fn item(&self) -> ItemId {
+        self.item
+    }
+
+    /// The bits that are push-buttons.
+    pub fn push_buttons(&self) -> u8 {
+        self.push
+    }
+
+    /// Makes the bits `push` push-buttons, the others switches.
+    pub fn set_push_buttons(&mut self, push: u8) {
+        self.push = push;
+    }
+
+    /// The levels of the switches (the rest levels of the push-buttons).
+    pub fn switches(&self) -> u8 {
+        self.switches
+    }
+
+    /// Sets the switches; the port gets them when the window is drawn.
+    pub fn set_switches(&mut self, switches: u8) {
+        self.switches = switches;
+    }
+
     /// The window of the port added as `item` at `range`.
     pub fn new(item: ItemId, range: AddressRange, port: &PortIn) -> Self {
         Self {

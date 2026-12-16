@@ -206,6 +206,49 @@ impl KeypadWindow {
         &self.key
     }
 
+    /// The labels of the locked keys of `keypad` (the keypad of this
+    /// window).
+    pub fn locked_labels(&self, keypad: &Keypad) -> Vec<String> {
+        let setup = keypad.setup();
+        let matrix = setup
+            .keys
+            .iter()
+            .zip(&self.locked)
+            .filter(|(_, locked)| **locked)
+            .map(|(key, _)| key.label.clone());
+        let extras = setup
+            .extras
+            .iter()
+            .zip(&self.locked_extras)
+            .filter(|(_, locked)| **locked)
+            .map(|(extra, _)| extra.label.clone());
+        matrix.chain(extras).collect()
+    }
+
+    /// Releases every locked key.
+    pub fn unlock_all(&mut self) {
+        self.locked.fill(false);
+        self.locked_extras.fill(false);
+    }
+
+    /// Locks the keys of `keypad` with `labels`; returns the labels that
+    /// are no keys of it.
+    pub fn lock_labels(&mut self, keypad: &Keypad, labels: &[String]) -> Vec<String> {
+        let setup = keypad.setup();
+        let mut missing = Vec::new();
+        for label in labels {
+            if let Some(index) = setup.keys.iter().position(|key| key.label == *label) {
+                self.locked[index] = true;
+            } else if let Some(index) = setup.extras.iter().position(|extra| extra.label == *label)
+            {
+                self.locked_extras[index] = true;
+            } else {
+                missing.push(label.clone());
+            }
+        }
+        missing
+    }
+
     /// Takes over the open state and the locked keys of the window of the
     /// machine before a power cycle.
     pub fn keep_from(&mut self, old: &KeypadWindow) {

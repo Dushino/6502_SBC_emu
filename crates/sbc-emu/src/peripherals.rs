@@ -12,7 +12,7 @@ use crate::acia_window::AciaWindow;
 use crate::cia_window::CiaWindow;
 use crate::display7_window::Display7Window;
 use crate::keypad_window::KeypadWindow;
-use crate::layout::DisplayLook;
+use crate::layout::{DisplayLook, Options};
 use crate::mbank_window::MbankWindow;
 use crate::pia_window::PiaWindow;
 use crate::port_window::{PortInWindow, PortOutWindow};
@@ -100,6 +100,108 @@ impl Peripherals {
                 .map(|(index, display)| Display7Window::new(index, display))
                 .collect(),
         }
+    }
+
+    /// Whether each window is open, by the stable id of its key.
+    fn open_flags(&mut self) -> Vec<(String, &mut bool)> {
+        let mut flags: Vec<(String, &mut bool)> = Vec::new();
+        if let Some(window) = &mut self.vga {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        for window in &mut self.acias {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        for window in &mut self.pias {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        for window in &mut self.vias {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        for window in &mut self.cias {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        for window in &mut self.riots {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        for window in &mut self.ports_in {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        for window in &mut self.ports_out {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        if let Some(window) = &mut self.mbank {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        for window in &mut self.keypads {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        for window in &mut self.displays {
+            let id = window.key().stable_id().to_string();
+            flags.push((id, &mut window.open));
+        }
+        flags
+    }
+
+    /// Keeps which windows are open and which bits of the input ports are
+    /// push-buttons.
+    pub fn save_options(&mut self, options: &mut Options) {
+        for (id, open) in self.open_flags() {
+            options.set_flag(&format!("open.{id}"), *open);
+        }
+        for window in &self.ports_in {
+            options.set(
+                &format!("push.{}", window.key().stable_id()),
+                format!("${:02X}", window.push_buttons()),
+            );
+        }
+    }
+
+    /// Takes them back.
+    pub fn load_options(&mut self, options: &Options) {
+        for (id, open) in self.open_flags() {
+            if let Some(flag) = options.flag(&format!("open.{id}")) {
+                *open = flag;
+            }
+        }
+        for window in &mut self.ports_in {
+            if let Some(push) = options
+                .get(&format!("push.{}", window.key().stable_id()))
+                .and_then(|value| value.strip_prefix('$'))
+                .and_then(|digits| u8::from_str_radix(digits, 16).ok())
+            {
+                window.set_push_buttons(push);
+            }
+        }
+    }
+
+    /// The input ports' windows.
+    pub fn ports_in(&self) -> &[PortInWindow] {
+        &self.ports_in
+    }
+
+    /// The keypads' windows.
+    pub fn keypads(&self) -> &[KeypadWindow] {
+        &self.keypads
+    }
+
+    /// The input ports' windows, for their switches.
+    pub fn ports_in_mut(&mut self) -> &mut [PortInWindow] {
+        &mut self.ports_in
+    }
+
+    /// The keypads' windows, for their locked keys.
+    pub fn keypads_mut(&mut self) -> &mut [KeypadWindow] {
+        &mut self.keypads
     }
 
     /// The looks of the windows of the seven-segment displays.

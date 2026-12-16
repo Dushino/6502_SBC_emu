@@ -25,6 +25,7 @@ and all of them before a release.
 | [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | not run yet |
 | [UI-16](#ui-16-6530-rriot-and-mirror-plan-step-31) | 6530 RRIOT and `MIRROR` | not run yet |
 | [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | not run yet |
+| [UI-18](#ui-18-options-and-debug-setups) | Options and debug setups | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -554,6 +555,26 @@ Start it and choose *View → Reset layout*; drag the tabs *Display 1* and
 | 8 | F7 (ST) | The display shows `0202 4C` or `0200 E6` (where the program was) |
 | 9 | F8 (RS) | The monitor starts again with the same address on the display |
 | 10 | *File → Power cycle* (Ctrl+Shift+F5) | `0000 00` again (the RAM is cleared); the vectors are set again: steps 7-8 work as before |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-18: Options and debug setups
+
+Start the test machine of UI-2 (`crates/sbc-core/tests/data/g3/g3.cfg`).
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Untick *Follow PC*, scroll the disassembly to another place; in the memory panel go to `$0200`; tick *Maximum speed*; close the *Stack* panel (*View → Stack*); in *Stops and warnings* tick *Stop* at *Write to ROM*; quit and start again | All as left: *Follow PC* off at the same address, memory at `$0200`, *Maximum speed* on, no *Stack*, *Write to ROM* stops |
+| 2 | Set a breakpoint at `_RESET` (or any label) and one at an address, disable the second; a watchpoint; a pin point at `IRQ` of the VIA | Listed in *Breakpoints* |
+| 3 | *File → Save debug setup...*, name `try`, *Save* | `try.debug` next to `g3.cfg`; the dialog closes |
+| 4 | *File → Save debug setup...* again, `try`, *Save* | `The file exists: press Save again to replace it.`; a second *Save* saves |
+| 5 | Delete all points in *Breakpoints*; *File → Open debug setup...*, double-click `try.debug` | The points are back, the second breakpoint disabled |
+| 6 | Quit and start again | No points (they are not kept with the layout); *Open debug setup* brings them back |
+| 7 | Delete `crates/sbc-core/tests/data/g3/try.debug` | |
 
 Results of the last run:
 

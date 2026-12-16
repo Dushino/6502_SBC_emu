@@ -8,6 +8,7 @@ use sbc_core::bus::Bus;
 use sbc_core::debugger::parse_location;
 
 use crate::label_field::LabelField;
+use crate::layout::Options;
 use crate::panel::{self, Editing, Input, parse_hex};
 use crate::session::Session;
 
@@ -79,6 +80,8 @@ pub struct MemoryPanel {
     goto: LabelField,
     /// A row to scroll to in the next frame.
     scroll_to: Option<usize>,
+    /// The first row shown.
+    top_row: usize,
     editing: Option<Editing<u16>>,
     error: Option<String>,
 }
@@ -91,6 +94,7 @@ impl Default for MemoryPanel {
             view: 0,
             goto: LabelField::default(),
             scroll_to: None,
+            top_row: 0,
             editing: None,
             error: None,
         }
@@ -101,6 +105,27 @@ impl MemoryPanel {
     /// Its identity in the layout.
     pub fn key(&self) -> &WindowKey {
         &self.key
+    }
+
+    /// Keeps the view, the first row shown and the *Go to* field.
+    pub fn save_options(&self, options: &mut Options) {
+        options.set("memory.view", self.view);
+        options.set_address("memory.top", (self.top_row * BYTES_PER_ROW) as u16);
+        options.set("memory.goto", &self.goto.text);
+    }
+
+    /// Takes the view, the first row and the *Go to* field back.
+    pub fn load_options(&mut self, options: &Options) {
+        if let Some(view) = options.number("memory.view") {
+            self.view = view;
+        }
+        if let Some(top) = options.address("memory.top") {
+            self.top_row = usize::from(top) / BYTES_PER_ROW;
+            self.scroll_to = Some(self.top_row);
+        }
+        if let Some(text) = options.get("memory.goto") {
+            self.goto.text = text.to_string();
+        }
     }
 
     /// Draws the panel.
@@ -114,6 +139,7 @@ impl MemoryPanel {
             view,
             goto,
             scroll_to,
+            top_row,
             editing,
             error,
         } = self;
@@ -158,6 +184,8 @@ impl MemoryPanel {
             }
             ui.child_window("##rows").build(|| {
                 draw_rows(ui, session, current, scroll_to, editing, error);
+                let row_height = ui.text_line_height_with_spacing();
+                *top_row = (ui.scroll_y() / row_height).round() as usize;
             });
         });
     }

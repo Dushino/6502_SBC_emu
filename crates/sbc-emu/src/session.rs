@@ -200,6 +200,37 @@ impl Session {
             })
     }
 
+    /// Removes all breakpoints, watchpoints and pin points.
+    pub fn clear_points(&mut self) {
+        let breakpoints: Vec<_> = self
+            .debugger
+            .breakpoints()
+            .iter()
+            .map(|point| point.id)
+            .collect();
+        for id in breakpoints {
+            self.debugger.breakpoints_mut().remove(id);
+        }
+        let watchpoints: Vec<_> = self
+            .debugger
+            .watchpoints()
+            .iter()
+            .map(|point| point.id)
+            .collect();
+        for id in watchpoints {
+            self.debugger.watchpoints_mut().remove(id);
+        }
+        let pins: Vec<_> = self
+            .debugger
+            .pin_points()
+            .iter()
+            .map(|point| point.id)
+            .collect();
+        for id in pins {
+            self.debugger.pin_points_mut().remove(id);
+        }
+    }
+
     /// Adds a breakpoint at `location`, limited to `bank` if given.
     pub fn add_breakpoint(
         &mut self,
