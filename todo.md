@@ -31,8 +31,44 @@ _None open._
 
 ## Deferred
 
-- [ ] RIOT: decide between 6530 (RRIOT with mask ROM) and 6532 (RAM-I/O-Timer), then specify and
-      implement it (listed for completeness; much later)
+- [ ] Seven-segment LED display (author, 2026-12-16; e.g. to build a KIM-1 with the emulator):
+      a multiplexed display attached to the pins of other devices (VIA, PIA, CIA, `PORT_OUT`,
+      later RIOT); it only watches their levels. Decided after the proposal, to be
+      implemented later:
+  - one configuration line, e.g.
+    `DISPLAY7 8 SEGMENTS $8000 PA0-PA7 LOW DIGITS $8000 PB0-PB2 DECODER 0 GROUPS 4 2`:
+    the number of digits; the segment pins a-g [dp] (ranges allowed, by device address and
+    pin names as in the windows); the digit pins, one per digit, or binary into a decoder
+    N to 2^N with the output of the first digit; `GROUPS` (gaps between groups of digits),
+    `COLOR` (red, green, yellow, blue);
+  - polarity as the active levels of the pins (`SEGMENTS … HIGH|LOW`, direct digit pins
+    `HIGH|LOW`), not anodes, cathodes and inverting transistors, which could confuse; with a
+    decoder digit d is selected while the binary value on its pins is the first output + d
+    (the polarity of the decoder outputs and transistors after it does not matter
+    logically); `--check` and the tooltip state the rule;
+  - the pins looked at after every instruction (the program multiplexes by writing the
+    ports); the brightness of a segment is its share of the last frame lit, scaled by the
+    number of digits (uneven scanning and ghosting show as on a real display); while paused
+    the last picture stays;
+  - the look as proposed: a dark panel with a frame, digits slanted about 8 degrees,
+    segments as elongated hexagons, a round decimal point, lit segments red with a soft
+    glow, unlit ones dark red (the 8 visible), brightness blended between them, scale 1-4
+    remembered, a tooltip per digit (pins, lit segments, duty), *Show codes* (the segment
+    code under each digit); one window per display in the *View* menu
+- [ ] Keypad matrix (author, 2026-12-16; for a KIM-1): keys scanned by the program through the
+      same digit lines or decoder as the display, read back on input pins; a proposal first
+      (the description of the wiring, the look), then the decision
+- [ ] RIOT: specify and implement it (listed for completeness; later). Decided by the author
+      after the proposal (2026-12-16), aiming at the most general solution (no particular
+      board):
+  - both chips: 6532 (128 B RAM, ports A and B, interval timer, PA7 edge interrupt) and
+    6530 (RRIOT: 1 KB mask ROM from a file, 64 B RAM, ports, timer; PB5-PB7 as chip
+    selects and IRQ by the mask);
+  - the RS input (RAM or registers) is connected to a chosen address line, e.g.
+    `$0000 - $03FF RIOT RS A9`, so that RAM and registers may lie apart (as in the Atari
+    2600); the decoding of the 6530 (ROM, RAM, registers) is to be described as generally
+    when it is specified;
+  - stays deferred: only the decision is recorded now
 
 ## Bugs
 

@@ -320,8 +320,11 @@ is emulated inside the chip only; it cannot be connected to a PC device.
 
 ### 7.5 RIOT
 
-Deferred: listed for completeness, the exact chip (6530 or 6532) will be
-decided much later (section 14).
+Deferred (section 14). Decided: both chips, the 6532 (RAM-I/O-Timer) and
+the 6530 (RRIOT with a mask ROM read from a file); the RS input is
+connected to a chosen address line (e.g. `RIOT RS A9`), so that RAM and
+registers may lie apart; the most general description, for no particular
+board.
 
 ### 7.6 6551 ACIA (WDC W65C51N)
 
@@ -804,5 +807,12 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
 
 ## 14. Deferred items
 
-- **RIOT:** 6530 (RRIOT with mask ROM, as in the KIM-1) or 6532
-  (RAM-I/O-Timer). Listed for completeness; to be decided much later.
+- **RIOT:** both the 6530 (RRIOT with mask ROM, as in the KIM-1) and the
+  6532 (RAM-I/O-Timer), RS on a chosen address line (section 7.5).
+- **Seven-segment LED display:** multiplexed, attached to the pins of other
+  devices, described on one configuration line (`DISPLAY7`) by the active
+  levels of its pins, with digit lines straight from pins or through a
+  binary decoder; brightness from the duty cycle; its own window (details
+  in `todo.md`).
+- **Keypad matrix** (e.g. the keyboard of a KIM-1), scanned through the
+  same lines as the display: to be proposed.
