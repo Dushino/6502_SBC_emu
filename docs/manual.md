@@ -367,6 +367,10 @@ the window is always fully visible:
   connected now, the desktop places the window, made smaller if it is larger
   than the main monitor.
 
+At the start the main window gets the keyboard focus, also when panels
+were dragged out: Alt+F4 then ends the emulator. Alt+F4 on a dragged-out
+panel closes only that panel (*View* shows it again).
+
 *View → Reset layout* puts the panels back to the default places; *View →
 Messages* (and the other items, also the peripheral windows) shows or hides
 a panel.

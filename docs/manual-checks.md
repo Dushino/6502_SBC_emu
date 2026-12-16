@@ -70,6 +70,8 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
 | 13b | With an external monitor: put the window on it, close, disconnect the monitor, start again | The window opens fully visible on the remaining screen |
 | 14 | *View → Messages* | The panel hides and shows again |
 | 15 | Press Ctrl+Q | The emulator ends |
+| 16 | Drag two panels out of the main window, close the emulator, start it again and wait 3 s; then press Alt+F4 | The main window has the keyboard focus after the start (its title bar is active), although the dragged-out panels open after it; Alt+F4 ends the emulator (added after a bug report, 2026-12-16) |
+| 17 | Look at *Maximum speed* (unticked), *Follow PC* and the *Go to* field of the disassembly | Check boxes, input fields and buttons have a visible frame; an unticked check box is easy to find |
 
 The same with the real BIOS and the ESP32: `cargo run -p sbc-emu --
 machines/Ex65C02SBC_G3.cfg` (step 20 checks the BIOS itself).

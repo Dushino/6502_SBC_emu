@@ -44,6 +44,17 @@ _None open._
 
 ## Done
 
+- [x] Bug (author, 2026-12-16): after the start a dragged-out panel had the keyboard focus, so
+      Alt+F4 closed the panel instead of the program. Reproduced on the author's desktop (Xfce,
+      X11, "give focus to new windows" on) by reading `_NET_ACTIVE_WINDOW`: the panels' desktop
+      windows open after the main window and take the focus, although Dear ImGui asks for them
+      not to. The main window now takes the focus back for 2 s after the start or until the first
+      key or mouse button (`platform::StartupFocus`); checked the same way. Manual check UI-2,
+      step 16
+- [x] Requirement (author, 2026-12-16): unticked check boxes were hard to see (*Follow PC*).
+      Frames (check boxes, input fields, combo boxes, buttons) now have a border and a lighter
+      background (`platform::apply_style`); manual check UI-2, step 17
+
 - [x] Repository initialization: `CLAUDE.md`, `README.md`, `todo.md`, `docs/`, `.gitignore`
 - [x] Language: communication in Czech; documentation, `todo.md` and code comments in English
 - [x] `work/` directory is versioned

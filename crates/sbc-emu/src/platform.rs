@@ -6,8 +6,9 @@
 use std::error::Error;
 use std::ffi::c_void;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-use dear_imgui_rs::{BackendFlags, ConfigFlags, Context, TextureId, Ui};
+use dear_imgui_rs::{BackendFlags, ConfigFlags, Context, Style, StyleColor, TextureId, Ui};
 use dear_imgui_sdl3::Sdl3OpenGl3Backend;
 use glow::HasContext;
 use sdl3::VideoSubsystem;
@@ -19,6 +20,74 @@ use crate::layout::{ScreenArea, WindowGeometry};
 /// The smallest size of a panel that is not docked, in screen pixels, so
 /// that it cannot be made too small to use.
 pub const PANEL_MIN_SIZE: [f32; 2] = [320.0, 120.0];
+
+/// How long after the start other desktop windows of the program may not
+/// keep the keyboard focus (see [`StartupFocus`]).
+pub const STARTUP_FOCUS_TIME: Duration = Duration::from_secs(2);
+
+/// What matters for the keyboard focus at the start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusEvent {
+    /// Another desktop window of the program got the focus.
+    OtherWindowFocused,
+    /// The user pressed a key or a mouse button.
+    UserInput,
+}
+
+/// Keeps the keyboard focus on the main window while the desktop windows of
+/// dragged-out panels appear at the start, so that e.g. Alt+F4 closes the
+/// program and not a panel (found by the author). Dear ImGui asks for
+/// these windows not to be focused, but on X11 (Xfce) the window manager
+/// focuses them anyway, one after another. The main window takes the focus
+/// back until [`STARTUP_FOCUS_TIME`] has passed or the user pressed a key or
+/// a mouse button.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupFocus {
+    active: bool,
+}
+
+impl Default for StartupFocus {
+    fn default() -> Self {
+        Self { active: true }
+    }
+}
+
+impl StartupFocus {
+    /// Whether the main window must take the focus back after `event`,
+    /// which came `elapsed` after the start.
+    pub fn take_back(&mut self, event: FocusEvent, elapsed: Duration) -> bool {
+        if elapsed >= STARTUP_FOCUS_TIME || event == FocusEvent::UserInput {
+            self.active = false;
+        }
+        self.active && event == FocusEvent::OtherWindowFocused
+    }
+}
+
+/// The event as far as [`StartupFocus`] is concerned; `main` is the id of
+/// the main window.
+fn focus_event(event: &Event, main: u32) -> Option<FocusEvent> {
+    match event {
+        Event::Window {
+            window_id,
+            win_event: WindowEvent::FocusGained,
+            ..
+        } if *window_id != main => Some(FocusEvent::OtherWindowFocused),
+        Event::KeyDown { .. } | Event::MouseButtonDown { .. } => Some(FocusEvent::UserInput),
+        _ => None,
+    }
+}
+
+/// Changes to Dear ImGui's dark style: frames (check boxes, input fields,
+/// combo boxes, buttons) get a border and a lighter background, so that an
+/// unticked check box or an empty input field can be seen (found by the
+/// author: *Follow PC* could hardly be found).
+pub fn apply_style(style: &mut Style) {
+    style.set_frame_border_size(1.0);
+    style.set_color(StyleColor::Border, [0.50, 0.50, 0.58, 0.80]);
+    style.set_color(StyleColor::FrameBg, [0.25, 0.26, 0.30, 1.00]);
+    style.set_color(StyleColor::FrameBgHovered, [0.32, 0.36, 0.44, 1.00]);
+    style.set_color(StyleColor::FrameBgActive, [0.34, 0.40, 0.52, 1.00]);
+}
 
 /// How the window is opened.
 pub struct WindowSettings {
@@ -253,7 +322,7 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
             builder.maximized();
         }
     }
-    let window = builder.build()?;
+    let mut window = builder.build()?;
     let gl_context = window.gl_create_context()?;
     window.gl_make_current(&gl_context)?;
     // VSync limits the frame rate to the display; failing to set it is harmless.
@@ -281,6 +350,7 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
         io.set_config_viewports_no_decoration(false);
     }
     imgui.enable_multi_viewport();
+    apply_style(imgui.style_mut());
 
     // SAFETY: `window` and `gl_context` are declared before `imgui` and the
     // backend, so they outlive both; the backend is shut down explicitly below.
@@ -307,10 +377,17 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
 
     let mut event_pump = sdl.event_pump()?;
     let mut frames = 0;
+    let started = Instant::now();
+    let mut startup_focus = StartupFocus::default();
     let result = (|| -> Result<(), Box<dyn Error>> {
         'frames: loop {
             for event in event_pump.poll_iter() {
                 backend.process_event(&mut imgui, &event)?;
+                if let Some(focus) = focus_event(&event, window.id())
+                    && startup_focus.take_back(focus, started.elapsed())
+                {
+                    window.raise();
+                }
                 match event {
                     Event::Quit { .. } => break 'frames,
                     Event::Window {
@@ -372,6 +449,54 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ms(milliseconds: u64) -> Duration {
+        Duration::from_millis(milliseconds)
+    }
+
+    /// The brightness of a colour (sRGB components, approximately).
+    fn brightness([red, green, blue, _]: [f32; 4]) -> f32 {
+        0.2126 * red + 0.7152 * green + 0.0722 * blue
+    }
+
+    #[test]
+    fn frames_stand_out_from_the_background() {
+        let mut imgui = Context::create();
+        apply_style(imgui.style_mut());
+        let style = imgui.style();
+        assert_eq!(style.frame_border_size(), 1.0, "frames have a border");
+        let background = brightness(style.color(StyleColor::WindowBg));
+        for (color, least) in [(StyleColor::FrameBg, 0.1), (StyleColor::Border, 0.3)] {
+            let difference = brightness(style.color(color)) - background;
+            assert!(difference > least, "{color:?}: {difference}");
+        }
+        assert!(
+            style.color(StyleColor::Border)[3] >= 0.8,
+            "the border is opaque enough"
+        );
+    }
+
+    #[test]
+    fn the_main_window_takes_the_focus_back_at_the_start() {
+        let mut focus = StartupFocus::default();
+        assert!(focus.take_back(FocusEvent::OtherWindowFocused, ms(200)));
+        assert!(focus.take_back(FocusEvent::OtherWindowFocused, ms(400)));
+        assert!(
+            !focus.take_back(FocusEvent::OtherWindowFocused, ms(2000)),
+            "too late"
+        );
+        assert!(
+            !focus.take_back(FocusEvent::OtherWindowFocused, ms(300)),
+            "and stays off"
+        );
+    }
+
+    #[test]
+    fn the_user_decides_after_the_first_input() {
+        let mut focus = StartupFocus::default();
+        assert!(!focus.take_back(FocusEvent::UserInput, ms(100)));
+        assert!(!focus.take_back(FocusEvent::OtherWindowFocused, ms(150)));
+    }
 
     #[test]
     fn ppm_turns_the_rows_upside_down() {
