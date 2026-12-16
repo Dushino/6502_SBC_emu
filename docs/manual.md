@@ -410,7 +410,9 @@ them wherever an address is entered, also with an offset (`_CH_PTR+1`).
 
 The window shows the menu, the toolbar, the panels and the status bar. The
 machine runs as soon as the window opens: in real time with `CLOCK`, at
-maximum speed without it.
+maximum speed without it. Sliders (the scales of the VGA window and of the
+displays, the font size) also follow the mouse wheel while the mouse is over
+them: up adds one, down takes one away.
 
 ### 3.1 Running the program
 

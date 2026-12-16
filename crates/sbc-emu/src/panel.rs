@@ -136,6 +136,42 @@ fn keep_full_size(ui: &Ui, id: &str) {
     });
 }
 
+/// The value after the mouse wheel turned by `wheel` (up positive): one
+/// step per notch (at least one for a little turn of a touchpad), within
+/// `min..=max`.
+pub fn wheel_step(value: u32, wheel: f32, min: u32, max: u32) -> u32 {
+    if wheel == 0.0 || !wheel.is_finite() {
+        return value;
+    }
+    let steps = if wheel.abs() >= 1.0 {
+        wheel.round()
+    } else {
+        wheel.signum()
+    } as i64;
+    (i64::from(value) + steps).clamp(i64::from(min), i64::from(max)) as u32
+}
+
+/// A slider of whole numbers `min..=max` that also follows the mouse
+/// wheel while the mouse is over it: up adds one, down takes one away
+/// (author's wish, 2026-12-16). The wheel then belongs to the slider, so
+/// the window does not scroll. Returns whether the value changed.
+pub fn slider(ui: &Ui, label: &str, value: &mut u32, min: u32, max: u32) -> bool {
+    let mut changed = ui.slider(label, value, min, max);
+    if ui.is_item_hovered() {
+        // SAFETY: called while the context of `ui` is current (bound), for
+        // the last item, as Dear ImGui's SetItemKeyOwner() requires.
+        ui.with_bound_context(|| unsafe {
+            dear_imgui_rs::sys::igSetItemKeyOwner_Nil(dear_imgui_rs::sys::ImGuiKey_MouseWheelY);
+        });
+        let turned = wheel_step(*value, ui.io().mouse_wheel(), min, max);
+        if turned != *value {
+            *value = turned;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// Reads a value typed into a register or memory field: hexadecimal, with
 /// an optional `$`, at most `max`.
 pub fn parse_hex(text: &str, max: u32) -> Result<u32, String> {
@@ -230,6 +266,63 @@ pub fn edit_text_field<T>(ui: &Ui, id: &str, editing: &mut Editing<T>, width: f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wheel_steps_within_the_range() {
+        assert_eq!(wheel_step(2, 1.0, 1, 4), 3, "up adds");
+        assert_eq!(wheel_step(2, -1.0, 1, 4), 1, "down takes away");
+        assert_eq!(wheel_step(4, 1.0, 1, 4), 4, "not above the top");
+        assert_eq!(wheel_step(1, -3.0, 1, 4), 1, "not below the bottom");
+        assert_eq!(wheel_step(12, 2.0, 10, 24), 14, "two notches at once");
+        assert_eq!(
+            wheel_step(12, 0.2, 10, 24),
+            13,
+            "a little turn of a touchpad"
+        );
+        assert_eq!(wheel_step(12, -0.2, 10, 24), 11);
+        assert_eq!(wheel_step(12, 0.0, 10, 24), 12);
+        assert_eq!(wheel_step(12, f32::NAN, 10, 24), 12);
+    }
+
+    #[test]
+    #[allow(clippy::items_after_statements)]
+    fn the_slider_follows_the_wheel_and_the_window_does_not_scroll() {
+        let _lock = crate::test_support::imgui_lock();
+        let mut context = crate::test_support::headless_context();
+        let mut value = 2;
+        // Draws a frame; returns where the slider is and the scroll of the
+        // window.
+        fn frame(context: &mut dear_imgui_rs::Context, value: &mut u32) -> ([f32; 2], f32) {
+            let ui = context.frame();
+            let mut seen = ([0.0; 2], 0.0);
+            ui.window("slider test")
+                .position([0.0, 0.0], Condition::Always)
+                .size([300.0, 120.0], Condition::Always)
+                .build(|| {
+                    slider(ui, "Scale", value, 1, 4);
+                    let [left, top] = ui.item_rect_min();
+                    // Content taller than the window: it could scroll.
+                    ui.dummy([10.0, 1000.0]);
+                    seen = ([left + 20.0, top + 5.0], ui.scroll_y());
+                });
+            let _ = context.render_legacy();
+            seen
+        }
+        let (place, _) = frame(&mut context, &mut value);
+        context.io_mut().add_mouse_pos_event(place);
+        frame(&mut context, &mut value);
+        frame(&mut context, &mut value);
+        context.io_mut().add_mouse_wheel_event([0.0, 1.0]);
+        frame(&mut context, &mut value);
+        assert_eq!(value, 3, "up adds");
+        context.io_mut().add_mouse_wheel_event([0.0, -1.0]);
+        frame(&mut context, &mut value);
+        context.io_mut().add_mouse_wheel_event([0.0, -1.0]);
+        frame(&mut context, &mut value);
+        assert_eq!(value, 1, "down takes away");
+        let (_, scroll) = frame(&mut context, &mut value);
+        assert_eq!(scroll, 0.0, "the window did not scroll");
+    }
 
     #[test]
     fn a_window_back_from_being_collapsed_gets_its_size_back() {

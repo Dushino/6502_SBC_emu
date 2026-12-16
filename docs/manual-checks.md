@@ -24,7 +24,7 @@ and all of them before a release.
 | [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | not run yet |
 | [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | not run yet |
 | [UI-16](#ui-16-6530-rriot-and-mirror-plan-step-31) | 6530 RRIOT and `MIRROR` | not run yet |
-| [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | not run yet |
+| [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | 2026-12-16, passed |
 | [UI-18](#ui-18-options-and-debug-setups) | Options and debug setups | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
@@ -561,7 +561,7 @@ Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
-| | | not run yet |
+| 2026-12-16 | Xubuntu 26.04.1 LTS (author) | all steps passed, step 11 after the fix of the item IDs (`###`) |
 
 ## UI-18: Options and debug setups
 
@@ -576,6 +576,7 @@ Start the test machine of UI-2 (`crates/sbc-core/tests/data/g3/g3.cfg`).
 | 5 | Delete all points in *Breakpoints*; *File → Open debug setup...*, double-click `try.debug` | The points are back, the second breakpoint disabled |
 | 6 | Quit and start again | No points (they are not kept with the layout); *Open debug setup* brings them back |
 | 7 | Delete `crates/sbc-core/tests/data/g3/try.debug` | |
+| 8 | Over the *Scale* slider of the VGA window turn the mouse wheel up, then down; the same over *Size* in *View → Font...* | Up adds one, down takes one away, within the limits; the window does not scroll meanwhile |
 
 Results of the last run:
 

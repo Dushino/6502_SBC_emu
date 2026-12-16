@@ -143,7 +143,7 @@ impl FontWindow {
                         }
                     });
                 ui.set_next_item_width(panel::px(ui, 160.0));
-                ui.slider("Size (pixels)", &mut size, MIN_FONT_SIZE, MAX_FONT_SIZE);
+                panel::slider(ui, "Size (pixels)", &mut size, MIN_FONT_SIZE, MAX_FONT_SIZE);
                 ui.separator();
                 for line in PREVIEW {
                     ui.text(line);

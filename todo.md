@@ -18,7 +18,6 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-14 (keypad matrix) by the author
 - [ ] Manual check UI-15 (seven-segment display) by the author
 - [ ] Manual check UI-16 (6530 RRIOT and MIRROR) by the author
-- [ ] Manual check UI-17 (KIM-1) by the author
 - [ ] Manual check UI-18 (options and debug setups) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
@@ -40,6 +39,7 @@ _None open._
       interrupt): specify and implement it later. Decided by the author (2026-12-16): described
       by its parts like the 6530 (`RAM`, `IO` address items bound by the name of the chip)
       instead of RS on an address line (`RS A9` would be a special case of it)
+      Deferred indefinitely by the author (2026-12-16)
 
 ## Bugs
 
@@ -47,6 +47,11 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-16): the sliders react to the mouse wheel: up adds, down
+      takes away
+  Done: `panel::slider` (also owns the wheel, so the window does not scroll) for the scales
+  of the VGA window and the displays and the font size; manual check UI-18 step 8
+- [x] Manual check UI-17 (KIM-1) by the author: passed (2026-12-16)
 - [x] Bug (author, 2026-12-16): the fix did not help: on the program of UI-17 a breakpoint
       still cannot be set by the left margin while running (it can while paused) and the menu
       of a line vanishes at once. Cause found: the lines are `Selectable`s labelled

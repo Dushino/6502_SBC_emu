@@ -272,7 +272,7 @@ impl Display7Window {
         };
         window.build(|| {
             ui.set_next_item_width(panel::px(ui, 100.0));
-            ui.slider("Scale", &mut self.scale, 1, MAX_SCALE);
+            panel::slider(ui, "Scale", &mut self.scale, 1, MAX_SCALE);
             ui.same_line();
             ui.checkbox("Show codes", &mut self.codes);
             let hovered = draw_panel(ui, display, &picture, self.scale as f32, self.codes);

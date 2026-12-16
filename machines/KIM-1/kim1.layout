@@ -24,7 +24,7 @@ open.display7 0=1
 max_speed=0
 disassembly.follow_pc=0
 disassembly.top=$1F50
-disassembly.cursor=$0200
+disassembly.cursor=$1F5C
 disassembly.goto=
 memory.view=0
 memory.top=$0000
@@ -136,6 +136,12 @@ LastUsed=20261216
 [Window][Debug##Default]
 Pos=60,60
 Size=400,400
+Collapsed=0
+LastUsed=20261216
+
+[Window][Font]
+Pos=707,344
+Size=495,452
 Collapsed=0
 LastUsed=20261216
 
