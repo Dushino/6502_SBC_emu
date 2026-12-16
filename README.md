@@ -16,15 +16,15 @@ be considered later.
 The [specification](docs/specification.md), the
 [project areas](docs/areas.md) and the
 [implementation plan](docs/plan.md) are agreed; steps 1-24 of the plan are
-done, the logic analyser and pattern generator (phase 7) are being added
-(the analyser works; the generator's core and its file format,
-[docs/stimuli.md](docs/stimuli.md), too), other work goes on with [todo.md](todo.md). The emulation core (CPU, memory, bank switching,
+done, and so is phase 7, a logic analyser and a pattern generator (its
+stimuli files: [docs/stimuli.md](docs/stimuli.md)); the work goes on with
+[todo.md](todo.md). The emulation core (CPU, memory, bank switching,
 file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
 (the ESP32 peripheral through a USB serial adapter). The emulator can check a
 machine configuration (`--check`). The debugger core (disassembler, execution
 control, breakpoints, watchpoints, pin points, warnings, trace, a logic
-analyser with export to VCD) works, and the main window
+analyser with export to VCD, a pattern generator) works, and the main window
 runs the machine with the debugger panels and the peripheral windows (VGA
 display, ACIA terminal, VIA pins, bank switch); programs can be loaded while
 paused and the machine power cycled after rebuilding the BIOS. It runs the

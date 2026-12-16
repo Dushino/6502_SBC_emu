@@ -379,3 +379,41 @@ fn the_logic_analysers_settings_are_read_and_saved_again() {
     let saved = std::fs::read_to_string(layout.with_extension("analyzer")).unwrap();
     assert_eq!(saved, text, "saved as read");
 }
+
+#[test]
+fn a_stimuli_file_of_the_configuration_runs_and_is_remembered() {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-stimuli-{}", std::process::id())));
+    let dir = settings.0.join("machine");
+    std::fs::create_dir_all(&dir).unwrap();
+    let rom = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sbc-core/tests/data/g3/g3test.bin"
+    );
+    let config = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/ports/ports.cfg"
+    ))
+    .unwrap()
+    .replace("../../../../sbc-core/tests/data/g3/g3test.bin", rom);
+    std::fs::write(dir.join("ports.cfg"), format!("{config}STIMULI kbd.stim\n")).unwrap();
+    std::fs::write(
+        dir.join("kbd.stim"),
+        "$device $8000\n$repeat\n  $wait IRQ fall\n  CA1 ^= 1\n$endrep\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
+        .arg(dir.join("ports.cfg"))
+        .args(["--frames", "20"])
+        .env("SDL_VIDEO_DRIVER", "offscreen")
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .output()
+        .expect("sbc-emu must start");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && stderr.is_empty(), "{stderr}");
+    let remembered = std::fs::read_to_string(&saved_files(&settings, "generator")[0]).unwrap();
+    assert_eq!(
+        remembered,
+        format!("file={}\n", dir.join("kbd.stim").display())
+    );
+}

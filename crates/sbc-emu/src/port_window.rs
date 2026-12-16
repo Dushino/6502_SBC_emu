@@ -121,8 +121,17 @@ impl PortInWindow {
     /// buttons (also while the window is hidden).
     pub fn draw(&mut self, ui: &Ui, session: &mut Session) {
         self.held = 0;
+        // The bits the pattern generator drives keep its levels.
+        let (driven, file) = session.generator_driven(self.item);
+        let driven = (driven & 0xFF) as u8;
+        let port_value = session
+            .machine()
+            .bus()
+            .device(self.item)
+            .map_or(0, |device| device.pin_levels() as u8);
+        let shown = |switched: u8| (switched & !driven) | (port_value & driven);
         if self.open {
-            let value = input_value(self.switches, self.push, self.held);
+            let value = shown(input_value(self.switches, self.push, self.held));
             let watches = bit_watches(session, self.item);
             let mut request: Option<PinRequest> = None;
             let Self {
@@ -154,10 +163,12 @@ impl PortInWindow {
                     draw_switch(ui, on);
                     pin_watch::draw_frame(ui, watch);
                     if ui.is_item_hovered() {
-                        let what = if is_push {
-                            "Push-button: hold to invert the bit"
-                        } else {
-                            "Switch: click to switch the bit"
+                        let what = match (&file, driven & mask != 0) {
+                            (Some(file), true) => format!(
+                                "Driven by the pattern generator ({file}): the switch waits"
+                            ),
+                            _ if is_push => "Push-button: hold to invert the bit".to_string(),
+                            _ => "Switch: click to switch the bit".to_string(),
                         };
                         ui.tooltip_text(format!("{what}\n{}", pin_watch::tooltip_line(watch)));
                     }
@@ -183,7 +194,7 @@ impl PortInWindow {
                     ui.table_next_column();
                     level_text(
                         ui,
-                        input_value(*switches, *push, *held) & column_mask(column) != 0,
+                        shown(input_value(*switches, *push, *held)) & column_mask(column) != 0,
                     );
                 }
             });
@@ -191,13 +202,15 @@ impl PortInWindow {
                 pin_watch::apply(session, self.item, &request);
             }
         }
-        let value = input_value(self.switches, self.push, self.held);
+        let switched = input_value(self.switches, self.push, self.held);
         if let Some(port) = session
             .device_mut(self.item)
             .and_then(|device| device.as_any_mut().downcast_mut::<PortIn>())
-            && port.value() != value
         {
-            port.set_value(value);
+            let value = (switched & !driven) | (port.value() & driven);
+            if port.value() != value {
+                port.set_value(value);
+            }
         }
     }
 }

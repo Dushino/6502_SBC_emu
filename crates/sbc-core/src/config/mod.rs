@@ -221,6 +221,9 @@ pub struct Config {
     pub loads: Vec<Located<LoadItem>>,
     /// Address-mapped items, in order.
     pub items: Vec<Located<MapItem>>,
+    /// `STIMULI`: the stimuli file the pattern generator starts at
+    /// power-on.
+    pub stimuli: Option<Located<ConfigPath>>,
 }
 
 /// Reads files for [`power_on`]. The emulator reads from disk

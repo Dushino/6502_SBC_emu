@@ -153,7 +153,7 @@ impl ViaWindow {
         };
         let debugger = session.debugger();
         for port in &mut ports {
-            port.mark(debugger, *item);
+            port.mark(session, *item);
         }
         let irq_watch = pin_watch::marks_at(debugger, *item, "IRQ");
         panel::window(ui, key, open).build(|| {

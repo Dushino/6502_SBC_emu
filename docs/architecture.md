@@ -113,6 +113,8 @@ SER-1).
 | `pin_watch.rs` | Pin points and analyser channels in the device windows: `PinMarks` (the point at a pin and whether it is recorded, `marks_at`), the right-click menu (`context_menu` → `PinRequest` with a `MenuChoice`: stop on an edge or record, carried out by `apply` through `Session::set_pin_point` or `Session::record_pin`), the rings or frames around a watched (red) or recorded (light blue) pin, the tooltip lines |
 | `analyzer_view.rs` | What the logic analyser's window shows, without drawing: `Lane` (a pin, a bus of pins, the registers of a device) and `sync_lanes` (the lanes follow the analyser's channels), `ports` (the 8-pin ports of a device), `TimeView` (start and cycles per pixel; zoom, pan, fit, follow), the axis (`ticks`, `nice_step`, `format_time`, `format_span`), `waves` (one pass over the recording: each lane's value at the left edge and at most one change per pixel column, `busy` where more fell into one), `accesses` (register marks per column), `next_change`, `previous_change`, `entry_near`, `value_at` |
 | `analyzer_settings.rs` | The settings of the analyser's window (`AnalyzerSettings`: buffer size, units, lanes as `SavedLane`, the trigger as entered, `TriggerForm`), saved per configuration as `….analyzer`; devices named as people see them, so the file fits after the configuration's items are reordered; `TriggerForm::trigger` makes the analyser's `Trigger` (pins found, label resolved, time in cycles) |
+| `stim_table.rs` | The pattern generator's table without drawing: `Table` (rows of `StimLine`s, a row's error, insert / duplicate / move / delete, a changed row written canonically and indented by its repeats, the device of every row by the `$device` lines above), `Kind` (the command list and new commands), `PinDevice` (a device with its pins and its drivable `targets`), the fields of a row (`delay_fields` / `delay_of`, `value_text` / `value_of`, `count_text` / `count_of`) |
+| `generator_window.rs` | *View → Pattern generator*: Start / Restart / Stop through `Session::start_generator` (the table's text, other files from disk), the running files and the marked line, the mistakes; New / Open / Reload / Save / Save as with a file name window and "drop the changes?"; the table drawn with combos and text cells (`panel::edit_text_field`); `follow` opens the window with the file of `STIMULI` |
 | `analyzer_window.rs` | *View → Logic analyser*: the state, *Arm* / *Disarm* / *Clear*, the view buttons, the sections *Channels* and *Trigger*, the axis and the lanes drawn with the window's draw list (one invisible button over the waveforms takes the wheel, drags and clicks), the cursors, the tooltip with the instruction that caused a change (`place`: label + offset), the lane menu, *Export VCD...* (`export_file`); a new channel (e.g. from a device's window) opens it |
 | `trace_panel.rs` | The trace as rows (`rows`), newest at the bottom |
 | `peripherals.rs` | The windows of the peripherals the machine has (`Peripherals`): found among `Bus::devices`, the VGA and the `MBANK` item of the configuration; their keys for the default layout and the *View* menu; `renew` after a power cycle keeps what the user set |
@@ -127,7 +129,7 @@ SER-1).
 | `port_window.rs` | `PORT_IN`: switches and push-buttons (`input_value`: a held push-button inverts its switch), set into the port every frame, also while the window is hidden; `PORT_OUT`: LEDs |
 | `mbank_window.rs` | The selected bank (`bank_row`) |
 | `label_field.rs` | The field for an address or a label with the list of matching labels (`LabelField`; `search`, `fix_case`, `with_name` without drawing), used by the disassembly, memory and breakpoints panels |
-| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui), `….analyzer` (the logic analyser's window, `analyzer_file`) and `….window` (`WindowFile`: position, size and maximised state of the main window, `WindowGeometry`, and the VGA scale with `VGA_SCALE` at the time, `SavedScale`; Dear ImGui keeps neither); whether a saved position lies on a screen; which VGA scale to start with (`SavedScale::choose`) |
+| `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui), `….analyzer` (the logic analyser's window, `analyzer_file`), `….generator` (the file of the pattern generator's window, `generator_file`) and `….window` (`WindowFile`: position, size and maximised state of the main window, `WindowGeometry`, and the VGA scale with `VGA_SCALE` at the time, `SavedScale`; Dear ImGui keeps neither); whether a saved position lies on a screen; which VGA scale to start with (`SavedScale::choose`) |
 | `ui_test.rs` | `--ui-test`: window that checks the user interface libraries (docking, multi-viewport, a texture updated every frame); its colour pattern uses the VGA palette `sbc_core::devices::vga::rgba` |
 
 The logic of the window lives in modules without drawing (`session`,
@@ -146,7 +148,11 @@ ROM, device registers and unmapped addresses (`Bus::is_ram` tells them apart
 for drawing). Breakpoints, watchpoints and pin points are added through
 `Session` too, which passes the labels and the bus; so are the logic
 analyser's channels (`record_pin`, `analyzer_and_machine`: the analyser
-needs the machine for the levels and the cycle of now). The windows name a pin
+needs the machine for the levels and the cycle of now) and the pattern
+generator (`start_generator`, `stop_generator`, `pin_devices`). While the
+generator runs, `generator_driven(item)` gives the pins it has driven: the
+port views (`PortView::mark`, `Pin::driven`) ignore clicks on them, and the
+`PORT_IN` window leaves those bits as the generator set them. The windows name a pin
 exactly as its device does (`Device::pin_names`), which their tests check,
 so a pin point set from a window always finds its pin. Run to cursor and F9 need the
 disassembly's cursor, so the main window carries them out.
@@ -917,6 +923,10 @@ other level gives a `DrivesOutput` event. More than `MAX_COMMANDS_AT_ONCE`
 commands in one call end the process with an error; at most
 `MAX_PROCESSES` run. `processes(bus)` describes the running files and
 `driven()` the pins driven since the start, for the user interface.
+
+**Configuration.** `STIMULI <file>` (`Config::stimuli`) is loaded by
+`power_on` after the machine is built and started at once; its mistakes
+are a `ConfigError` at the line of the item.
 
 **In the machine.** `Machine::set_generator`, `start_generator`,
 `stop_generator`. While the generator runs, `step()` lets it act at the

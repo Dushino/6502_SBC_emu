@@ -6,7 +6,7 @@ The order in which the emulator is built. It implements the
 
 **Status:** agreed with the author, December 2026; steps 1-24 done
 (16 December 2026). Phase 7 (logic analyser and pattern generator, steps
-25-28) was added on the author's request. Progress is shown in the
+25-28) was added on the author's request and is done too. Progress is shown in the
 [overview](#overview); other work goes on with the items of
 [todo.md](../todo.md).
 
@@ -69,7 +69,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 25 | Logic analyser, part 1: recording, trigger, VCD export | A8 | done |
 | 26 | Logic analyser, part 2: its window | A9 | done (manual check UI-12 not run yet) |
 | 27 | Pattern generator, part 1: file format and driving the pins | A5, A8 | done |
-| 28 | Pattern generator, part 2: its window and table editor | A9 | planned |
+| 28 | Pattern generator, part 2: its window and table editor | A9 | done (manual check UI-13 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -444,7 +444,10 @@ The table editor of the file in a window (load, save, start, stop,
 restart, the line being carried out, errors with line numbers); pins driven
 by the generator take precedence over the clicks in the device windows; a
 warning when the generator drives a pin the program uses as an output; an
-optional configuration item that starts a file at power-on.
+optional configuration item that starts a file at power-on. Done:
+`stim_table.rs` (without drawing), `generator_window.rs`, `STIMULI` in the
+configuration, `Session::generator_driven` in the port views and the
+`PORT_IN` window; manual section 3.10; manual check UI-13.
 
 ## Later
 

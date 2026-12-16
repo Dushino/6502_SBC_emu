@@ -122,8 +122,9 @@ peripherals, and the files loaded at power-on.
 | `VGA_SCALE <n>` | Size of the VGA window: one VGA pixel as n × n screen pixels, 1 to 8. The scale chosen in the window is remembered (section 3.6); `VGA_SCALE` applies at the first start and again when it is changed here. | 2 |
 | `LABELS <file>` | Debugger labels from `ld65 -Ln`. May be repeated. | — |
 | `LOAD <file.com> [BANK <n>]` | Load an Atari `.com` program at power-on. `BANK` is required when the machine has `MBANK` and not allowed otherwise. May be repeated. | — |
+| `STIMULI <file>` | A stimuli file the pattern generator starts at power-on (and after every power cycle); its window opens (section 3.10). A mistake in the file is an error of the configuration, with the line of the file. | — |
 
-Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
+Each of `CPU`, `CLOCK`, `VGA_SCALE` and `STIMULI` may appear only once.
 
 ### 2.3 Address items
 
@@ -455,7 +456,8 @@ analyser* (section 3.9). A pin with a pin point has a red ring (the IRQ text
 a red frame); grey while the point is disabled in the *Breakpoints* panel. A
 pin the logic analyser records has a light blue ring (or frame) around it.
 Hovering over the pin tells what stops the program and whether the pin is
-recorded.
+recorded. While the pattern generator runs, a pin it drives does not change
+when clicked (a switch of `PORT_IN` waits); the tooltip names its file.
 
 **VGA4 (320 x 240).** The picture of the VGA adapter, drawn from its video
 RAM, at most once per frame and only when the program changed the video RAM
@@ -677,6 +679,62 @@ PulseView can decode protocols (UART, SPI, I²C) from the exported pins.
 The lanes, the buffer size, the units and the trigger are saved per
 configuration (next to its layout, `….analyzer`) and are back at the next
 start.
+
+### 3.10 Pattern generator
+
+*View → Pattern generator* drives the inputs of the devices at exact
+cycles and can wait for the program's outputs, as a stimuli file says:
+e.g. a keyboard answering the handshake of the VIA, a clock for its shift
+register, pulses for a counter. The file format is described in
+[stimuli.md](stimuli.md); the window edits the same text file as a table,
+and the file can as well be written in any editor.
+
+**The table.** One row per line of the file:
+
+- *#*: the line number; right-click it to insert a line above or below,
+  duplicate, move or delete the line. *+ Line* adds one at the end.
+- *Command*: what the line does: `comment` (only a comment), `# delay`,
+  `set` (an assignment), `$wait`, `$device`, `$repeat`, `$endrep`,
+  `$break`, `$quit`, `$stimulate`. Choosing another one puts a new command
+  of that kind into the line.
+- *Arguments*: chosen from lists (the pin or port of the device, the
+  operator `=`, `|=`, `&=`, `^=`, what `$wait` waits for, the device of
+  `$device`, the unit of a delay) or typed: click a value, a delay, a
+  count (empty: for ever) or a file name, type, and press Enter (Escape
+  drops it). A wrong value is said above the table and stays to be
+  corrected.
+- *Device*: the device of a `set` or `$wait` line (that of the nearest
+  `$device` line above); `none` in red when there is none.
+- *Comment*: click to change it.
+
+A line that cannot be read (e.g. written in another editor) is shown in
+red as its text; its tooltip says why; click it to correct it. Lines that
+were not changed keep their text as it was; a changed line is written as
+the format writes it, indented by the repeats around it.
+
+**File.** *New* starts a table with the first device; *Open...* and *Save
+as...* ask for the file name; *Reload* reads the file again; *Save* writes
+it. New, open and reload ask before dropping changes that are not saved.
+The file shown last is remembered for the configuration.
+
+**Running.** *Start* checks the table (and the files it starts with
+`$stimulate`, read from disk, relative to the file's directory) against
+the machine and starts it from its first line; *Restart* does the same
+while it runs, *Stop* stops it. Mistakes are listed with the file and the
+line, and nothing starts until they are corrected. While it runs, the
+window lists the running files, each with its line and what it waits for
+(`waiting until cycle …`, `waiting for CA2 fall`), and marks the line of
+the first file in the table (`>7`). After a change of the table,
+*Restart* uses it. The generator runs only while the program runs (its time
+is the machine's cycles); a power cycle stops it, unless the configuration
+starts a file with `STIMULI` (manual section 2.2).
+
+While the generator runs, the pins it has driven belong to it: clicks in
+the device windows do not change them, and the switches of `PORT_IN` wait
+until it stops. Driving a pin that the program uses as an output to the
+other level gives a warning in the messages panel; `$break` and the
+mistakes found while running stop the program (section 3.3). The logic
+analyser records its changes *by the pattern generator*.
 
 ## 4. Working on the BIOS
 

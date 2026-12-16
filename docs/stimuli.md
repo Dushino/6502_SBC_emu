@@ -5,8 +5,9 @@ emulated devices (the ports and control lines of the VIA, PIA and CIA, the
 bits of `PORT_IN`) at exact cycles, and can wait for the outputs of the
 program. What it does is written in a **stimuli file**, a text file that can
 be written and changed in any editor, kept next to the BIOS and versioned in
-git; the generator's window (plan step 28) edits the same file as a table,
-one row per line.
+git; the generator's window (*View → Pattern generator*, manual section
+3.10) edits the same file as a table, one row per line, and the
+configuration item `STIMULI <file>` starts a file at power-on.
 
 The format is that of the stimuli files of the AVR simulator of **Microchip
 Studio** (formerly Atmel Studio; [Microchip's description of the

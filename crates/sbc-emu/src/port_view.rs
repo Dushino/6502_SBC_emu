@@ -7,7 +7,6 @@
 
 use dear_imgui_rs::{TableColumnFlags, TableFlags, TableOptions, TableSizingPolicy, Ui};
 use sbc_core::bus::ItemId;
-use sbc_core::debugger::Debugger;
 use sbc_core::devices::cia::CiaLine;
 use sbc_core::devices::{Cia, ControlLine, LineState, Pia, Via};
 
@@ -28,6 +27,9 @@ pub struct Pin {
     pub mask: u8,
     /// The pin point at the pin and whether the analyser records it.
     pub marks: PinMarks,
+    /// The file of the pattern generator that drives the pin, if any:
+    /// clicks do not change it then.
+    pub driven: Option<String>,
 }
 
 /// The pins of port `port` (`'A'` or `'B'`), bit 7 first.
@@ -42,6 +44,7 @@ pub fn pins(port: char, outputs: u8, levels: u8) -> Vec<Pin> {
                 high: levels & mask != 0,
                 mask,
                 marks: PinMarks::default(),
+                driven: None,
             }
         })
         .collect()
@@ -77,6 +80,7 @@ pub fn line_pin(name: &str, state: LineState) -> Pin {
         high: state.high,
         mask: 0,
         marks: PinMarks::default(),
+        driven: None,
     }
 }
 
@@ -125,12 +129,24 @@ pub struct PortView<L> {
 }
 
 impl<L> PortView<L> {
-    /// Gives its pins and control lines the pin points and the analyser's
-    /// channels of the device added as `item`.
-    pub fn mark(&mut self, debugger: &Debugger, item: ItemId) {
+    /// Gives its pins and control lines the pin points, the analyser's
+    /// channels and the pattern generator's pins of the device added as
+    /// `item`.
+    pub fn mark(&mut self, session: &Session, item: ItemId) {
+        let debugger = session.debugger();
+        let (driven, file) = session.generator_driven(item);
+        let names = session
+            .machine()
+            .bus()
+            .device(item)
+            .map_or(&[][..], |device| device.pin_names());
         let lines = self.lines.iter_mut().map(|(_, pin, _)| pin);
         for pin in self.pins.iter_mut().chain(lines) {
             pin.marks = pin_watch::marks_at(debugger, item, &pin.name);
+            let index = names.iter().position(|name| *name == pin.name);
+            pin.driven = index
+                .filter(|index| driven & 1 << index != 0)
+                .and(file.clone());
         }
     }
 }
@@ -353,14 +369,20 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<PinAction> {
         ui.table_next_column();
         let size = [px(ui, PIN_WIDTH - 8.0), height];
         let level = u8::from(pin.high);
-        if ui.invisible_button(format!("##{}", pin.name), size) && !pin.output {
+        if ui.invisible_button(format!("##{}", pin.name), size)
+            && !pin.output
+            && pin.driven.is_none()
+        {
             clicked = Some(PinAction::Toggle(index));
         }
         if ui.is_item_hovered() {
-            let what = if pin.output {
-                format!("{}: output, {level}", pin.name)
-            } else {
-                format!("{}: input, {level}; click to switch", pin.name)
+            let what = match (&pin.driven, pin.output) {
+                (_, true) => format!("{}: output, {level}", pin.name),
+                (Some(file), false) => format!(
+                    "{}: input, {level}; driven by the pattern generator ({file})",
+                    pin.name
+                ),
+                (None, false) => format!("{}: input, {level}; click to switch", pin.name),
             };
             ui.tooltip_text(format!("{what}\n{}", pin_watch::tooltip_line(pin.marks)));
         }

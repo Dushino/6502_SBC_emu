@@ -20,6 +20,7 @@ and all of them before a release.
 | [UI-10](#ui-10-font) | Font and its size | not run yet |
 | [UI-11](#ui-11-pin-points) | Pin points | not run yet |
 | [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | not run yet |
+| [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -399,6 +400,36 @@ test program runs the 100 Hz timer of the VIA with its interrupt. For steps
 | 15 | With the channels recorded, look at the status bar | The speed stays at 100 % |
 
 Delete the exported file afterwards (`rm crates/sbc-emu/tests/data/ports/ports-analyser.vcd`).
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-13: Pattern generator (plan step 28)
+
+Start the test machine of UI-7 (`crates/sbc-emu/tests/data/ports/ports.cfg`)
+and choose *View → Reset layout*. Its VIA runs a 100 Hz timer interrupt;
+`PORT_IN` is at `$8300`.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | *View → Pattern generator*, *New* | A table with a comment and `$device` `6522 VIA ($8000-$80FF)`; `File …/new.stim` |
+| 2 | *+ Line*, *Command* `set`; *Arguments*: `PA`, `=`, click the value, type `$41`, Enter | The line `PA = $41`, *Device* `VIA $8000` |
+| 3 | *+ Line* `# delay`, value `20`, unit `ms`; *+ Line* `set`: `PA`, `=`, `$00` | `#20ms` and `PA = $00` |
+| 4 | *Start* | `Running`, `new.stim, line …: waiting until cycle …`; in the VIA window port A shows `$41`, then after 20 ms `$00` (the inputs), and the window says `Stopped (or the file ended)` |
+| 5 | Change the value of line 2 to `x`, Enter | A red message `line 2: … is not a number`; the field stays to be corrected; Escape keeps `$41` |
+| 6 | Add the lines `$repeat` (count empty: `for ever`), `$wait IRQ fall`, `set CA1 ^= 1`, `$endrep` (right-click a number to insert or move lines); *Start* | `waiting for IRQ fall`, the marker `>` on the `$wait` line; CA1 in the VIA window changes 100 times a second (its tooltip: `driven by the pattern generator (new.stim)`) |
+| 7 | Click the dot of CA1 in the VIA window | Nothing changes: the generator drives it |
+| 8 | Add `$device $8300` and `set D0 = 1` before `$repeat`; *Restart*; open the *PORT_IN* tab and click the switch of D0 | D0 stays 1; the tooltip of its switch: `Driven by the pattern generator (new.stim): the switch waits` |
+| 9 | *Stop* | The switch of D0 works again; CA1 can be clicked again |
+| 10 | *Save as...*, a file in the project's `crates/sbc-emu/tests/data/ports/`, e.g. `try.stim`; open the file in a text editor | The text of the table, indented within the repeat, comments after `//` |
+| 11 | In the editor add a line `PA0 = x` and save; *Reload* | The line in red as written; its tooltip: `` `x` is not a number ``; click it, correct it to `PA0 = 2`, Enter: no longer red (the format reads it) |
+| 12 | *Start* | Not started: `try.stim, line …: `PA0` is a pin: 0 or 1` (the machine's check) |
+| 13 | Delete the line (right-click its number, *Delete*), *Save*; add `STIMULI try.stim` to a copy of `ports.cfg` next to it, start the emulator with the copy | The generator window opens, `Running`, the table shows `try.stim` |
+| 14 | *File → Power cycle* | The file starts again from its first line |
+| 15 | Remove the test files (`try.stim` and the copy of the configuration) | |
 
 Results of the last run:
 

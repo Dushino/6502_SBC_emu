@@ -205,7 +205,7 @@ fn error_messages_name_the_file_and_line() {
     let cases = [
         (
             "CPU 6502\nFOO 1",
-            "/machines/g3.cfg:2: unknown item `FOO`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD or an address range",
+            "/machines/g3.cfg:2: unknown item `FOO`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, STIMULI or an address range",
         ),
         (
             "CPU 6502\n$0000-$00FF RAMM",
@@ -964,4 +964,61 @@ fn program_loaded_into_a_vga_area_reaches_video_ram() {
     let bus = setup.machine.bus();
     assert_eq!(&bus.vga().unwrap().area(VgaArea::Text)[..2], b"HI");
     assert_eq!(bus.peek(0x6800), b'H');
+}
+
+// ---------------------------------------------------------------------------
+// STIMULI
+
+/// The reference-like machine with a VIA at `$8000` and `STIMULI kbd.stim`.
+fn files_with_stimuli(stimuli: &str) -> MemoryFiles {
+    let mut files = g3_files();
+    files.add(
+        CONFIG_FILE,
+        format!("{G3}$8000 - $80FF VIA\nSTIMULI stimuli/kbd.stim\n"),
+    );
+    files.add("/machines/stimuli/kbd.stim", stimuli);
+    files
+}
+
+#[test]
+fn stimuli_are_started_at_power_on() {
+    let config = parse("CPU 6502\nstimuli \"my kbd.stim\"\n").unwrap();
+    let stimuli = config.stimuli.unwrap();
+    assert_eq!(
+        (stimuli.line, stimuli.value.written.as_str()),
+        (2, "my kbd.stim")
+    );
+    assert_eq!(
+        error_of("CPU 6502\nSTIMULI a.stim\nSTIMULI b.stim"),
+        "/machines/g3.cfg:3: STIMULI given twice (first on line 2)"
+    );
+
+    let files = files_with_stimuli("$device $8000\nPA = 0x41\n#1000\nPA = 0\n");
+    let setup = power_on(&options(), &files, &NoSerialPorts).unwrap();
+    let generator = setup.machine.generator().expect("a generator");
+    assert!(generator.is_running());
+    assert_eq!(generator.path(), Path::new("/machines/stimuli/kbd.stim"));
+    let via = setup
+        .machine
+        .bus()
+        .devices()
+        .find(|entry| entry.device.name() == "6522 VIA")
+        .unwrap();
+    // The first line runs with the first instruction.
+    assert_eq!(via.device.pin_levels() & 0xFF, 0xFF, "not yet");
+    assert!(summary(&setup).contains("Stimuli:       stimuli/kbd.stim (started at power-on)\n"));
+}
+
+#[test]
+fn mistakes_in_the_stimuli_file_stop_the_power_on() {
+    let files = files_with_stimuli("$device $8000\nPZ = 1\n#x\n");
+    assert_eq!(
+        power_on_error(&options(), &files),
+        "/machines/g3.cfg:13: stimuli file `stimuli/kbd.stim`: kbd.stim, line 3: `#x` is not a delay: `#20` (cycles) or `#20us`"
+    );
+    let files = files_with_stimuli("$device $8000\nPZ = 1\n");
+    assert_eq!(
+        power_on_error(&options(), &files),
+        "/machines/g3.cfg:13: stimuli file `stimuli/kbd.stim`: kbd.stim, line 2: 6522 VIA ($8000-$80FF) has no pin or port `PZ`"
+    );
 }

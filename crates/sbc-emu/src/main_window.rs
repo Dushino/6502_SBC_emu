@@ -18,8 +18,9 @@ use crate::controls::{Control, ShortcutKey, control_for_key};
 use crate::disassembly_panel::{DisassemblyPanel, Request};
 use crate::font_window::FontWindow;
 use crate::fonts::{FontSettings, settings_file};
+use crate::generator_window::GeneratorWindow;
 use crate::layout::{
-    SavedScale, WindowFile, analyzer_file, layout_file, settings_home, window_file,
+    SavedScale, WindowFile, analyzer_file, generator_file, layout_file, settings_home, window_file,
 };
 use crate::load_dialog::LoadDialog;
 use crate::memory_panel::MemoryPanel;
@@ -75,6 +76,8 @@ pub struct MainWindow {
     load_dialog: LoadDialog,
     /// The logic analyser.
     analyzer: AnalyzerWindow,
+    /// The pattern generator.
+    generator: GeneratorWindow,
     /// The last power cycle failed; shown until the user closes it.
     power_cycle_error: Option<PowerCycleError>,
     /// The window of the error still has to be opened.
@@ -122,6 +125,7 @@ impl MainWindow {
             started,
             load_dialog: LoadDialog::new(config_dir),
             analyzer: AnalyzerWindow::new(&startup.config),
+            generator: GeneratorWindow::new(config_dir),
             startup,
             power_cycle_error: None,
             show_power_cycle_error: false,
@@ -189,6 +193,7 @@ impl MainWindow {
         if powered_on {
             // SAFETY: guaranteed by the caller.
             unsafe { self.peripherals.renew(gl, &self.session) };
+            self.generator.follow(&self.session);
         }
         self.show_power_cycle_error = result.is_err();
         self.power_cycle_error = result.err();
@@ -235,7 +240,12 @@ impl MainWindow {
         let tabs = |keys: &[&WindowKey]| DockLayout::tabs(keys.iter().copied());
         let mut bottom = vec![panels.messages.key()];
         bottom.extend(self.peripherals.other_keys());
-        bottom.extend([panels.trace.key(), panels.points.key(), self.analyzer.key()]);
+        bottom.extend([
+            panels.trace.key(),
+            panels.points.key(),
+            self.analyzer.key(),
+            self.generator.key(),
+        ]);
         let mut right: Vec<&WindowKey> = self.peripherals.vga_key().into_iter().collect();
         right.push(panels.memory.key());
         DockLayout::split(
@@ -326,6 +336,11 @@ impl MainWindow {
                     ui.menu_item_toggle_no_shortcut(name, open, true);
                 }
                 ui.menu_item_toggle_no_shortcut("Logic analyser", &mut self.analyzer.open, true);
+                ui.menu_item_toggle_no_shortcut(
+                    "Pattern generator",
+                    &mut self.generator.open,
+                    true,
+                );
                 ui.separator();
                 self.peripherals.menu(ui);
                 ui.separator();
@@ -564,6 +579,7 @@ impl App for MainWindow {
         panels.trace.draw(ui, session);
         panels.points.draw(ui, session);
         self.analyzer.draw(ui, session);
+        self.generator.draw(ui, session);
         panels.registers.draw(ui, session);
         panels.stack.draw(ui, session);
         // SAFETY: the platform calls `frame` with the main OpenGL context current.
@@ -606,6 +622,7 @@ pub fn run(options: &RunOptions) -> Outcome {
     );
     let window_path = layout.as_deref().map(window_file);
     let analyzer_path = layout.as_deref().map(analyzer_file);
+    let generator_path = layout.as_deref().map(generator_file);
     let saved = window_path
         .as_ref()
         .and_then(|file| std::fs::read_to_string(file).ok())
@@ -647,6 +664,20 @@ pub fn run(options: &RunOptions) -> Outcome {
         let settings = AnalyzerSettings::parse(&text);
         window.analyzer.load(&settings, &mut window.session);
     }
+    // The stimuli file of `STIMULI`, or the one shown last.
+    if window.session.generator().is_some() {
+        window.generator.follow(&window.session);
+    } else if let Some(file) = generator_path
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("file=").map(PathBuf::from))
+        })
+        .filter(|file| file.exists())
+    {
+        let _ = window.generator.open_file(&file, &DiskFiles, false);
+    }
     window.font_window = FontWindow::new(font.clone());
     window.settings_path = settings_path;
     window.saved_font = font;
@@ -665,6 +696,17 @@ pub fn run(options: &RunOptions) -> Outcome {
             {
                 stderr.push_str(&format!(
                     "warning: the window position is not saved: {error}\n"
+                ));
+            }
+            if let Some(path) = &generator_path
+                && (window.generator.path().exists() || path.exists())
+                && let Err(error) = std::fs::write(
+                    path,
+                    format!("file={}\n", window.generator.path().display()),
+                )
+            {
+                stderr.push_str(&format!(
+                    "warning: the pattern generator's file is not remembered: {error}\n"
                 ));
             }
             let settings = window.analyzer.settings(&window.session);

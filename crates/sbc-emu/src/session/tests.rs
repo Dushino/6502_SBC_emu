@@ -713,3 +713,73 @@ fn a_pin_recorded_from_a_window_is_a_channel_of_the_analyser() {
     session.record_pin(item, "PA0", false).unwrap();
     assert!(session.debugger().analyzer().channels().is_empty());
 }
+
+/// Files in memory for the pattern generator.
+struct StimFiles(Vec<(PathBuf, String)>);
+
+impl FileSource for StimFiles {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.0
+            .iter()
+            .find(|(name, _)| name == path)
+            .map(|(_, text)| text.clone().into_bytes())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "file not found"))
+    }
+}
+
+#[test]
+fn the_pattern_generator_runs_and_its_pins_take_precedence() {
+    use crate::port_window::PortInWindow;
+    use crate::test_support::{headless_context, imgui_lock};
+    use sbc_core::devices::PortIn;
+
+    let setup = setup_with_items(
+        Some("1MHz"),
+        &LOOP,
+        "$8000-$800F VIA\n$8300-$8300 PORT_IN\n",
+    );
+    let mut session = Session::new(setup, Duration::ZERO);
+    let devices = session.pin_devices();
+    assert_eq!(devices.len(), 2);
+    let (via, port) = (devices[0].item, devices[1].item);
+    assert_eq!(session.generator_driven(via), (0, None));
+    let files = StimFiles(vec![(
+        PathBuf::from("/m/clock.stim"),
+        "$device $8000\nCB1 = 0\n".into(),
+    )]);
+    let text = "$device $8000\nPA0 = 0\n$device $8300\nD0 = 1\n$stimulate clock.stim\n#1000000\n";
+    assert_eq!(
+        session
+            .start_generator(Path::new("/m/main.stim"), "PZ = 1\n", &files)
+            .unwrap_err()[0]
+            .to_string(),
+        "main.stim, line 1: no device chosen: write `$device <address>` above, e.g. `$device $8000`"
+    );
+    session
+        .start_generator(Path::new("/m/main.stim"), text, &files)
+        .unwrap();
+    frame_at(&mut session, ms(1));
+    assert_eq!(
+        session.generator_driven(via),
+        (1 << 0 | 1 << 18, Some("main.stim".to_string())),
+        "PA0 and CB1 (from clock.stim)"
+    );
+    assert_eq!(session.generator_driven(port).0, 1);
+
+    // The window of the input port leaves D0 to the generator.
+    let range = sbc_core::address::AddressRange::new(0x8300, 0x8300).unwrap();
+    let mut window = PortInWindow::new(port, range, &PortIn::new());
+    window.open = false;
+    {
+        let _lock = imgui_lock();
+        let mut context = headless_context();
+        let ui = context.frame();
+        window.draw(ui, &mut session);
+        let _ = context.render_legacy();
+    }
+    let levels = session.machine().bus().device(port).unwrap().pin_levels();
+    assert_eq!(levels, 1, "D0 high by the generator, the switches off");
+
+    session.stop_generator();
+    assert_eq!(session.generator_driven(via), (0, None), "released");
+}

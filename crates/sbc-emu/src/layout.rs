@@ -46,6 +46,12 @@ pub fn analyzer_file(layout: &Path) -> PathBuf {
     layout.with_extension("analyzer")
 }
 
+/// The file naming the stimuli file of the pattern generator's window,
+/// next to the layout file `layout` (same name, extension `generator`).
+pub fn generator_file(layout: &Path) -> PathBuf {
+    layout.with_extension("generator")
+}
+
 /// Position and size of the main window on the desktop, in screen pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowGeometry {

@@ -16,6 +16,7 @@ use sbc_core::debugger::{
     PointError, Stop, WatchKind, WatchpointId,
 };
 use sbc_core::formats::{Labels, Segment, parse_com};
+use sbc_core::generator::{Generator, LoadError as StimuliError};
 use sbc_core::machine::{Machine, Pacer, SpeedMeter};
 use sbc_core::serial::{OfflinePorts, SerialPorts};
 
@@ -23,6 +24,7 @@ use crate::controls::Control;
 use crate::status::{
     STOPPED, WAITING, describe_command, describe_stop, format_address, format_cycles, format_speed,
 };
+use crate::stim_table::PinDevice;
 
 /// Wall time given to the emulation in one frame at maximum speed; the rest
 /// of a frame (1/60 s) is left for drawing.
@@ -270,6 +272,80 @@ impl Session {
     /// and the cycle of now).
     pub fn analyzer_and_machine(&mut self) -> (&mut Analyzer, &Machine) {
         (self.debugger.analyzer_mut(), &self.setup.machine)
+    }
+
+    /// The devices with pins, as the pattern generator's table offers
+    /// them.
+    pub fn pin_devices(&self) -> Vec<PinDevice> {
+        self.setup
+            .machine
+            .bus()
+            .devices()
+            .filter(|entry| !entry.device.pin_names().is_empty())
+            .map(|entry| PinDevice {
+                item: entry.item,
+                name: format!("{} ({})", entry.device.name(), entry.range),
+                range: entry.range,
+                pins: entry.device.pin_names(),
+                inputs: entry.device.input_pins(),
+            })
+            .collect()
+    }
+
+    /// Binds the stimuli file `path` with the text `text` (its other files
+    /// read from `files`) to the machine and starts it; replaces a file
+    /// running already. All mistakes come back, by file and line.
+    pub fn start_generator(
+        &mut self,
+        path: &Path,
+        text: &str,
+        files: &dyn FileSource,
+    ) -> Result<(), Vec<StimuliError>> {
+        let read = |path: &Path| -> Result<String, StimuliError> {
+            let error = |message: String| StimuliError {
+                file: path.display().to_string(),
+                line: None,
+                message,
+            };
+            let bytes = files.read(path).map_err(|e| error(e.to_string()))?;
+            String::from_utf8(bytes).map_err(|_| error("not a text file".to_string()))
+        };
+        let clock_hz = self.clock_hz();
+        let machine = &mut self.setup.machine;
+        let generator = Generator::from_text(path, text, &read, machine.bus(), clock_hz)?;
+        machine.set_generator(Some(generator));
+        machine.start_generator();
+        Ok(())
+    }
+
+    /// Stops the pattern generator.
+    pub fn stop_generator(&mut self) {
+        self.setup.machine.stop_generator();
+    }
+
+    /// The pattern generator, if one was loaded (by the window or by
+    /// `STIMULI`).
+    pub fn generator(&self) -> Option<&Generator> {
+        self.setup.machine.generator()
+    }
+
+    /// The pins of the device added as `item` the running pattern
+    /// generator drives (bit n: pin n), with the name of its file; nothing
+    /// while it does not run.
+    pub fn generator_driven(&self, item: ItemId) -> (u64, Option<String>) {
+        let Some(generator) = self.generator().filter(|generator| generator.is_running()) else {
+            return (0, None);
+        };
+        let driven = generator
+            .driven()
+            .iter()
+            .find(|(driven, _)| *driven == item)
+            .map_or(0, |(_, mask)| *mask);
+        let name = generator
+            .path()
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        (driven, name)
     }
 
     /// All devices of the machine, for people (e.g. `6522 VIA

@@ -94,6 +94,7 @@ the file name and line number and the emulator exits with a non-zero exit code.
 | `VGA_SCALE <n>` | Initial size of the VGA window: one VGA pixel is shown as n×n screen pixels, 1 to 8. Optional, default 2. |
 | `LABELS <file>` | Load debugger labels. May be repeated. |
 | `LOAD <file.com> BANK <n>` | Load an Atari `.com` program into RAM bank n. Without `MBANK` in the configuration: `LOAD <file.com>`. May be repeated. |
+| `STIMULI <file>` | The stimuli file the pattern generator starts at power-on (section 9.7). Optional, at most once; a mistake in the file is a configuration error. |
 
 ### 4.3 Address-mapped items
 
@@ -680,11 +681,16 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
 - **Outputs:** driving a pin the device drives itself (an output) keeps the
   level until the pin is an input again; driving it to the other level
   gives a warning (section 9.3).
-- **Window** (plan step 28): the file as a table, one row per line, also
-  edited there; load, save, start, stop, restart; the line being carried
-  out; the errors; pins driven by the generator take precedence over clicks
-  in the device windows; a configuration item that starts a file at
-  power-on.
+- **Window** (*View → Pattern generator*): the file as a table, one row
+  per line, also edited there (the command chosen from a list, its pins,
+  operators, conditions and units from lists, values typed); new, open,
+  reload, save, save as; start (again from the first line) and stop; the
+  running files with their lines and what they wait for, the line of the
+  first file marked in the table; the mistakes by file and line. Pins
+  driven by the running generator take precedence over clicks in the device
+  windows (the tooltip names the file). The configuration item `STIMULI`
+  starts a file at power-on and opens the window. The file shown last is
+  remembered per configuration.
 - **Analyser:** changes made by the generator are recorded with the cause
   *by the pattern generator*.
 
@@ -733,9 +739,9 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   Saved for the whole program in the user's settings directory
   (`~/.config/sbc-emu/settings` on Linux).
 - **Layout** (window positions, sizes, docking, the position, size and
-  maximised state of the main window, the VGA scale, and the lanes, buffer
-  size, units and trigger of the logic analyser) is saved per configuration
-  file and
+  maximised state of the main window, the VGA scale, the lanes, buffer
+  size, units and trigger of the logic analyser, and the file of the
+  pattern generator's window) is saved per configuration file and
   restored at the next start. The layout files are kept in the
   user's settings directory (`~/.config/sbc-emu/layouts/` on Linux), not
   next to the configuration.

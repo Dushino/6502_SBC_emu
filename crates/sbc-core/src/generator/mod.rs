@@ -187,6 +187,8 @@ pub struct ProcessView {
     /// What it does, e.g. `waiting until cycle 1234` or `waiting for CA2
     /// fall`.
     pub doing: String,
+    /// It runs the first file (the one started).
+    pub first: bool,
 }
 
 /// The pattern generator: bound files and the running ones.
@@ -598,6 +600,7 @@ impl Generator {
                     file: file.name.clone(),
                     line,
                     doing,
+                    first: process.file == 0,
                 }
             })
             .collect()

@@ -233,6 +233,7 @@ struct Collector<'p> {
     labels: Vec<Located<ConfigPath>>,
     loads: Vec<Located<LoadItem>>,
     items: Vec<Located<MapItem>>,
+    stimuli: Option<Located<ConfigPath>>,
 }
 
 impl Collector<'_> {
@@ -304,9 +305,14 @@ impl Collector<'_> {
                 });
                 Ok(())
             }
+            "STIMULI" => {
+                let file = self.config_path(cursor.path()?);
+                cursor.expect_end()?;
+                set_once(&mut self.stimuli, "STIMULI", file, line)
+            }
             _ => Err(format!(
-                "unknown item `{keyword}`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD \
-                 or an address range"
+                "unknown item `{keyword}`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, \
+                 STIMULI or an address range"
             )),
         }
     }
@@ -465,6 +471,7 @@ pub fn parse_config(text: &str, file: &Path) -> Result<Config, ConfigError> {
         labels: Vec::new(),
         loads: Vec::new(),
         items: Vec::new(),
+        stimuli: None,
     };
     for (index, raw) in text.lines().enumerate() {
         let content = strip_comment(raw).trim();
@@ -501,5 +508,6 @@ pub fn parse_config(text: &str, file: &Path) -> Result<Config, ConfigError> {
         labels: collector.labels,
         loads: collector.loads,
         items: collector.items,
+        stimuli: collector.stimuli,
     })
 }

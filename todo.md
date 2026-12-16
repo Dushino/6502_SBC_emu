@@ -14,11 +14,38 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-11 (pin points) by the author
 - [ ] Manual check UI-12 (logic analyser) by the author; for its steps 11-12 install GTKWave
       and PulseView (setup guide, section 11)
+- [ ] Manual check UI-13 (pattern generator) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
 
-- [ ] Requirement (author, 2026-12-16): a multi-channel logic analyser and a multi-channel
+- [ ] Requirement (author, 2026-12-16): a label whose value exceeds `$FFFF` gives only a warning
+      and is not stored among the addresses: it may be a constant such as the CPU clock, e.g.
+      `al 5D75C8 .CPU_FREQ` (6,125,000) in `~/src/Ex65C02SBC/bios/out/bios.lbl`, line 24.
+      Now `parse_labels` refuses the whole label file with the error "address $5D75C8 of
+      `CPU_FREQ` exceeds $FFFF"
+
+## Environment
+
+_Nothing pending._
+
+## Open questions
+
+- [ ] W65C51N transmitter interrupt (command bits 2-3 = `01`): not emulated now, because the
+      real chip cannot be used with it. Should the emulator warn when a program enables it?
+
+## Deferred
+
+- [ ] RIOT: decide between 6530 (RRIOT with mask ROM) and 6532 (RAM-I/O-Timer), then specify and
+      implement it (listed for completeness; much later)
+
+## Bugs
+
+_None open._
+
+## Done
+
+- [x] Requirement (author, 2026-12-16): a multi-channel logic analyser and a multi-channel
       pattern generator for fast and more complex waveforms of the peripherals (plan steps
       25-28). Decided after the proposal:
   - analyser first, then the generator;
@@ -54,42 +81,22 @@ Every new bug or requirement is written here first and only then worked on.
         `output_pins` for all devices; exact cycles inside instructions; the events
         break, error and driving an output; `Origin::Generator` and the analyser's
         `Cause::Generator`. No window yet
-  - [ ] For step 28: the `PORT_IN` window sets the port from its switches every frame, so it
-        would undo the generator's levels; the windows must leave the pins driven by the
-        generator (`Generator::driven`) alone and say so in the tooltip
-  - [ ] Plan step 28: the generator's window
+  - [x] For step 28: the `PORT_IN` window set the port from its switches every frame and
+        would have undone the generator's levels; now the windows leave the pins driven by
+        the running generator alone and say so in the tooltip
+  - [x] Plan step 28: the generator's window (*View → Pattern generator*): the file as a
+        table (commands, pins, operators, conditions and units from lists, values typed;
+        insert, duplicate, move, delete), New / Open / Reload / Save / Save as, Start /
+        Restart / Stop, the running files and the marked line, the mistakes by file and line;
+        `STIMULI <file>` in the configuration (started at power-on, the window opens); the
+        pins driven by the generator take precedence in the device windows; the file shown
+        last remembered per configuration. Manual check UI-13
   - [x] The file format of the generator (author, 2026-12-16): the stimuli file of Microchip
         Studio's AVR simulator (`.stim`: `#` delays, assignments `=`, `|=`, `&=`, `^=`,
         `$repeat` / `$endrep`, `$break`, `$stimulate`, `//` comments), one command per line, so
         one line is one row of the table; extended by a device selection, waiting for an edge
         of an output, time units of the delays and an endless repeat. The format, the
         extensions and the differences from the original must be documented carefully
-
-- [ ] Requirement (author, 2026-12-16): a label whose value exceeds `$FFFF` gives only a warning
-      and is not stored among the addresses: it may be a constant such as the CPU clock, e.g.
-      `al 5D75C8 .CPU_FREQ` (6,125,000) in `~/src/Ex65C02SBC/bios/out/bios.lbl`, line 24.
-      Now `parse_labels` refuses the whole label file with the error "address $5D75C8 of
-      `CPU_FREQ` exceeds $FFFF"
-
-## Environment
-
-_Nothing pending._
-
-## Open questions
-
-- [ ] W65C51N transmitter interrupt (command bits 2-3 = `01`): not emulated now, because the
-      real chip cannot be used with it. Should the emulator warn when a program enables it?
-
-## Deferred
-
-- [ ] RIOT: decide between 6530 (RRIOT with mask ROM) and 6532 (RAM-I/O-Timer), then specify and
-      implement it (listed for completeness; much later)
-
-## Bugs
-
-_None open._
-
-## Done
 
 - [x] Bug report (author, 2026-12-16): "non-exhaustive patterns: `Stop::Pin` not covered" in
       `status.rs`, `describe_stop`. Not in the code: `describe_stop` covers `Stop::Pin`, the

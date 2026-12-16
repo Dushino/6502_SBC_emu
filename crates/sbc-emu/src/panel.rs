@@ -103,6 +103,27 @@ pub fn edit_field<T>(ui: &Ui, id: &str, editing: &mut Editing<T>, width: f32) ->
     }
 }
 
+/// Draws the input field of a cell being edited as free text (upper and
+/// lower case kept), `width` pixels wide.
+pub fn edit_text_field<T>(ui: &Ui, id: &str, editing: &mut Editing<T>, width: f32) -> Input {
+    if std::mem::take(&mut editing.focus) {
+        ui.set_keyboard_focus_here();
+    }
+    ui.set_next_item_width(width);
+    let done = ui
+        .input_text(format!("##{id}"), &mut editing.text)
+        .enter_returns_true(true)
+        .auto_select_all(true)
+        .build();
+    if done {
+        Input::Done
+    } else if ui.is_item_deactivated() {
+        Input::Cancelled
+    } else {
+        Input::Typing
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

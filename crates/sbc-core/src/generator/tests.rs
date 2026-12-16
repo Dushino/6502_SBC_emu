@@ -273,7 +273,8 @@ fn a_wait_for_a_level_that_is_there_goes_on_at_once() {
         [ProcessView {
             file: "main.stim".to_string(),
             line: Some(3),
-            doing: "waiting for PA0 low".to_string()
+            doing: "waiting for PA0 low".to_string(),
+            first: true
         }]
     );
 }
@@ -303,6 +304,7 @@ fn stimulate_runs_another_file_at_the_same_time() {
     let running = machine.generator().unwrap().processes(machine.bus());
     assert_eq!(running.len(), 1, "the clock goes on, main.stim ended");
     assert_eq!(running[0].file, "clock.stim");
+    assert!(!running[0].first);
 }
 
 #[test]

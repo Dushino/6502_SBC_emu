@@ -125,7 +125,7 @@ impl PiaWindow {
         };
         let debugger = session.debugger();
         for port in &mut ports {
-            port.mark(debugger, *item);
+            port.mark(session, *item);
         }
         let irq_watches = ["IRQA", "IRQB"].map(|name| pin_watch::marks_at(debugger, *item, name));
         panel::window(ui, key, open).build(|| {

@@ -7,6 +7,7 @@ use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
 use crate::devices::{Acia, Cia, Pia, PortIn, PortOut, Via};
 use crate::formats::{Labels, parse_com, parse_font, parse_labels, rom_content};
+use crate::generator::Generator;
 use crate::machine::Machine;
 use crate::serial::{SerialPorts, TerminalLink};
 
@@ -256,7 +257,27 @@ pub fn power_on(
         labels.merge(&parsed);
     }
 
-    let machine = Machine::new(config.cpu, bus);
+    let mut machine = Machine::new(config.cpu, bus);
+
+    // The pattern generator starts at power-on.
+    if let Some(stimuli) = &config.stimuli {
+        let clock_hz = config.clock_hz.unwrap_or(NOMINAL_CLOCK_HZ);
+        let generator = Generator::load(&stimuli.value.resolved, files, machine.bus(), clock_hz)
+            .map_err(|errors| {
+                let errors: Vec<String> = errors.iter().map(ToString::to_string).collect();
+                config_error(
+                    Some(stimuli.line),
+                    format!(
+                        "stimuli file `{}`: {}",
+                        stimuli.value.written,
+                        errors.join("; ")
+                    ),
+                )
+            })?;
+        machine.set_generator(Some(generator));
+        machine.start_generator();
+    }
+
     Ok(MachineSetup {
         machine,
         config,
@@ -381,6 +402,13 @@ pub fn summary(setup: &MachineSetup) -> String {
         );
     }
     let _ = writeln!(text, "Labels:        {}", setup.labels.len());
+    if let Some(stimuli) = &config.stimuli {
+        let _ = writeln!(
+            text,
+            "Stimuli:       {} (started at power-on)",
+            stimuli.value.written
+        );
+    }
     let bus = setup.machine.bus();
     let reset = u16::from_le_bytes([bus.peek(vectors::RESET), bus.peek(vectors::RESET + 1)]);
     let _ = writeln!(text, "Reset vector:  ${reset:04X}");

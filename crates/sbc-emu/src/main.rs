@@ -11,6 +11,7 @@ mod disassembly_panel;
 mod file_browser;
 mod font_window;
 mod fonts;
+mod generator_window;
 mod label_field;
 mod layout;
 mod load_dialog;
@@ -30,6 +31,7 @@ mod registers_panel;
 mod session;
 mod stack_panel;
 mod status;
+mod stim_table;
 #[cfg(test)]
 mod test_support;
 mod trace_panel;
