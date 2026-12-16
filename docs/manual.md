@@ -229,6 +229,9 @@ LABELS ../BIOS/out/bios.lbl
   ROM is rejected.
 - Order: the `LOAD` items of the configuration first, then the `--load`
   arguments.
+- While the emulator runs, *File → Load program...* loads one more program
+  (section 3.7). A power cycle loads the programs of the configuration and
+  the command line again, not those loaded through the dialog.
 
 ### 2.6 Labels
 
@@ -259,6 +262,8 @@ maximum speed without it.
 | NMI | | One NMI. |
 | IRQ | | The IRQ line is active while the button is held. |
 | Maximum speed | | Runs as fast as the computer can instead of in real time. Only with `CLOCK`; without it the emulator always runs at maximum speed. |
+| File → Load program... | Ctrl+O | Opens the dialog for loading a program (section 3.7); only while paused. |
+| File → Power cycle | Ctrl+Shift+F5 | Switches the machine off and on, reading all files again (section 3.7). |
 | File → Quit | Ctrl+Q | Ends the emulator, like closing the window. |
 
 The buttons that make no sense at the moment are greyed out: while the
@@ -284,8 +289,9 @@ empties the list; it keeps the last 1000 messages.
 
 Under *Stops and warnings* every event can be set to write a message and to
 stop the program after the instruction that caused it. An undocumented or
-reserved opcode always stops. The defaults: messages for everything except
-`BRK`, no stops.
+reserved opcode always stops. *Loading failed* (a program or a power cycle,
+section 3.7) is not caused by the program and never stops it. The defaults:
+messages for everything except `BRK`, no stops.
 
 ### 3.4 Debugger panels
 
@@ -405,3 +411,48 @@ latch, timer 2 counter, SR, ACR, PCR, IFR, IER).
 **MBANK.** The selected bank and the number of banks, the address of the
 register and of the window, and the banks in a row with the selected one in
 brackets.
+
+### 3.7 Loading a program and power cycle
+
+**File → Load program...** (Ctrl+O, only while paused) opens a window with
+a file browser:
+
+- Above: *Up* and the directory shown. Type a directory or a file (absolute,
+  or relative to the directory shown) and press Enter: a directory is
+  opened, a file is loaded.
+- The list: the directories (ending with `/`) and the programs (`.com`,
+  `.xex`, in any case) of the directory; hidden files (starting with `.`)
+  are left out. *All files* shows the other files too. Double-click a
+  directory to open it; click a file to select it, double-click it to load
+  it.
+- *File*: the name of the file to load; Enter or *Load* loads it.
+- *Bank* (only with `MBANK`): the RAM bank the program goes to; the bank
+  selected now is offered.
+
+The program is loaded as described in section 2.5 and is not started: set
+the PC in the *Registers* panel and run it. If it cannot be loaded (e.g. a
+segment touches ROM), nothing is loaded, the dialog shows why and the
+*Messages* panel gets the message too; the dialog stays open. The window can
+stay open while the program runs (to pause it with F6), but loading waits
+for the pause. The dialog first shows the directory of the configuration
+file, later the directory where it was last.
+
+**File → Power cycle** (Ctrl+Shift+F5) switches the machine off and on, as
+after rebuilding the BIOS:
+
+- The configuration file is read again, with every file it and the command
+  line name (ROM, fonts, labels, programs); the serial devices are opened
+  again. RAM and video RAM are as at power-on, the CPU is reset, and the
+  machine runs.
+- Breakpoints, watchpoints, the settings of the stops and warnings and the
+  messages stay; breakpoints and watchpoints set at labels take the new
+  addresses of the labels. The trace is emptied, the stopwatch starts at 0.
+  Programs loaded through the dialog are gone.
+- The peripheral windows follow the new machine; whether they are shown, the
+  VGA scale and the terminal text stay.
+- If a file is missing or the configuration has an error, nothing changes:
+  the machine runs on as before. A window tells why, and so does the
+  *Messages* panel.
+- If only a serial device cannot be opened (e.g. the USB adapter is not
+  plugged in), the machine is powered on without it: its ACIA window says
+  *not connected*, until a power cycle finds the device again.

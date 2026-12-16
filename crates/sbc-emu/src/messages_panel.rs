@@ -146,11 +146,14 @@ fn draw_settings(ui: &Ui, debugger: &mut Debugger) {
         ui.table_next_row();
         ui.table_next_column();
         ui.text(event.description());
-        let _disabled = ui.begin_disabled_with_cond(event.always_stops());
+        let fixed = ui.begin_disabled_with_cond(event.always_stops());
         ui.table_next_column();
         let mut changed = ui.checkbox(format!("##message{index}"), &mut message);
         ui.table_next_column();
-        changed |= ui.checkbox(format!("##stop{index}"), &mut stop);
+        if event.can_stop() {
+            changed |= ui.checkbox(format!("##stop{index}"), &mut stop);
+        }
+        drop(fixed);
         if changed {
             debugger
                 .settings_mut()

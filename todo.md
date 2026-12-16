@@ -6,7 +6,8 @@ Every new bug or requirement is written here first and only then worked on.
 ## Next steps
 
 - [ ] Manual check UI-4 (peripheral windows) by the author
-- [ ] Step 19 of the plan: *Load program* dialog and power cycle
+- [ ] Manual check UI-5 (loading a program, power cycle) and SER-1 steps 5-7 by the author
+- [ ] Step 20 of the plan: first run with the real BIOS and ESP32
 
 ## Requirements
 
@@ -19,6 +20,9 @@ Every new bug or requirement is written here first and only then worked on.
       (the BIOS and the test ROM wait with WAI between interrupts), and the speed changes every
       frame. Possible remedies: refresh the status texts a few times per second, show the WAI
       state as the share of time spent waiting.
+- [ ] The VGA4 picture need not be made anew every frame, only after the text, the colours
+      (attributes) or the font changed. (Author, 2026-12-16.) Now `Vga::render` and the texture
+      upload run in every frame while the window is shown.
 
 ## Environment
 
@@ -48,6 +52,22 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 19: *File → Load program...* (Ctrl+O, only while paused): a file browser drawn
+      with Dear ImGui (`file_browser`, `load_dialog`) with the bank; *File → Power cycle*
+      (Ctrl+Shift+F5): reads the configuration and all files again, opens the serial devices
+      again; the peripheral windows follow the new machine
+  - [x] A serial device can be open only once: the new machine is first built without serial
+        devices (`OfflinePorts`), so an error keeps the old machine; then the old machine closes
+        its devices and the new one opens them. A device that cannot be opened leaves its ACIA
+        unconnected (`OfflineLink`) until the next power cycle
+  - [x] Errors of loading and power cycles are messages too (specification 12): new event
+        *Loading failed*, which never stops the program
+  - [x] Found while drawing: a popup wider than the main window becomes a desktop window of its
+        own (the long error of a power cycle was not visible in the screenshot); the text is
+        wrapped
+  - [x] Found while designing the browser: if a click opened a directory, the second click of a
+        double click would hit an entry of the new directory and could load a file there;
+        directories open by a double click
 - [x] Plan step 18: peripheral windows of the G3 machine: VGA display with its scale, ACIA
       registers and terminal, VIA pins as in the mockup (clickable inputs, `Via::port_a_input`,
       `port_b_input`), registers and IRQ, `MBANK` window; *View* menu; shortcuts also while

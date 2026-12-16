@@ -1,8 +1,6 @@
 //! The windows of the peripherals (specification, section 7.1): one for
 //! every ACIA and VIA of the machine, the VGA display and the bank switch.
 
-use std::error::Error;
-
 use dear_imgui_rs::{Ui, WindowKey};
 use sbc_core::config::MapItem;
 use sbc_core::devices::{Acia, Via};
@@ -88,20 +86,39 @@ impl Peripherals {
         }
     }
 
-    /// Creates what the windows need from OpenGL.
+    /// The windows for the machine after a power cycle: its devices are
+    /// new, and the configuration may have changed. What the user set
+    /// stays for the windows still there: whether they are shown, the VGA
+    /// scale, the terminal text.
     ///
     /// # Safety
     ///
     /// The main OpenGL context must be current.
-    pub unsafe fn start(&mut self, gl: &glow::Context) -> Result<(), Box<dyn Error>> {
-        if let Some(window) = &mut self.vga {
+    pub unsafe fn renew(&mut self, gl: &glow::Context, session: &Session) {
+        let mut new = Self::new(session);
+        match (self.vga.take(), &mut new.vga) {
+            (Some(old), Some(window)) => *window = old,
             // SAFETY: guaranteed by the caller.
-            unsafe { window.start(gl)? };
+            (Some(mut old), None) => unsafe { old.stop(gl) },
+            (None, _) => {}
         }
-        Ok(())
+        for window in &mut new.acias {
+            if let Some(index) = self.acias.iter().position(|old| old.key() == window.key()) {
+                window.keep_from(self.acias.swap_remove(index));
+            }
+        }
+        for window in &mut new.vias {
+            if let Some(old) = self.vias.iter().find(|old| old.key() == window.key()) {
+                window.open = old.open;
+            }
+        }
+        if let (Some(window), Some(old)) = (&mut new.mbank, &self.mbank) {
+            window.open = old.open;
+        }
+        *self = new;
     }
 
-    /// Frees what [`Peripherals::start`] created.
+    /// Frees what the windows took from OpenGL.
     ///
     /// # Safety
     ///

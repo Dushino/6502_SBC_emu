@@ -2,8 +2,6 @@
 //! VGA4, drawn every frame from its video RAM and scaled by an integer
 //! factor (`VGA_SCALE`, changeable in the window).
 
-use std::error::Error;
-
 use dear_imgui_rs::{Ui, WindowKey};
 use glow::HasContext;
 use sbc_core::config::MAX_VGA_SCALE;
@@ -25,7 +23,10 @@ pub struct VgaWindow {
     pub open: bool,
     key: WindowKey,
     scale: u32,
+    /// Made when the window is first drawn.
     texture: Option<glow::Texture>,
+    /// Why the texture could not be made.
+    error: Option<String>,
     rgba: Vec<u8>,
 }
 
@@ -37,6 +38,7 @@ impl VgaWindow {
             key: panel::key("vga", "VGA4 (320 x 240)"),
             scale: scale.clamp(1, MAX_VGA_SCALE),
             texture: None,
+            error: None,
             rgba: vec![0; WIDTH * HEIGHT * 4],
         }
     }
@@ -44,17 +46,6 @@ impl VgaWindow {
     /// Its identity in the layout.
     pub fn key(&self) -> &WindowKey {
         &self.key
-    }
-
-    /// Creates the texture of the picture.
-    ///
-    /// # Safety
-    ///
-    /// The main OpenGL context must be current.
-    pub unsafe fn start(&mut self, gl: &glow::Context) -> Result<(), Box<dyn Error>> {
-        // SAFETY: guaranteed by the caller.
-        self.texture = Some(unsafe { platform::create_texture(gl, WIDTH, HEIGHT)? });
-        Ok(())
     }
 
     /// Deletes the texture.
@@ -78,20 +69,29 @@ impl VgaWindow {
         if !self.open {
             return;
         }
+        if self.texture.is_none() && self.error.is_none() {
+            // SAFETY: guaranteed by the caller of `draw`.
+            match unsafe { platform::create_texture(gl, WIDTH, HEIGHT) } {
+                Ok(texture) => self.texture = Some(texture),
+                Err(error) => self.error = Some(format!("the picture cannot be shown: {error}")),
+            }
+        }
         let Self {
             open,
             key,
             scale,
             texture,
+            error,
             rgba,
         } = self;
-        let Some(texture) = *texture else {
-            return;
-        };
         let Some(vga) = session.machine().bus().vga() else {
             return;
         };
         panel::window(ui, key, open).build(|| {
+            let Some(texture) = *texture else {
+                ui.text_wrapped(error.as_deref().unwrap_or_default());
+                return;
+            };
             ui.set_next_item_width(120.0);
             ui.slider("Scale", scale, 1, MAX_VGA_SCALE);
             vga.render(rgba);

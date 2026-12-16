@@ -31,11 +31,14 @@ pub enum Event {
     AciaUnsupportedSettings,
     /// The serial device failed, e.g. the USB adapter was unplugged.
     SerialDeviceError,
+    /// A file could not be loaded by the user interface (*Load program*,
+    /// power cycle); the program caused nothing, so it never stops.
+    LoadFailed,
 }
 
 impl Event {
     /// All events, in the order of the specification.
-    pub const ALL: [Event; 8] = [
+    pub const ALL: [Event; 9] = [
         Event::InvalidOpcode,
         Event::Stp,
         Event::AciaTransmitOverrun,
@@ -44,6 +47,7 @@ impl Event {
         Event::UnmappedAccess,
         Event::RomWrite,
         Event::Brk,
+        Event::LoadFailed,
     ];
 
     /// Description for the settings, e.g. `"BRK executed"`.
@@ -59,12 +63,19 @@ impl Event {
                 "ACIA line settings not supported by the serial device"
             }
             Event::SerialDeviceError => "Serial device error (e.g. disconnected)",
+            Event::LoadFailed => "Loading failed (Load program, power cycle)",
         }
     }
 
     /// Whether the event stops the program whatever the settings.
     pub fn always_stops(self) -> bool {
         self == Event::InvalidOpcode
+    }
+
+    /// Whether the event can stop the program: not when the program did
+    /// not cause it.
+    pub fn can_stop(self) -> bool {
+        self != Event::LoadFailed
     }
 
     fn index(self) -> usize {
@@ -84,7 +95,7 @@ pub struct EventSetting {
 /// The setting of every event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventSettings {
-    settings: [EventSetting; 8],
+    settings: [EventSetting; Event::ALL.len()],
 }
 
 impl Default for EventSettings {
@@ -95,7 +106,7 @@ impl Default for EventSettings {
             settings: [EventSetting {
                 message: true,
                 stop: false,
-            }; 8],
+            }; Event::ALL.len()],
         };
         settings.set(
             Event::Brk,
@@ -122,7 +133,7 @@ impl EventSettings {
     }
 
     /// Changes the setting of `event`. An event that always stops keeps
-    /// its message and its stop.
+    /// its message and its stop; one that cannot stop never stops.
     pub fn set(&mut self, event: Event, setting: EventSetting) {
         self.settings[event.index()] = if event.always_stops() {
             EventSetting {
@@ -130,7 +141,10 @@ impl EventSettings {
                 stop: true,
             }
         } else {
-            setting
+            EventSetting {
+                stop: setting.stop && event.can_stop(),
+                ..setting
+            }
         };
     }
 }
@@ -149,6 +163,8 @@ pub enum Detail {
         /// The address.
         address: u16,
     },
+    /// A text, e.g. why a file could not be loaded.
+    Text(String),
     /// A warning of a device.
     Device {
         /// The configuration item of the device.
@@ -212,7 +228,7 @@ impl Message {
                 },
                 _,
             ) => format!("write to ${address:04X}, where nothing is connected"),
-            (Detail::Device { text, .. }, _) => text.clone(),
+            (Detail::Device { text, .. } | Detail::Text(text), _) => text.clone(),
             (Detail::None, Event::Stp) => "STP: the CPU is stopped until reset".to_string(),
             (Detail::None, _) => self.event.description().to_string(),
         }
@@ -376,6 +392,35 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_load_never_stops() {
+        let mut settings = EventSettings::default();
+        assert_eq!(
+            settings.get(Event::LoadFailed),
+            EventSetting {
+                message: true,
+                stop: false
+            },
+            "a message by default"
+        );
+        settings.set(
+            Event::LoadFailed,
+            EventSetting {
+                message: false,
+                stop: true,
+            },
+        );
+        assert_eq!(
+            settings.get(Event::LoadFailed),
+            EventSetting {
+                message: false,
+                stop: false
+            }
+        );
+        assert!(!Event::LoadFailed.can_stop());
+        assert!(Event::Brk.can_stop() && Event::InvalidOpcode.can_stop());
+    }
+
+    #[test]
     fn every_event_is_listed_once_with_a_description() {
         for event in Event::ALL {
             assert_eq!(Event::ALL.iter().filter(|&&e| e == event).count(), 1);
@@ -424,6 +469,13 @@ mod tests {
                     },
                 ),
                 "6551 ACIA $8100-$81FF: overrun",
+            ),
+            (
+                message(
+                    Event::LoadFailed,
+                    Detail::Text("program `a.com`: not found".to_string()),
+                ),
+                "program `a.com`: not found",
             ),
         ];
         for (message, text) in cases {

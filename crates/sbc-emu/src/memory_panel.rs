@@ -137,6 +137,10 @@ impl MemoryPanel {
                 }
             }
             let names = view_names(session.machine().bus().bank_count());
+            if *view >= names.len() {
+                // The bank is gone (a power cycle with a changed configuration).
+                *view = 0;
+            }
             if names.len() > 1 {
                 ui.same_line();
                 ui.set_next_item_width(110.0);

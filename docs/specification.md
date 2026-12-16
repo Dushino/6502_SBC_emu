@@ -441,6 +441,7 @@ decided much later (section 14).
 | Access to an unmapped address | warning, stop optional |
 | Write to ROM (outside the VGA areas) | warning, stop optional |
 | `BRK` executed | runs normally, stop optional |
+| Loading failed (*Load program*, power cycle) | message; never stops (the program did not cause it) |
 
 Warnings are written to the **messages** panel with the PC, the address and
 the cycle count.
@@ -508,8 +509,12 @@ the cycle count.
 - **Three ways to load:**
   1. command line `--load <file.com>:<bank>`,
   2. configuration file `LOAD <file.com> BANK <n>`,
-  3. GUI: *File → Load program…* with a file dialog and a bank selection;
-     allowed while the emulation is paused.
+  3. GUI: *File → Load program…* (Ctrl+O) with a file dialog and a bank
+     selection; allowed while the emulation is paused. The dialog is a
+     window of its own (not modal), so the program can be paused while it
+     is open; it lists directories and `.com` / `.xex` files (optionally
+     all files) and remembers its directory while the emulator runs. A
+     program loaded this way is not loaded again by a power cycle.
 - Programs from the configuration file are loaded first, then those from the
   command line, both at power-on before the CPU reset.
 
@@ -532,15 +537,20 @@ the cycle count.
   Reset.
 - **Keyboard shortcuts** as in common debuggers: F5 run, F6 pause, F11 step
   into, F10 step over, Shift+F11 step out, Ctrl+F10 run to cursor, F9 toggle
-  breakpoint, Ctrl+Q quit. Run to cursor in the `MBANK` window stops in the
-  bank the disassembly shows (the selected one). The shortcuts work also
-  while typing into a field, e.g. the terminal.
-- **Power cycle** (*File → Power cycle*): reloads ROM files, labels and
-  programs from the configuration and the command line, initialises RAM and
-  video RAM as at power-on and resets the machine. Use it after rebuilding the
-  BIOS. Breakpoints, watchpoints, event settings and messages stay;
+  breakpoint, Ctrl+O load program, Ctrl+Shift+F5 power cycle (as "restart"
+  in common debuggers), Ctrl+Q quit. Run to cursor in the `MBANK` window
+  stops in the bank the disassembly shows (the selected one). The shortcuts
+  work also while typing into a field, e.g. the terminal.
+- **Power cycle** (*File → Power cycle*, Ctrl+Shift+F5): reloads ROM files,
+  labels and programs from the configuration and the command line,
+  initialises RAM and video RAM as at power-on and resets the machine. Use it
+  after rebuilding the BIOS. Breakpoints, watchpoints, event settings and messages stay;
   breakpoints and watchpoints set at labels take their new addresses. The
-  trace is emptied and the stopwatch starts at 0.
+  trace is emptied and the stopwatch starts at 0. The configuration file is
+  read again too, so changes to it take effect. If anything but a serial
+  device fails, nothing changes and the machine runs on; if only a serial
+  device cannot be opened, the machine is powered on with that ACIA not
+  connected. Both are shown in a window and in the messages panel.
 - Closing the main window ends the emulator.
 
 ## 12. Messages and errors

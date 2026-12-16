@@ -9,7 +9,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// Rates of the 6551 baud-rate generator that USB serial adapters support
@@ -220,6 +220,50 @@ pub struct NoSerialPorts;
 impl SerialPorts for NoSerialPorts {
     fn open(&self, _path: &Path, _fixed_baud: Option<u32>) -> Result<Box<dyn SerialLink>, String> {
         Err("serial devices are not available here".to_string())
+    }
+}
+
+/// Serial devices left unconnected: every open succeeds with an
+/// [`OfflineLink`]. A power cycle builds the new machine with it first, to
+/// check everything else while the old machine still holds the devices
+/// (a serial device can be open only once).
+pub struct OfflinePorts;
+
+impl SerialPorts for OfflinePorts {
+    fn open(&self, path: &Path, _fixed_baud: Option<u32>) -> Result<Box<dyn SerialLink>, String> {
+        Ok(Box::new(OfflineLink {
+            path: path.to_path_buf(),
+        }))
+    }
+}
+
+/// The link of a serial device that is not connected: what the ACIA sends
+/// is lost, nothing is received.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfflineLink {
+    path: PathBuf,
+}
+
+impl OfflineLink {
+    /// The serial device of the configuration.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl SerialLink for OfflineLink {
+    fn send(&mut self, _byte: u8) {}
+
+    fn receive(&mut self) -> Option<u8> {
+        None
+    }
+
+    fn configure(&mut self, _settings: LineSettings) -> Option<String> {
+        None
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
     }
 }
 
@@ -472,5 +516,21 @@ mod tests {
             buffer.total_output(),
             TerminalBuffer::OUTPUT_LIMIT as u64 + 10
         );
+    }
+
+    #[test]
+    fn offline_ports_connect_nothing() {
+        let mut link = OfflinePorts
+            .open(Path::new("/dev/ttyUSB7"), Some(9600))
+            .expect("always opens");
+        link.send(b'A');
+        assert_eq!(link.receive(), None);
+        assert_eq!(
+            link.configure(settings(0x0F, 8, Parity::None, StopBits::One)),
+            None
+        );
+        assert_eq!(link.take_error(), None);
+        let offline = link.as_any().downcast_ref::<OfflineLink>().unwrap();
+        assert_eq!(offline.path(), Path::new("/dev/ttyUSB7"));
     }
 }

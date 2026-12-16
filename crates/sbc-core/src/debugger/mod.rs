@@ -425,6 +425,14 @@ impl Debugger {
         }
     }
 
+    /// Reports that the user interface could not load a file (*Load
+    /// program*, power cycle): a message, if set so, at the current PC and
+    /// cycle; the program goes on.
+    pub fn report_load_failure(&mut self, machine: &Machine, text: String) {
+        let pc = machine.cpu().registers().pc;
+        self.report(Event::LoadFailed, pc, machine.cycles(), Detail::Text(text));
+    }
+
     /// Writes a message for `event` if set so; returns whether it stops.
     fn report(&mut self, event: Event, pc: u16, cycle: u64, detail: Detail) -> bool {
         let setting = self.settings.get(event);

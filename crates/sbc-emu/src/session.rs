@@ -2,16 +2,21 @@
 //! timing of every frame (decision D3: one thread). Nothing here draws, so
 //! it is tested with simulated time.
 
+use std::path::Path;
 use std::time::Duration;
 
 use sbc_core::bus::{Device, ItemId, LoadError};
-use sbc_core::config::{Config, MachineSetup, NOMINAL_CLOCK_HZ};
+use sbc_core::config::{
+    Config, DeviceKind, FileSource, LoadedProgram, MachineSetup, MapItem, NOMINAL_CLOCK_HZ,
+    StartupOptions, power_on,
+};
 use sbc_core::cpu::{Halt, Registers};
 use sbc_core::debugger::{
     BreakpointId, Command, Debugger, Location, PointError, Stop, WatchKind, WatchpointId,
 };
-use sbc_core::formats::{Labels, Segment};
+use sbc_core::formats::{Labels, Segment, parse_com};
 use sbc_core::machine::{Machine, Pacer, SpeedMeter};
+use sbc_core::serial::{OfflinePorts, SerialPorts};
 
 use crate::controls::Control;
 use crate::status::{describe_command, describe_stop, format_address, format_cycles, format_speed};
@@ -37,6 +42,34 @@ pub struct StatusLine {
     pub speed: Option<String>,
     /// The CPU's own halt (`WAI`, `STP`), if any.
     pub cpu: Option<&'static str>,
+}
+
+/// Why a power cycle did not fully succeed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PowerCycleError {
+    /// Why, for people: the file (and line of the configuration) and the
+    /// cause.
+    pub message: String,
+    /// The machine was powered on anew all the same: only a serial device
+    /// could not be opened, its ACIA stays unconnected. Otherwise the old
+    /// machine is kept as it was.
+    pub powered_on: bool,
+}
+
+/// Whether the configuration connects an ACIA to a serial device.
+fn uses_serial_devices(config: &Config) -> bool {
+    config.items.iter().any(|item| {
+        matches!(
+            item.value,
+            MapItem::Device {
+                kind: DeviceKind::Acia {
+                    device: Some(_),
+                    ..
+                },
+                ..
+            }
+        )
+    })
 }
 
 /// The machine with its debugger and timing.
@@ -282,9 +315,115 @@ impl Session {
             Control::Reset => self.reset(now),
             Control::Nmi => self.setup.machine.trigger_nmi(),
             Control::MaxSpeed => self.set_max_speed(!self.max_speed, now),
-            // They need the cursor of the disassembly: the window does them.
-            Control::RunToCursor | Control::ToggleBreakpoint | Control::Quit => {}
+            // They need the cursor of the disassembly, a dialog, the files
+            // or the window: the window does them.
+            Control::RunToCursor
+            | Control::ToggleBreakpoint
+            | Control::LoadProgram
+            | Control::PowerCycle
+            | Control::Quit => {}
         }
+    }
+
+    /// Switches the machine off and on (specification, section 11): reads
+    /// the configuration and every file it and `options` (the command line)
+    /// name again, initialises RAM and video RAM, opens the serial devices
+    /// and resets; then runs. Breakpoints, watchpoints, event settings and
+    /// messages stay; the trace is emptied, the stopwatch starts at 0.
+    ///
+    /// The new machine is first built without its serial devices: if
+    /// anything fails there, the old machine is kept as it was. Only then
+    /// does the old machine close its serial devices (a device can be open
+    /// only once) and the new one open them; if that fails, the new machine
+    /// runs with the ACIA unconnected. Errors are also written to the
+    /// messages.
+    pub fn power_cycle(
+        &mut self,
+        options: &StartupOptions,
+        files: &dyn FileSource,
+        serial: &dyn SerialPorts,
+        now: Duration,
+    ) -> Result<(), PowerCycleError> {
+        let offline = match power_on(options, files, &OfflinePorts) {
+            Ok(setup) => setup,
+            Err(error) => {
+                let error = PowerCycleError {
+                    message: error.to_string(),
+                    powered_on: false,
+                };
+                self.report_power_cycle_error(&error);
+                return Err(error);
+            }
+        };
+        let needs_serial = uses_serial_devices(&offline.config);
+        // The old machine is dropped here and closes its serial devices.
+        self.setup = offline;
+        let mut result = Ok(());
+        if needs_serial {
+            match power_on(options, files, serial) {
+                Ok(setup) => self.setup = setup,
+                Err(error) => {
+                    result = Err(PowerCycleError {
+                        message: error.to_string(),
+                        powered_on: true,
+                    });
+                }
+            }
+        }
+        self.pacer = self
+            .setup
+            .config
+            .clock_hz
+            .map(|clock_hz| Pacer::new(clock_hz, now, self.setup.machine.cycles()));
+        self.debugger.power_cycled(&self.setup.labels);
+        if let Err(error) = &result {
+            self.report_power_cycle_error(error);
+        }
+        self.start(Command::Run, now);
+        result
+    }
+
+    fn report_power_cycle_error(&mut self, error: &PowerCycleError) {
+        self.debugger.report_load_failure(
+            &self.setup.machine,
+            format!("power cycle: {}", error.message),
+        );
+    }
+
+    /// Loads an Atari `.com` program (*File → Load program*); only while
+    /// paused. `bank` is the RAM bank (`None` without `MBANK`). The program
+    /// is not started. If any segment cannot be loaded, nothing is; the
+    /// error is also written to the messages.
+    pub fn load_program(
+        &mut self,
+        files: &dyn FileSource,
+        path: &Path,
+        bank: Option<u8>,
+    ) -> Result<LoadedProgram, String> {
+        if self.is_running() {
+            return Err("a program can be loaded only while paused".to_string());
+        }
+        let bus = self.setup.machine.bus_mut();
+        let loaded = files
+            .read(path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| parse_com(&bytes).map_err(|error| error.to_string()))
+            .and_then(|segments| {
+                bus.load(&segments, bank)
+                    .map_err(|error| error.to_string())?;
+                Ok(LoadedProgram {
+                    file: path.display().to_string(),
+                    bank,
+                    segments: segments.len(),
+                    bytes: segments.iter().map(|segment| segment.data.len()).sum(),
+                })
+            });
+        loaded.map_err(|message| {
+            let text = format!("program `{}`: {message}", path.display());
+            self.debugger
+                .report_load_failure(&self.setup.machine, text.clone());
+            text
+        })
     }
 
     /// Starts the pacing and the speed measurement again from `now`, e.g.

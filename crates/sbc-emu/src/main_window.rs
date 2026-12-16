@@ -2,38 +2,45 @@
 //! and the dockspace for the panels. Every frame it lets the emulation run
 //! the cycles owed (decision D3), then draws.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{
     Condition, DockLayout, DockLayoutApply, DockSplit, Key, Ui, WindowFlags, WindowKey,
 };
-use sbc_core::config::DiskFiles;
-use sbc_core::config::power_on;
+use sbc_core::config::{DiskFiles, StartupOptions, power_on};
 use sbc_host::HostSerialPorts;
 
 use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
 use crate::controls::{Control, ShortcutKey, control_for_key};
 use crate::disassembly_panel::{DisassemblyPanel, Request};
 use crate::layout::{WindowGeometry, layout_file, settings_home, window_file};
+use crate::load_dialog::LoadDialog;
 use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
 use crate::peripherals::Peripherals;
-use crate::platform::{self, App, PlatformInfo, WindowSettings};
+use crate::platform::{self, App, WindowSettings};
 use crate::points_panel::PointsPanel;
 use crate::registers_panel::RegistersPanel;
-use crate::session::Session;
+use crate::session::{PowerCycleError, Session};
 use crate::stack_panel::StackPanel;
 use crate::trace_panel::TracePanel;
 
 /// The keys of the shortcuts.
-const SHORTCUT_KEYS: [(Key, ShortcutKey); 6] = [
+const SHORTCUT_KEYS: [(Key, ShortcutKey); 7] = [
     (Key::F5, ShortcutKey::F5),
     (Key::F6, ShortcutKey::F6),
     (Key::F9, ShortcutKey::F9),
     (Key::F10, ShortcutKey::F10),
     (Key::F11, ShortcutKey::F11),
+    (Key::O, ShortcutKey::O),
     (Key::Q, ShortcutKey::Q),
 ];
+
+/// Title of the window telling that a power cycle failed.
+const POWER_CYCLE_FAILED: &str = "Power cycle failed";
+/// Width of the text in that window.
+const POPUP_TEXT_WIDTH: f32 = 520.0;
 
 /// The panels of the debugger.
 #[derive(Default)]
@@ -50,10 +57,18 @@ struct Panels {
 /// The main window and its state between frames.
 pub struct MainWindow {
     session: Session,
+    /// The configuration file and the command line, read again by a power
+    /// cycle.
+    startup: StartupOptions,
     /// The clock of the session: times are measured from here.
     started: Instant,
     panels: Panels,
     peripherals: Peripherals,
+    load_dialog: LoadDialog,
+    /// The last power cycle failed; shown until the user closes it.
+    power_cycle_error: Option<PowerCycleError>,
+    /// The window of the error still has to be opened.
+    show_power_cycle_error: bool,
     /// How the default layout is used in the next frame: `IfMissing` until
     /// the first frame when no saved layout existed, `Replace` after *View
     /// → Reset layout*, otherwise `None` (the saved layout is kept).
@@ -70,12 +85,27 @@ pub struct MainWindow {
 }
 
 impl MainWindow {
-    /// The window of `session`, whose times count from `started`;
-    /// `saved_layout` tells whether a saved window layout exists (then the
-    /// default layout is not applied).
-    pub fn new(session: Session, started: Instant, saved_layout: bool) -> Self {
+    /// The window of `session`, started from `startup`, whose times count
+    /// from `started`; `saved_layout` tells whether a saved window layout
+    /// exists (then the default layout is not applied).
+    pub fn new(
+        session: Session,
+        startup: StartupOptions,
+        started: Instant,
+        saved_layout: bool,
+    ) -> Self {
+        // Programs are looked for first next to the configuration.
+        let config_dir = startup
+            .config
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
         Self {
             started,
+            load_dialog: LoadDialog::new(config_dir),
+            startup,
+            power_cycle_error: None,
+            show_power_cycle_error: false,
             peripherals: Peripherals::new(&session),
             panels: Panels::default(),
             apply_layout: (!saved_layout).then_some(DockLayoutApply::IfMissing),
@@ -90,12 +120,20 @@ impl MainWindow {
     }
 
     /// Carries out controls; returns false when the window must close.
-    fn apply(&mut self, controls: &[Control]) -> bool {
+    fn apply(&mut self, gl: &glow::Context, controls: &[Control]) -> bool {
         for &control in controls {
             let now = self.now();
             let cursor = self.panels.disassembly.cursor();
             match control {
                 Control::Quit => return false,
+                Control::LoadProgram => {
+                    if !self.session.is_running() {
+                        self.load_dialog.open(&self.session);
+                    }
+                }
+                // SAFETY: `apply` is called from `frame`, with the main
+                // OpenGL context current.
+                Control::PowerCycle => unsafe { self.power_cycle(gl, now) },
                 Control::RunToCursor => {
                     if let Some(address) = cursor {
                         self.session.run_to(address, now);
@@ -110,6 +148,59 @@ impl MainWindow {
             }
         }
         true
+    }
+
+    /// Switches the machine off and on; the peripheral windows follow the
+    /// new machine.
+    ///
+    /// # Safety
+    ///
+    /// The main OpenGL context must be current.
+    unsafe fn power_cycle(&mut self, gl: &glow::Context, now: Duration) {
+        let result = self
+            .session
+            .power_cycle(&self.startup, &DiskFiles, &HostSerialPorts, now);
+        let powered_on = result
+            .as_ref()
+            .map_or_else(|error| error.powered_on, |()| true);
+        if powered_on {
+            // SAFETY: guaranteed by the caller.
+            unsafe { self.peripherals.renew(gl, &self.session) };
+        }
+        self.show_power_cycle_error = result.is_err();
+        self.power_cycle_error = result.err();
+    }
+
+    /// The window telling why the last power cycle failed.
+    fn draw_power_cycle_error(&mut self, ui: &Ui) {
+        if std::mem::take(&mut self.show_power_cycle_error) {
+            ui.open_popup(POWER_CYCLE_FAILED);
+        }
+        let Some(error) = &self.power_cycle_error else {
+            return;
+        };
+        let mut close = false;
+        ui.modal_popup(POWER_CYCLE_FAILED, || {
+            // Wrapped: a popup wider than the main window would become a
+            // desktop window of its own.
+            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + POPUP_TEXT_WIDTH);
+            ui.text(&error.message);
+            ui.spacing();
+            if error.powered_on {
+                ui.text("The machine was powered on without this serial device;");
+                ui.text("its ACIA is not connected until the next power cycle.");
+            } else {
+                ui.text("Nothing was changed: the machine runs on as before.");
+            }
+            ui.spacing();
+            if ui.button("Close") {
+                ui.close_current_popup();
+                close = true;
+            }
+        });
+        if close {
+            self.power_cycle_error = None;
+        }
     }
 
     /// The default arrangement of the panels: registers and stack on the
@@ -158,10 +249,16 @@ impl MainWindow {
             )
         };
         ui.main_menu_bar(|| {
-            if let Some(_menu) = ui.begin_menu("File")
-                && item(ui, Control::Quit, false)
-            {
-                controls.push(Control::Quit);
+            if let Some(_menu) = ui.begin_menu("File") {
+                for control in [Control::LoadProgram, Control::PowerCycle] {
+                    if item(ui, control, false) {
+                        controls.push(control);
+                    }
+                }
+                ui.separator();
+                if item(ui, Control::Quit, false) {
+                    controls.push(Control::Quit);
+                }
             }
             if let Some(_menu) = ui.begin_menu("Run") {
                 for control in [Control::Run, Control::Pause] {
@@ -344,15 +441,6 @@ fn shortcuts(ui: &Ui) -> Vec<Control> {
 }
 
 impl App for MainWindow {
-    fn start(
-        &mut self,
-        gl: &glow::Context,
-        _info: &PlatformInfo,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        // SAFETY: the platform calls `start` with the main OpenGL context current.
-        unsafe { self.peripherals.start(gl) }
-    }
-
     fn stop(&mut self, gl: &glow::Context) {
         // SAFETY: the platform calls `stop` with the main OpenGL context current.
         unsafe { self.peripherals.stop(gl) };
@@ -366,7 +454,7 @@ impl App for MainWindow {
             self.session.restart_timing(Duration::ZERO);
         }
         // Keys first, so that a step starts in this frame.
-        if !self.apply(&shortcuts(ui)) {
+        if !self.apply(gl, &shortcuts(ui)) {
             return false;
         }
         let started = self.started;
@@ -399,8 +487,10 @@ impl App for MainWindow {
             Some(Request::ToggleBreakpoint) => controls.push(Control::ToggleBreakpoint),
             None => {}
         }
+        self.load_dialog.draw(ui, &mut self.session);
+        self.draw_power_cycle_error(ui);
         self.about(ui);
-        self.apply(&controls)
+        self.apply(gl, &controls)
     }
 }
 
@@ -444,7 +534,12 @@ pub fn run(options: &RunOptions) -> Outcome {
         .layout_file
         .as_ref()
         .is_some_and(|file| file.exists());
-    let mut window = MainWindow::new(Session::new(setup, Duration::ZERO), started, saved_layout);
+    let mut window = MainWindow::new(
+        Session::new(setup, Duration::ZERO),
+        options.startup.clone(),
+        started,
+        saved_layout,
+    );
     match platform::run(&settings, &mut window) {
         Ok(finished) => {
             if let (Some(file), Some(geometry)) = (&geometry_file, finished.geometry)

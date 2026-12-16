@@ -55,7 +55,7 @@ error.
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
 | `devices/` | Peripheral chips: `Via` (6522), `Acia` (6551); the VGA4 adapter `Vga` (video RAM and picture) |
-| `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`) |
+| `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`), `OfflinePorts` / `OfflineLink` (a device left unconnected) |
 | `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
 
 ### sbc-host
@@ -96,8 +96,8 @@ SER-1).
 | `main.rs` | Entry point: gets an `Action` from `cli::parse` and carries it out, sets the exit code |
 | `cli.rs` | Command-line handling as a pure function `parse(args) -> Action`, so it can be tested without a process; `check` (`--check`) |
 | `platform.rs` | SDL3 window, OpenGL, Dear ImGui with docking and multi-viewport, the frame loop; runs an `App` (`start`, `frame`, `stop`); textures for pictures (`create_texture`, `update_texture`, `sharp_image`) |
-| `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar; `run` starts it from the command line |
-| `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the maximum speed switch; `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar |
+| `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar, the window of a failed power cycle; `run` starts it from the command line |
+| `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the maximum speed switch; `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar; `power_cycle`, `load_program` |
 | `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts |
 | `status.rs` | Texts of the status bar: cycles, speed, address with label, command, reason of a stop |
 | `messages_panel.rs` | The messages panel and the settings of the automatic stops and warnings |
@@ -108,7 +108,9 @@ SER-1).
 | `stack_panel.rs` | Page 1 around S (`rows`) |
 | `points_panel.rs` | Breakpoints and watchpoints: lists and entry fields |
 | `trace_panel.rs` | The trace as rows (`rows`), newest at the bottom |
-| `peripherals.rs` | The windows of the peripherals the machine has (`Peripherals`): found among `Bus::devices`, the VGA and the `MBANK` item of the configuration; their keys for the default layout and the *View* menu |
+| `peripherals.rs` | The windows of the peripherals the machine has (`Peripherals`): found among `Bus::devices`, the VGA and the `MBANK` item of the configuration; their keys for the default layout and the *View* menu; `renew` after a power cycle keeps what the user set |
+| `file_browser.rs` | The file browser of *Load program* without drawing (`FileBrowser`, `read_entries`, `is_program`): sorting, filtering, moving between directories, typed paths |
+| `load_dialog.rs` | The *Load program* window: draws the browser, the bank, *Load*; loads through `Session::load_program` |
 | `vga_window.rs` | The VGA picture: `Vga::render` into a texture every frame, scaled by a whole factor (`picture_size`) |
 | `acia_window.rs` | ACIA registers, line settings and device; the terminal: `TerminalScreen` (bytes sent as text), typed keys through a character filter (`TypedBytes`) into the `TerminalBuffer` |
 | `via_window.rs` | VIA pins (`pins`, `level_color`), clicks on inputs (`toggled` → `Via::set_port_a_input`/`set_port_b_input` through `Session::device_mut`), registers, IRQ |
@@ -246,6 +248,17 @@ job: it asks the `Pacer` how many cycles are owed and gives them to
 A **power cycle** is `power_on` again (everything is read anew, RAM and
 video RAM start empty) followed by `Debugger::power_cycled` with the new
 labels; breakpoints, watchpoints and settings stay.
+
+A serial device can be open only once, so the old machine must close it
+before the new one opens it; but if anything else fails, the old machine
+should be kept. `Session::power_cycle` (sbc-emu) therefore calls `power_on`
+twice when the configuration has serial devices: first with
+`OfflinePorts`, which opens nothing (errors there leave the old machine
+untouched), then, after the old machine was dropped, with the real ports.
+If only that second call fails, the first machine is used, its ACIA on an
+`OfflineLink`. Errors of a power cycle and of *Load program* become
+messages through `Debugger::report_load_failure` (event `LoadFailed`,
+detail `Detail::Text`), which never stops the program.
 
 The end-to-end test `crates/sbc-core/tests/g3_machine.rs` runs this chain
 on the reference machine: a test ROM built by ca65 (`tests/data/g3/`) sets

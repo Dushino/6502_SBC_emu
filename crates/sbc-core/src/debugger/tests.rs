@@ -1200,3 +1200,26 @@ fn power_cycle_keeps_points_and_finds_labels_again() {
         Some(0x0221)
     );
 }
+
+#[test]
+fn a_load_failure_is_a_message_without_a_stop() {
+    let machine = program();
+    let mut debugger = Debugger::new();
+    debugger.start(Command::Run, &machine);
+    debugger.report_load_failure(&machine, "program `a.com`: not found".to_string());
+    assert!(debugger.is_running(), "the program goes on");
+    let message = debugger.messages().last().expect("a message");
+    assert_eq!(message.event, Event::LoadFailed);
+    assert_eq!(message.pc, pc(&machine));
+    assert_eq!(message.text(), "program `a.com`: not found");
+
+    debugger.settings_mut().set(
+        Event::LoadFailed,
+        EventSetting {
+            message: false,
+            stop: false,
+        },
+    );
+    debugger.report_load_failure(&machine, "another".to_string());
+    assert_eq!(debugger.messages().len(), 1, "switched off");
+}

@@ -144,6 +144,42 @@ Results of the last run:
 | --- | --- | --- |
 | | | not run yet |
 
+## UI-5: Loading a program and power cycle (plan step 19)
+
+Work on a copy of the test machine, so that its files can be changed, with
+the test program of the file formats next to it:
+
+```bash
+rm -rf /tmp/g3 && cp -r crates/sbc-core/tests/data/g3 /tmp/g3
+cp crates/sbc-core/tests/data/formats/program.com /tmp/g3/
+mkdir /tmp/g3/sub
+cargo run -p sbc-emu -- /tmp/g3/g3.cfg
+```
+
+`program.com` has the segments `$0300-$030B` (`A9 42 8D 0B 03 4C 05 03 53
+42 43 00`), `$4800-$4803` (`01 02 03 04`) and `$02E0-$02E1` (`00 03`).
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Open *File* while running | *Load program...* is greyed out, *Power cycle* is not |
+| 2 | Press F6, then Ctrl+O | The window *Load program* in the middle, showing `/tmp/g3` with `sub/` and `program.com`; *Bank* offers `bank 0` |
+| 3 | Tick *All files* | Also `g3.cfg`, `g3test.bin`, `g3test.s`, … appear; untick it again |
+| 4 | Double-click `sub/`, then press *Up* | `/tmp/g3/sub` (empty: `(no programs: .com, .xex)`), then `/tmp/g3` again |
+| 5 | Choose `bank 3`, double-click `program.com` | The window closes; *Memory* in `Bank 3` shows the program at `$0300` and `00 03` at `$02E0`; the *CPU view* shows `B0` at `$0300` (bank 0) and `01 02 03 04` at `$4800` (the `RAM BANK 0` area keeps bank 0) |
+| 6 | Ctrl+O, tick *All files*, select `g3test.s`, press *Load* | A red error naming the file under the list; the dialog stays open; the same message in *Messages* |
+| 7 | Type `nothing.com` into the directory field, press Enter | `` `nothing.com` does not exist `` |
+| 8 | Press F5 with the dialog open | *Load* is greyed out, `Pause the program (F6) to load.`; press *Cancel* |
+| 9 | Type `abc` into the ACIA terminal, then press Ctrl+Shift+F5 | The machine starts again and runs: the cycle count starts again from 0, the trace is empty, `Bank 3` shows `B3` at `$0300` again (the loaded program is gone); the terminal still shows `abc`; the messages stay |
+| 10 | In a terminal: `mv /tmp/g3/g3test.bin /tmp/g3/x.bin`, then *File → Power cycle* | The window *Power cycle failed* names `g3.cfg`, the line and `g3test.bin`, and says nothing was changed; the machine runs on; the message is in *Messages* too. *Close* |
+| 11 | `mv /tmp/g3/x.bin /tmp/g3/g3test.bin`; in `/tmp/g3/g3.cfg` change `CLOCK 6.125MHz` to `CLOCK 1MHz` and delete the `VIA` line; power cycle | No error; the status bar shows about `1 MHz`; the *6522 VIA* window is gone; *Messages* reports accesses to unmapped addresses (the test program still uses the VIA) |
+| 12 | Restore the `CLOCK` and `VIA` lines, power cycle | 6.125 MHz again; the VIA window is back at its place |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 
 Needs the ESP32 peripheral connected through a USB serial adapter. The tests
@@ -170,6 +206,9 @@ SBC_ESP32=/dev/serial/by-id/usb-...-port0 \
 | 2 | Run `cargo run -p sbc-emu -- machines/Ex65C02SBC_G3.cfg --check` | The summary, with the ACIA line naming the adapter |
 | 3 | Run the hardware tests twice at the same time (two terminals) | One of them fails with `is in use by another program` |
 | 4 | Unplug the adapter and repeat step 2 | `does not exist; is the USB serial adapter plugged in?` and the list of devices connected now |
+| 5 | Plug the adapter in, run `cargo run -p sbc-emu -- machines/Ex65C02SBC_G3.cfg`, open the *6551 ACIA* window, then *File → Power cycle* (plan step 19) | `connected` before and after the power cycle, no error (the old machine closes the device before the new one opens it) |
+| 6 | Unplug the adapter, power cycle | The window *Power cycle failed* says the device does not exist and that the machine was powered on without it; the ACIA window says `not connected (power cycle to try again)` |
+| 7 | Plug it in again, power cycle | `connected` again |
 
 The first test sends `1??S` from the host directly; the second runs a test
 ROM (`crates/sbc-host/tests/data/esp32/`) on the emulated machine, which asks

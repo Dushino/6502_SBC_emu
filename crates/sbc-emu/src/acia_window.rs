@@ -10,7 +10,7 @@ use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, Key, Ui, Window
 use sbc_core::address::AddressRange;
 use sbc_core::bus::ItemId;
 use sbc_core::devices::Acia;
-use sbc_core::serial::{TerminalBuffer, TerminalLink};
+use sbc_core::serial::{OfflineLink, TerminalBuffer, TerminalLink};
 use sbc_host::PortLink;
 
 use crate::panel;
@@ -156,6 +156,15 @@ impl AciaWindow {
         &self.key
     }
 
+    /// Keeps what the user saw in `old`, the window of the same ACIA
+    /// before a power cycle: whether it is shown and the terminal text.
+    pub fn keep_from(&mut self, old: AciaWindow) {
+        self.open = old.open;
+        if let (Some(terminal), Some(old)) = (&mut self.terminal, old.terminal) {
+            terminal.screen = old.screen;
+        }
+    }
+
     /// Draws the window.
     pub fn draw(&mut self, ui: &Ui, session: &mut Session) {
         if !self.open {
@@ -191,6 +200,11 @@ impl AciaWindow {
                     "disconnected (power cycle to reconnect)".to_string()
                 };
                 ui.text_wrapped(format!("Device {}: {state}", port.name()));
+            } else if let Some(offline) = link.downcast_ref::<OfflineLink>() {
+                ui.text_wrapped(format!(
+                    "Device {}: not connected (power cycle to try again)",
+                    offline.path().display()
+                ));
             } else if terminal.is_some() {
                 ui.text("Device terminal");
             }
@@ -260,7 +274,43 @@ fn draw_terminal(ui: &Ui, terminal: &mut Terminal) {
 
 #[cfg(test)]
 mod tests {
+    use sbc_core::bus::BusBuilder;
+
     use super::*;
+
+    /// The window of a new ACIA on the terminal.
+    fn window() -> AciaWindow {
+        let range = AddressRange::new(0x8100, 0x81FF).unwrap();
+        let (link, _buffer) = TerminalLink::new();
+        let acia = Acia::new(1_000_000, Box::new(link));
+        let mut builder = BusBuilder::new();
+        let item = builder.add_device(range, Box::new(acia));
+        let bus = builder.build().unwrap();
+        let entry = bus.devices().next().unwrap();
+        let acia = entry.device.as_any().downcast_ref::<Acia>().unwrap();
+        AciaWindow::new(item, range, acia)
+    }
+
+    #[test]
+    fn the_terminal_text_stays_after_a_power_cycle() {
+        let mut old = window();
+        assert_eq!(old.key().stable_id(), "acia 8100");
+        old.open = false;
+        old.terminal
+            .as_mut()
+            .unwrap()
+            .screen
+            .feed(*b"BIOS 1.0\r\n> ");
+        let mut new = window();
+        new.keep_from(old);
+        assert!(!new.open);
+        let terminal = new.terminal.unwrap();
+        assert_eq!(
+            terminal.screen.lines().collect::<Vec<_>>(),
+            ["BIOS 1.0", "> "]
+        );
+        assert_eq!(terminal.shown, 0, "scrolls to the end when drawn");
+    }
 
     fn screen(bytes: &[u8]) -> Vec<String> {
         let mut screen = TerminalScreen::new(100);

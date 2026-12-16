@@ -26,6 +26,10 @@ pub enum Control {
     Nmi,
     /// Switch between real time and maximum speed.
     MaxSpeed,
+    /// Open the *Load program* dialog.
+    LoadProgram,
+    /// Switch the machine off and on, reading all files again.
+    PowerCycle,
     /// End the emulator.
     Quit,
 }
@@ -55,6 +59,8 @@ impl Control {
             Control::Reset => "Reset",
             Control::Nmi => "NMI",
             Control::MaxSpeed => "Maximum speed",
+            Control::LoadProgram => "Load program...",
+            Control::PowerCycle => "Power cycle",
             Control::Quit => "Quit",
         }
     }
@@ -69,14 +75,17 @@ impl Control {
             Control::StepOut => Some("Shift+F11"),
             Control::RunToCursor => Some("Ctrl+F10"),
             Control::ToggleBreakpoint => Some("F9"),
+            Control::LoadProgram => Some("Ctrl+O"),
+            Control::PowerCycle => Some("Ctrl+Shift+F5"),
             Control::Quit => Some("Ctrl+Q"),
             Control::Reset | Control::Nmi | Control::MaxSpeed => None,
         }
     }
 
     /// Whether the control can be used now: while the program runs, only
-    /// pausing, reset, NMI and the speed switch make sense; while it is
-    /// paused, everything but pausing. Maximum speed can be switched only
+    /// pausing, reset, NMI, power cycle and the speed switch make sense;
+    /// while it is paused, everything but pausing. Maximum speed can be
+    /// switched only
     /// with a configured clock (without one the emulator always runs at
     /// maximum speed).
     pub fn is_enabled(self, running: bool, has_clock: bool) -> bool {
@@ -86,9 +95,14 @@ impl Control {
             | Control::StepInto
             | Control::StepOver
             | Control::StepOut
-            | Control::RunToCursor => !running,
+            | Control::RunToCursor
+            | Control::LoadProgram => !running,
             Control::MaxSpeed => has_clock,
-            Control::Reset | Control::Nmi | Control::ToggleBreakpoint | Control::Quit => true,
+            Control::Reset
+            | Control::Nmi
+            | Control::ToggleBreakpoint
+            | Control::PowerCycle
+            | Control::Quit => true,
         }
     }
 }
@@ -107,6 +121,8 @@ pub enum ShortcutKey {
     F10,
     /// F11
     F11,
+    /// O
+    O,
     /// Q
     Q,
 }
@@ -115,12 +131,14 @@ pub enum ShortcutKey {
 pub fn control_for_key(key: ShortcutKey, shift: bool, ctrl: bool) -> Option<Control> {
     match (key, shift, ctrl) {
         (ShortcutKey::F5, false, false) => Some(Control::Run),
+        (ShortcutKey::F5, true, true) => Some(Control::PowerCycle),
         (ShortcutKey::F6, false, false) => Some(Control::Pause),
         (ShortcutKey::F9, false, false) => Some(Control::ToggleBreakpoint),
         (ShortcutKey::F10, false, true) => Some(Control::RunToCursor),
         (ShortcutKey::F10, false, false) => Some(Control::StepOver),
         (ShortcutKey::F11, false, false) => Some(Control::StepInto),
         (ShortcutKey::F11, true, false) => Some(Control::StepOut),
+        (ShortcutKey::O, false, true) => Some(Control::LoadProgram),
         (ShortcutKey::Q, false, true) => Some(Control::Quit),
         _ => None,
     }
@@ -140,15 +158,21 @@ mod tests {
             (ShortcutKey::F10, false, true),
             (ShortcutKey::F11, false, false),
             (ShortcutKey::F11, true, false),
+            (ShortcutKey::F5, true, true),
+            (ShortcutKey::O, false, true),
             (ShortcutKey::Q, false, true),
         ];
         for (key, shift, ctrl) in keys {
             let control = control_for_key(key, shift, ctrl).unwrap();
             let text = control.shortcut().unwrap();
-            assert_eq!(text.starts_with("Shift+"), shift, "{text}");
+            assert_eq!(text.contains("Shift+"), shift, "{text}");
             assert_eq!(text.starts_with("Ctrl+"), ctrl, "{text}");
-            assert!(text.ends_with(&format!("{key:?}")), "{text} for {key:?}");
+            assert!(text.ends_with(&format!("+{key:?}")) || text == format!("{key:?}"));
         }
+        assert_eq!(
+            control_for_key(ShortcutKey::F5, true, true),
+            Some(Control::PowerCycle)
+        );
         assert_eq!(control_for_key(ShortcutKey::Q, false, false), None);
         assert_eq!(control_for_key(ShortcutKey::F5, true, false), None);
         assert_eq!(control_for_key(ShortcutKey::F10, true, true), None);
@@ -190,6 +214,14 @@ mod tests {
         assert!(Control::MaxSpeed.is_enabled(true, true));
         assert!(!Control::MaxSpeed.is_enabled(false, false));
         assert!(Control::Quit.is_enabled(true, false));
+    }
+
+    #[test]
+    fn loading_only_while_paused_power_cycle_always() {
+        assert!(Control::LoadProgram.is_enabled(false, true));
+        assert!(!Control::LoadProgram.is_enabled(true, true));
+        assert!(Control::PowerCycle.is_enabled(true, false));
+        assert!(Control::PowerCycle.is_enabled(false, false));
     }
 
     #[test]

@@ -1,12 +1,14 @@
 //! Tests of the session with simulated time.
 
+use std::cell::Cell;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use sbc_core::config::{FileSource, MapItem, StartupOptions, power_on};
-use sbc_core::debugger::{Location, WatchKind, parse_location};
-use sbc_core::devices::Via;
-use sbc_core::serial::NoSerialPorts;
+use sbc_core::debugger::{Event, Location, WatchKind, parse_location};
+use sbc_core::devices::{Acia, Via};
+use sbc_core::serial::{LineSettings, NoSerialPorts, OfflineLink, SerialLink};
 
 use super::*;
 
@@ -23,14 +25,13 @@ impl FileSource for Files {
     }
 }
 
-/// A machine with RAM and a 4 KiB ROM at `$F000` holding `code`, with the
-/// reset vector `$F000` and an `RTI` at `$F010` for NMI and IRQ.
-fn setup_with(clock: Option<&str>, code: &[u8]) -> MachineSetup {
-    setup_with_items(clock, code, "")
-}
+/// The labels of the test ROM.
+const LABELS: &str = "al 00F000 .start\nal 00F002 .loop\n";
 
-/// [`setup_with`] with more lines of configuration (`items`).
-fn setup_with_items(clock: Option<&str>, code: &[u8], items: &str) -> MachineSetup {
+/// The files of a machine with RAM and a 4 KiB ROM at `$F000` holding
+/// `code`, with the reset vector `$F000` and an `RTI` at `$F010` for NMI
+/// and IRQ; `items` are more lines of configuration.
+fn machine_files(clock: Option<&str>, code: &[u8], items: &str, labels: &str) -> Files {
     let mut rom = vec![0xEA; 0x1000];
     rom[..code.len()].copy_from_slice(code);
     rom[0x010] = 0x40;
@@ -39,20 +40,31 @@ fn setup_with_items(clock: Option<&str>, code: &[u8], items: &str) -> MachineSet
     let config = format!(
         "CPU 65C02\n{clock}$0000-$7FFF RAM\n$F000-$FFFF ROM rom.bin\nLABELS rom.lbl\n{items}"
     );
-    let files = Files(vec![
+    Files(vec![
         (PathBuf::from("/m/machine.cfg"), config.into_bytes()),
         (PathBuf::from("/m/rom.bin"), rom),
-        (
-            PathBuf::from("/m/rom.lbl"),
-            b"al 00F000 .start\nal 00F002 .loop\n".to_vec(),
-        ),
-    ]);
-    let options = StartupOptions {
+        (PathBuf::from("/m/rom.lbl"), labels.as_bytes().to_vec()),
+    ])
+}
+
+/// The command line of the test machine.
+fn options() -> StartupOptions {
+    StartupOptions {
         config: PathBuf::from("/m/machine.cfg"),
         loads: Vec::new(),
         labels: Vec::new(),
-    };
-    power_on(&options, &files, &NoSerialPorts).unwrap()
+    }
+}
+
+/// The test machine with `code` in ROM.
+fn setup_with(clock: Option<&str>, code: &[u8]) -> MachineSetup {
+    setup_with_items(clock, code, "")
+}
+
+/// [`setup_with`] with more lines of configuration (`items`).
+fn setup_with_items(clock: Option<&str>, code: &[u8], items: &str) -> MachineSetup {
+    let files = machine_files(clock, code, items, LABELS);
+    power_on(&options(), &files, &NoSerialPorts).unwrap()
 }
 
 /// `start: LDA #0; loop: INC $10; BRA loop` at 1 MHz; a round of the
@@ -421,4 +433,208 @@ fn a_device_is_changed_from_its_window() {
         .expect("the VIA by its item")
         .set_port_a_input(0x5A);
     assert_eq!(via_of(&session), Some((0x5A, 0x5A)));
+}
+
+#[test]
+fn power_cycle_reads_everything_again_and_runs() {
+    let mut session = session(Some("1MHz"));
+    session
+        .add_breakpoint(parse_location("loop").unwrap(), None)
+        .unwrap();
+    frame_at(&mut session, ms(1));
+    assert!(!session.is_running(), "at the breakpoint");
+    session.poke(0x0300, 0xAB, None).unwrap();
+    let files = machine_files(Some("1MHz"), &LOOP, "", LABELS);
+    session
+        .load_program(&files, Path::new("/m/missing.com"), None)
+        .unwrap_err();
+    assert_eq!(session.debugger().messages().len(), 1);
+
+    // The ROM was rebuilt: two NOPs in front, `loop` is now at $F004.
+    let code = [0xEA, 0xEA, 0xA9, 0x00, 0xE6, 0x10, 0x80, 0xFC];
+    let rebuilt = machine_files(
+        Some("1MHz"),
+        &code,
+        "",
+        "al 00F000 .start\nal 00F004 .loop\n",
+    );
+    session
+        .power_cycle(&options(), &rebuilt, &NoSerialPorts, ms(2))
+        .unwrap();
+    assert!(session.is_running(), "runs again");
+    let bus = session.machine().bus();
+    assert_eq!(bus.peek(0x0300), 0x00, "RAM as at power-on");
+    assert_eq!(bus.peek(0xF000), 0xEA, "the new ROM");
+    let breakpoint = session.debugger().breakpoints().iter().next().unwrap();
+    assert_eq!(breakpoint.address, Some(0xF004), "the label's new address");
+    assert_eq!(session.debugger().messages().len(), 1, "messages stay");
+    assert!(session.debugger().trace().is_empty());
+    let cycles = session.machine().cycles();
+    assert_eq!(session.debugger().stopwatch().elapsed(cycles), cycles);
+
+    frame_at(&mut session, ms(3));
+    assert!(!session.is_running());
+    assert_eq!(session.machine().cpu().registers().pc, 0xF004);
+}
+
+#[test]
+fn a_failed_power_cycle_keeps_the_machine() {
+    let mut session = session(Some("1MHz"));
+    frame_at(&mut session, ms(10));
+    let cycles = session.machine().cycles();
+    // The ROM is being rebuilt: the file is missing.
+    let mut broken = machine_files(Some("1MHz"), &LOOP, "", LABELS);
+    broken.0.retain(|(path, _)| !path.ends_with("rom.bin"));
+    let error = session
+        .power_cycle(&options(), &broken, &NoSerialPorts, ms(11))
+        .unwrap_err();
+    assert!(!error.powered_on);
+    assert!(
+        error
+            .message
+            .starts_with("/m/machine.cfg:4: ROM file `rom.bin`: "),
+        "{}",
+        error.message
+    );
+    assert_eq!(session.machine().cycles(), cycles, "the same machine");
+    assert!(session.is_running(), "still running");
+    let message = session.debugger().messages().last().unwrap();
+    assert_eq!(message.event, Event::LoadFailed);
+    assert_eq!(message.text(), format!("power cycle: {}", error.message));
+}
+
+/// Serial devices that can be open only once, like the real ones.
+#[derive(Default)]
+struct ExclusivePorts {
+    open: Rc<Cell<bool>>,
+    unplugged: Cell<bool>,
+}
+
+/// The link of [`ExclusivePorts`]; closes the device when dropped.
+struct ExclusiveLink(Rc<Cell<bool>>);
+
+impl Drop for ExclusiveLink {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
+
+impl SerialLink for ExclusiveLink {
+    fn send(&mut self, _byte: u8) {}
+
+    fn receive(&mut self) -> Option<u8> {
+        None
+    }
+
+    fn configure(&mut self, _settings: LineSettings) -> Option<String> {
+        None
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+impl SerialPorts for ExclusivePorts {
+    fn open(&self, _path: &Path, _fixed_baud: Option<u32>) -> Result<Box<dyn SerialLink>, String> {
+        if self.unplugged.get() {
+            Err("does not exist".to_string())
+        } else if self.open.get() {
+            Err("is in use by another program".to_string())
+        } else {
+            self.open.set(true);
+            Ok(Box::new(ExclusiveLink(Rc::clone(&self.open))))
+        }
+    }
+}
+
+/// The link of the ACIA of `session`.
+fn acia_link(session: &Session) -> &dyn SerialLink {
+    session
+        .machine()
+        .bus()
+        .devices()
+        .find_map(|entry| entry.device.as_any().downcast_ref::<Acia>())
+        .expect("the ACIA")
+        .link()
+}
+
+#[test]
+fn power_cycle_opens_the_serial_device_again() {
+    let ports = ExclusivePorts::default();
+    let files = machine_files(None, &LOOP, "$8100-$810F ACIA /dev/ttyUSB0\n", LABELS);
+    let setup = power_on(&options(), &files, &ports).unwrap();
+    let mut session = Session::new(setup, Duration::ZERO);
+    assert!(ports.open.get());
+
+    session
+        .power_cycle(&options(), &files, &ports, ms(1))
+        .expect("the old machine closes the device first");
+    assert!(ports.open.get());
+    assert!(acia_link(&session).as_any().is::<ExclusiveLink>());
+
+    // The adapter was unplugged: the new machine runs without it.
+    ports.unplugged.set(true);
+    let error = session
+        .power_cycle(&options(), &files, &ports, ms(2))
+        .unwrap_err();
+    assert!(error.powered_on);
+    assert!(
+        error.message.ends_with("does not exist"),
+        "{}",
+        error.message
+    );
+    assert!(!ports.open.get(), "closed by the old machine");
+    let offline = acia_link(&session).as_any().downcast_ref::<OfflineLink>();
+    assert_eq!(
+        offline.map(OfflineLink::path),
+        Some(Path::new("/dev/ttyUSB0"))
+    );
+    assert!(session.is_running());
+    assert_eq!(session.debugger().messages().len(), 1);
+
+    // Plugged in again.
+    ports.unplugged.set(false);
+    session
+        .power_cycle(&options(), &files, &ports, ms(3))
+        .unwrap();
+    assert!(ports.open.get());
+}
+
+#[test]
+fn programs_are_loaded_only_while_paused() {
+    let mut session = session(None);
+    let files = Files(vec![
+        (
+            PathBuf::from("/p/prog.com"),
+            vec![0xFF, 0xFF, 0x00, 0x03, 0x01, 0x03, 0x12, 0x34],
+        ),
+        (
+            PathBuf::from("/p/rom.com"),
+            vec![
+                0xFF, 0xFF, 0x00, 0x03, 0x00, 0x03, 0x56, 0x00, 0xF0, 0x00, 0xF0, 0x99,
+            ],
+        ),
+    ]);
+    let prog = Path::new("/p/prog.com");
+    assert_eq!(
+        session.load_program(&files, prog, None).unwrap_err(),
+        "a program can be loaded only while paused"
+    );
+    session.pause();
+    let loaded = session.load_program(&files, prog, None).unwrap();
+    assert_eq!((loaded.segments, loaded.bytes, loaded.bank), (1, 2, None));
+    let bus = session.machine().bus();
+    assert_eq!((bus.peek(0x0300), bus.peek(0x0301)), (0x12, 0x34));
+    assert!(session.debugger().messages().is_empty());
+    assert!(!session.is_running(), "not started");
+
+    // The second segment would go into ROM: nothing is loaded.
+    let error = session
+        .load_program(&files, Path::new("/p/rom.com"), None)
+        .unwrap_err();
+    assert!(error.starts_with("program `/p/rom.com`: "), "{error}");
+    assert_eq!(session.machine().bus().peek(0x0300), 0x12, "unchanged");
+    let message = session.debugger().messages().last().unwrap();
+    assert_eq!((message.event, message.text()), (Event::LoadFailed, error));
 }
