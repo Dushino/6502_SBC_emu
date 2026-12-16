@@ -577,6 +577,7 @@ impl Analyzer {
                     let cause = match edge.origin {
                         Origin::Outside => Cause::Outside,
                         Origin::Generator => Cause::Generator,
+                        Origin::Keypad => Cause::Keypad,
                         Origin::Machine if step == Some(edge.cycle) => Cause::Program,
                         Origin::Machine => Cause::Device,
                     };

@@ -15,11 +15,12 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-12 (logic analyser) by the author; for its steps 11-12 install GTKWave
       and PulseView (setup guide, section 11)
 - [ ] Manual check UI-13 (pattern generator) by the author
+- [ ] Manual check UI-14 (keypad matrix) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
 
-_None open._
+_Nothing pending._
 
 ## Environment
 
@@ -46,8 +47,8 @@ _None open._
     decoder digit d is selected while the binary value on its pins is the first output + d
     (the polarity of the decoder outputs and transistors after it does not matter
     logically); `--check` and the tooltip state the rule;
-  - the pins looked at after every instruction (the program multiplexes by writing the
-    ports); the brightness of a segment is its share of the last frame lit, scaled by the
+  - the pins looked at only after the program wrote to their device (it multiplexes by
+    writing the output port; author, 2026-12-16); the brightness of a segment is its share of the last frame lit, scaled by the
     number of digits (uneven scanning and ghosting show as on a real display); while paused
     the last picture stays;
   - the look as proposed: a dark panel with a frame, digits slanted about 8 degrees,
@@ -55,9 +56,6 @@ _None open._
     glow, unlit ones dark red (the 8 visible), brightness blended between them, scale 1-4
     remembered, a tooltip per digit (pins, lit segments, duty), *Show codes* (the segment
     code under each digit); one window per display in the *View* menu
-- [ ] Keypad matrix (author, 2026-12-16; for a KIM-1): keys scanned by the program through the
-      same digit lines or decoder as the display, read back on input pins; a proposal first
-      (the description of the wiring, the look), then the decision
 - [ ] RIOT: specify and implement it (listed for completeness; later). Decided by the author
       after the proposal (2026-12-16), aiming at the most general solution (no particular
       board):
@@ -72,10 +70,41 @@ _None open._
 
 ## Bugs
 
-_None open._
+- [ ] Found while checking the keypad window (2026-12-16): the test machine
+      `crates/sbc-emu/tests/data/ports/ports.cfg` (used by the manual checks UI-7 to UI-13)
+      gives more than 2000 *Write to ROM* messages at the start: its test ROM copies the
+      font to `$F000-$F7FF`, where `g3.cfg` has `VGA_FONT` but `ports.cfg` only ROM. Either
+      add the VGA areas to `ports.cfg` (then it also has a VGA window) or leave it; to be
+      decided by the author
 
 ## Done
 
+- [x] Requirement (author, 2026-12-16): a keypad matrix (e.g. the keyboard of a KIM-1), plan
+      step 29. Decided after the proposal:
+  - attached to the pins of other devices; the program selects rows by output pins, straight
+    (one per row, `HIGH|LOW`) or binary through a decoder (`DECODER <first output>`), and
+    reads the columns on input pins (`HIGH|LOW`: the level of a column when a key of an
+    active row is pressed; otherwise the opposite level, as with pull-ups); several active
+    rows are allowed;
+  - one configuration line: `KEYPAD <rows>x<columns> ROWS … COLUMNS … KEYS "<row 0>" …
+    [LAYOUT "<line of the window>" …] [EXTRA <label>:RESET|NMI|IRQ …] [GHOSTING]
+    [BOUNCE <ms>]`; a key label may name a key of the computer (`GO:Enter`), one-character
+    labels are bound by themselves; `-` is no key;
+  - `GHOSTING`: a matrix without diodes (phantom keys through floating rows), otherwise every
+    key is on its own; `BOUNCE <ms>`: contact bounce after a press and a release;
+  - the columns follow the rows after an instruction that wrote to the device of the rows
+    (the output port; author, 2026-12-16: not after every instruction) and at once after a
+    key changes;
+    the column pins belong to the keypad (clicks in the device windows do not change them,
+    the tooltip says so; the pattern generator driving one gives a warning); the analyser
+    records their changes *by the keypad*;
+  - the window: keycaps in the `LAYOUT` (or the matrix), `EXTRA` keys in another colour, a
+    pressed key darker and shifted, the label coloured while the program scans its row;
+    the left mouse button holds a key, the right one locks it; the keys of the computer
+    while the window has the focus; a tooltip with row, column, pins and the bound key;
+    the size follows the font.
+  Done: specification section 7.10, manual sections 2.2 and 3.6, manual check UI-14; the
+  pattern generator leaves a column alone (it only warns)
 - [x] Requirement (author, 2026-12-16): the ACIA follows the WDC W65C51N data sheet (rev. 1.3,
       2024-03-18; the G3 will have a simplified 65C51 in its FPGA, after the same standard).
       Decided after the proposal:

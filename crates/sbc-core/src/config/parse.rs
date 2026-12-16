@@ -7,9 +7,10 @@ use crate::cpu::CpuKind;
 use crate::devices::VgaArea;
 use crate::serial::USUAL_PORT_RATES;
 
+use super::keypad::parse_keypad;
 use super::{
-    Config, ConfigError, ConfigPath, DEFAULT_VGA_SCALE, DeviceKind, LoadItem, Located,
-    MAX_VGA_SCALE, MapItem, Origin,
+    Config, ConfigError, ConfigPath, DEFAULT_VGA_SCALE, DeviceKind, KeypadConfig, LoadItem,
+    Located, MAX_VGA_SCALE, MapItem, Origin,
 };
 
 /// Address item types that are recognised but not implemented yet, with the
@@ -234,6 +235,7 @@ struct Collector<'p> {
     loads: Vec<Located<LoadItem>>,
     items: Vec<Located<MapItem>>,
     stimuli: Option<Located<ConfigPath>>,
+    keypads: Vec<Located<KeypadConfig>>,
 }
 
 impl Collector<'_> {
@@ -310,9 +312,17 @@ impl Collector<'_> {
                 cursor.expect_end()?;
                 set_once(&mut self.stimuli, "STIMULI", file, line)
             }
+            "KEYPAD" => {
+                let keypad = parse_keypad(cursor.rest())?;
+                self.keypads.push(Located {
+                    line,
+                    value: keypad,
+                });
+                Ok(())
+            }
             _ => Err(format!(
                 "unknown item `{keyword}`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, \
-                 STIMULI or an address range"
+                 STIMULI, KEYPAD or an address range"
             )),
         }
     }
@@ -472,21 +482,47 @@ pub fn parse_config(text: &str, file: &Path) -> Result<Config, ConfigError> {
         loads: Vec::new(),
         items: Vec::new(),
         stimuli: None,
+        keypads: Vec::new(),
+    };
+    // A line ending with `\` goes on on the next line (empty and comment
+    // lines between are skipped); an item is reported at its first line.
+    let mut continued: Option<(usize, String)> = None;
+    let error = |line: usize, message: String| ConfigError {
+        origin: Origin::Config {
+            file: file.to_path_buf(),
+            line: Some(line),
+        },
+        message,
     };
     for (index, raw) in text.lines().enumerate() {
         let content = strip_comment(raw).trim();
         if content.is_empty() {
             continue;
         }
+        let (first, item) = match continued.take() {
+            Some((first, mut item)) => {
+                item.push(' ');
+                item.push_str(content);
+                (first, item)
+            }
+            None => (index + 1, content.to_string()),
+        };
+        if let Some(start) = item.strip_suffix('\\') {
+            continued = Some((first, start.trim_end().to_string()));
+            continue;
+        }
+        if item.trim().is_empty() {
+            continue;
+        }
         collector
-            .line(content, index + 1)
-            .map_err(|message| ConfigError {
-                origin: Origin::Config {
-                    file: file.to_path_buf(),
-                    line: Some(index + 1),
-                },
-                message,
-            })?;
+            .line(item.trim(), first)
+            .map_err(|message| error(first, message))?;
+    }
+    if let Some((first, _)) = continued {
+        return Err(error(
+            first,
+            "the item goes on with `\\` at the end of a line, but the file ends".to_string(),
+        ));
     }
 
     let Some(cpu) = collector.cpu else {
@@ -509,5 +545,6 @@ pub fn parse_config(text: &str, file: &Path) -> Result<Config, ConfigError> {
         loads: collector.loads,
         items: collector.items,
         stimuli: collector.stimuli,
+        keypads: collector.keypads,
     })
 }

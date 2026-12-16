@@ -622,6 +622,16 @@ impl Debugger {
                         Event::GeneratorError,
                         Detail::Text(format!("pattern generator: {file}, line {line}: {message}")),
                     ),
+                    GeneratorEventKind::DrivesKeypad { item, pin } => (
+                        Event::GeneratorDrivesOutput,
+                        Detail::Device {
+                            item,
+                            text: format!(
+                                "pattern generator: {file}, line {line} drives {pin} of {}, a column of a keypad (the keypad drives it)",
+                                device_place(machine.bus(), item)
+                            ),
+                        },
+                    ),
                     GeneratorEventKind::DrivesOutput { item, pin } => (
                         Event::GeneratorDrivesOutput,
                         Detail::Device {

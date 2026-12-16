@@ -335,6 +335,7 @@ impl BusBuilder {
         Bus {
             map,
             regions,
+            device_writes: vec![0; devices.len()],
             devices,
             device_places,
             banks,

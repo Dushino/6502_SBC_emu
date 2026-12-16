@@ -117,6 +117,9 @@ pub struct Bus {
     devices: Vec<Box<dyn Device>>,
     /// Item and range of every device, in the order of `devices`.
     device_places: Vec<(ItemId, AddressRange)>,
+    /// How many times the CPU wrote to every device (in the order of
+    /// `devices`), e.g. for a keypad to follow its rows only after a write.
+    device_writes: Vec<u64>,
     banks: Option<Banks>,
     /// The VGA adapter, if the layout has at least one VGA area.
     vga: Option<VgaPort>,
@@ -235,7 +238,10 @@ impl Bus {
             &mut RegionKind::Device {
                 index,
                 register_mask,
-            } => self.devices[index].write(address & register_mask, value),
+            } => {
+                self.device_writes[index] += 1;
+                self.devices[index].write(address & register_mask, value);
+            }
             RegionKind::Unmapped => {
                 if !heard {
                     self.event(BusEventKind::UnmappedWrite, address, value);
@@ -424,6 +430,15 @@ impl Bus {
                 range,
                 device: device.as_ref(),
             })
+    }
+
+    /// How many times the CPU wrote to the registers of the device added as
+    /// `item` since power-on (0 for no such device).
+    pub fn device_writes(&self, item: ItemId) -> u64 {
+        self.device_places
+            .iter()
+            .position(|&(device_item, _)| device_item == item)
+            .map_or(0, |index| self.device_writes[index])
     }
 
     /// The device added as `item`, for changes from outside (e.g. a click

@@ -15,6 +15,7 @@ pub mod debugger;
 pub mod devices;
 pub mod formats;
 pub mod generator;
+pub mod keypad;
 pub mod machine;
 pub mod serial;
 

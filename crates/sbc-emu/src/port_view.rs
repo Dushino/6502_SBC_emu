@@ -27,8 +27,8 @@ pub struct Pin {
     pub mask: u8,
     /// The pin point at the pin and whether the analyser records it.
     pub marks: PinMarks,
-    /// The file of the pattern generator that drives the pin, if any:
-    /// clicks do not change it then.
+    /// Who drives the pin from outside, if anybody (`the pattern generator
+    /// (kbd.stim)`, `keypad 1`): clicks do not change it then.
     pub driven: Option<String>,
 }
 
@@ -134,7 +134,6 @@ impl<L> PortView<L> {
     /// `item`.
     pub fn mark(&mut self, session: &Session, item: ItemId) {
         let debugger = session.debugger();
-        let (driven, file) = session.generator_driven(item);
         let names = session
             .machine()
             .bus()
@@ -143,10 +142,10 @@ impl<L> PortView<L> {
         let lines = self.lines.iter_mut().map(|(_, pin, _)| pin);
         for pin in self.pins.iter_mut().chain(lines) {
             pin.marks = pin_watch::marks_at(debugger, item, &pin.name);
-            let index = names.iter().position(|name| *name == pin.name);
-            pin.driven = index
-                .filter(|index| driven & 1 << index != 0)
-                .and(file.clone());
+            pin.driven = names
+                .iter()
+                .position(|name| *name == pin.name)
+                .and_then(|index| session.pin_owner(item, index));
         }
     }
 }
@@ -378,10 +377,9 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<PinAction> {
         if ui.is_item_hovered() {
             let what = match (&pin.driven, pin.output) {
                 (_, true) => format!("{}: output, {level}", pin.name),
-                (Some(file), false) => format!(
-                    "{}: input, {level}; driven by the pattern generator ({file})",
-                    pin.name
-                ),
+                (Some(owner), false) => {
+                    format!("{}: input, {level}; driven by {owner}", pin.name)
+                }
                 (None, false) => format!("{}: input, {level}; click to switch", pin.name),
             };
             ui.tooltip_text(format!("{what}\n{}", pin_watch::tooltip_line(pin.marks)));

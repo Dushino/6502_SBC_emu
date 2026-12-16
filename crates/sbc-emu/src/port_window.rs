@@ -122,8 +122,14 @@ impl PortInWindow {
     pub fn draw(&mut self, ui: &Ui, session: &mut Session) {
         self.held = 0;
         // The bits the pattern generator drives keep its levels.
-        let (driven, file) = session.generator_driven(self.item);
-        let driven = (driven & 0xFF) as u8;
+        let owners = session.pin_owners(self.item);
+        let driven = (owners.iter().fold(0, |mask, (pins, _)| mask | pins) & 0xFF) as u8;
+        let owner = |mask: u8| {
+            owners
+                .iter()
+                .find(|(pins, _)| pins & u64::from(mask) != 0)
+                .map(|(_, owner)| owner.clone())
+        };
         let port_value = session
             .machine()
             .bus()
@@ -163,10 +169,10 @@ impl PortInWindow {
                     draw_switch(ui, on);
                     pin_watch::draw_frame(ui, watch);
                     if ui.is_item_hovered() {
-                        let what = match (&file, driven & mask != 0) {
-                            (Some(file), true) => format!(
-                                "Driven by the pattern generator ({file}): the switch waits"
-                            ),
+                        let what = match (owner(mask), driven & mask != 0) {
+                            (Some(owner), true) => {
+                                format!("Driven by {owner}: the switch waits")
+                            }
                             _ if is_push => "Push-button: hold to invert the bit".to_string(),
                             _ => "Switch: click to switch the bit".to_string(),
                         };

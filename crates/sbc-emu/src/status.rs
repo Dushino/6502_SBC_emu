@@ -173,6 +173,7 @@ pub fn describe_stop(stop: &Stop, debugger: &Debugger, labels: &Labels) -> Optio
                 Origin::Machine => "",
                 Origin::Outside => " (changed from outside)",
                 Origin::Generator => " (changed by the pattern generator)",
+                Origin::Keypad => " (changed by a keypad)",
             };
             match debugger.pin_points().get(*id) {
                 Some(point) => {

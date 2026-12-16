@@ -8,6 +8,7 @@ use crate::cpu::{CpuKind, vectors};
 use crate::devices::{Acia, Cia, Pia, PortIn, PortOut, Via};
 use crate::formats::{Labels, parse_com, parse_font, parse_labels, rom_content};
 use crate::generator::Generator;
+use crate::keypad::{self, Keypad};
 use crate::machine::Machine;
 use crate::serial::{SerialPorts, TerminalLink};
 
@@ -275,6 +276,26 @@ pub fn power_on(
 
     let mut machine = Machine::new(config.cpu, bus);
 
+    // Keypads: their column pins belong to one keypad each.
+    let clock_hz = config.clock_hz.unwrap_or(NOMINAL_CLOCK_HZ);
+    for item in &config.keypads {
+        let setup = keypad::bind(&item.value, machine.bus(), clock_hz)
+            .map_err(|message| config_error(Some(item.line), format!("KEYPAD: {message}")))?;
+        let keypad = Keypad::new(setup);
+        let (device, mask) = keypad.column_mask();
+        if machine
+            .keypads()
+            .iter()
+            .any(|other| other.column_mask().0 == device && other.column_mask().1 & mask != 0)
+        {
+            return Err(config_error(
+                Some(item.line),
+                "KEYPAD: a column pin belongs to another keypad already".to_string(),
+            ));
+        }
+        machine.add_keypad(keypad);
+    }
+
     // The pattern generator starts at power-on.
     if let Some(stimuli) = &config.stimuli {
         let clock_hz = config.clock_hz.unwrap_or(NOMINAL_CLOCK_HZ);
@@ -424,6 +445,18 @@ pub fn summary(setup: &MachineSetup) -> String {
             text,
             "Stimuli:       {} (started at power-on)",
             stimuli.value.written
+        );
+    }
+    for keypad in setup.machine.keypads() {
+        let keys = keypad.setup();
+        let _ = writeln!(
+            text,
+            "Keypad:        {}x{}, {} keys, {} extra: {}",
+            keys.rows,
+            keys.columns,
+            keys.keys.len(),
+            keys.extras.len(),
+            keypad.rule()
         );
     }
     let bus = setup.machine.bus();

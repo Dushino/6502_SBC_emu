@@ -1,6 +1,8 @@
 //! The windows of the peripherals (specification, section 7.1): one for
-//! every ACIA, PIA, VIA, CIA and port of the machine, the VGA display and the bank
-//! switch.
+//! every ACIA, PIA, VIA, CIA and port of the machine, the VGA display, the
+//! bank switch and the keypads.
+
+use std::time::Duration;
 
 use dear_imgui_rs::{Ui, WindowKey};
 use sbc_core::config::MapItem;
@@ -8,6 +10,7 @@ use sbc_core::devices::{Acia, Cia, Pia, PortIn, PortOut, Via};
 
 use crate::acia_window::AciaWindow;
 use crate::cia_window::CiaWindow;
+use crate::keypad_window::KeypadWindow;
 use crate::mbank_window::MbankWindow;
 use crate::pia_window::PiaWindow;
 use crate::port_window::{PortInWindow, PortOutWindow};
@@ -25,6 +28,7 @@ pub struct Peripherals {
     ports_in: Vec<PortInWindow>,
     ports_out: Vec<PortOutWindow>,
     mbank: Option<MbankWindow>,
+    keypads: Vec<KeypadWindow>,
 }
 
 impl Peripherals {
@@ -72,6 +76,13 @@ impl Peripherals {
             ports_in,
             ports_out,
             mbank,
+            keypads: session
+                .machine()
+                .keypads()
+                .iter()
+                .enumerate()
+                .map(|(index, keypad)| KeypadWindow::new(index, keypad))
+                .collect(),
         }
     }
 
@@ -104,6 +115,7 @@ impl Peripherals {
             .chain(self.ports_in.iter().map(PortInWindow::key))
             .chain(self.ports_out.iter().map(PortOutWindow::key))
             .chain(self.mbank.iter().map(MbankWindow::key))
+            .chain(self.keypads.iter().map(KeypadWindow::key))
             .collect()
     }
 
@@ -132,6 +144,9 @@ impl Peripherals {
             items.push((window.key().default_title().to_string(), &mut window.open));
         }
         if let Some(window) = &mut self.mbank {
+            items.push((window.key().default_title().to_string(), &mut window.open));
+        }
+        for window in &mut self.keypads {
             items.push((window.key().default_title().to_string(), &mut window.open));
         }
         for (title, open) in items {
@@ -192,6 +207,11 @@ impl Peripherals {
         if let (Some(window), Some(old)) = (&mut new.mbank, &self.mbank) {
             window.open = old.open;
         }
+        for window in &mut new.keypads {
+            if let Some(old) = self.keypads.iter().find(|old| old.key() == window.key()) {
+                window.keep_from(old);
+            }
+        }
         *self = new;
     }
 
@@ -220,7 +240,7 @@ impl Peripherals {
     }
 
     /// Draws the other windows, in the order of [`Peripherals::other_keys`].
-    pub fn draw_others(&mut self, ui: &Ui, session: &mut Session) {
+    pub fn draw_others(&mut self, ui: &Ui, session: &mut Session, now: Duration) {
         for window in &mut self.acias {
             window.draw(ui, session);
         }
@@ -241,6 +261,9 @@ impl Peripherals {
         }
         if let Some(window) = &mut self.mbank {
             window.draw(ui, session);
+        }
+        for window in &mut self.keypads {
+            window.draw(ui, session, now);
         }
     }
 }

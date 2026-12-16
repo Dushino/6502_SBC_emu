@@ -65,6 +65,14 @@ pub enum GeneratorEventKind {
         /// The pin, e.g. `PA0`.
         pin: String,
     },
+    /// The file tried to drive a column pin of a keypad, which the keypad
+    /// drives; the pin was left as it is.
+    DrivesKeypad {
+        /// The device.
+        item: ItemId,
+        /// The pin, e.g. `PB4`.
+        pin: String,
+    },
 }
 
 /// An event of the generator with the file and line that caused it.
@@ -614,14 +622,15 @@ impl Generator {
     /// The machine is at cycle `cycle`: the files that wait for a pin look
     /// at it, and the files whose time has come carry out their commands
     /// (which drive the pins of `bus` at this cycle). Nothing happens while
-    /// no file runs or none is due.
-    pub fn run(&mut self, cycle: u64, bus: &mut Bus) {
+    /// no file runs or none is due. `owned`: pins that others drive (the
+    /// columns of keypads), per device; driving one gives an event.
+    pub fn run(&mut self, cycle: u64, bus: &mut Bus, owned: &[(ItemId, u64)]) {
         if self.processes.is_empty() || (cycle < self.wake && !self.watching) {
             return;
         }
         let mut index = 0;
         while index < self.processes.len() {
-            self.advance(index, cycle, bus);
+            self.advance(index, cycle, bus, owned);
             index += 1;
         }
         self.processes
@@ -644,7 +653,7 @@ impl Generator {
 
     /// Lets process `index` look at its pin or wake up, and carry out its
     /// commands until it waits again.
-    fn advance(&mut self, index: usize, cycle: u64, bus: &mut Bus) {
+    fn advance(&mut self, index: usize, cycle: u64, bus: &mut Bus, owned: &[(ItemId, u64)]) {
         let process = &mut self.processes[index];
         match process.state {
             ProcessState::Sleeping(until) if until <= cycle => process.state = ProcessState::Ready,
@@ -685,7 +694,7 @@ impl Generator {
                     self.processes[index].state = ProcessState::Sleeping(cycle + cycles);
                     return;
                 }
-                OpKind::Assign(assignment) => self.assign(index, op.line, bus, assignment),
+                OpKind::Assign(assignment) => self.assign(index, op.line, bus, assignment, owned),
                 OpKind::Wait { item, pin, until } => {
                     let level = pin_level(bus, item, pin);
                     let now = match until {
@@ -764,7 +773,14 @@ impl Generator {
     }
 
     /// Carries out an assignment of process `index` at `line`.
-    fn assign(&mut self, index: usize, line: usize, bus: &mut Bus, assignment: Assignment) {
+    fn assign(
+        &mut self,
+        index: usize,
+        line: usize,
+        bus: &mut Bus,
+        assignment: Assignment,
+        owned: &[(ItemId, u64)],
+    ) {
         let Assignment {
             item,
             target,
@@ -797,8 +813,18 @@ impl Generator {
             return;
         };
         let outputs = device.output_pins();
+        let keypad = owned
+            .iter()
+            .filter(|(owner, _)| *owner == item)
+            .fold(0, |mask, (_, pins)| mask | pins);
         let mut conflicts = Vec::new();
+        let mut keypad_pins = Vec::new();
         for (pin, high) in pins {
+            if keypad & 1 << pin != 0 {
+                // The keypad drives it: left as it is.
+                keypad_pins.push(device.pin_names()[pin].to_string());
+                continue;
+            }
             if outputs & 1 << pin != 0 && (levels & 1 << pin != 0) != high {
                 conflicts.push(device.pin_names()[pin].to_string());
             }
@@ -811,6 +837,9 @@ impl Generator {
         }
         for pin in conflicts {
             self.event(index, line, GeneratorEventKind::DrivesOutput { item, pin });
+        }
+        for pin in keypad_pins {
+            self.event(index, line, GeneratorEventKind::DrivesKeypad { item, pin });
         }
     }
 

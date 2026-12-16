@@ -814,3 +814,41 @@ fn warnings_of_the_power_on_become_messages() {
         "again after the power cycle (counted)"
     );
 }
+
+/// A VIA at `$8000` with a 4 × 4 keypad on port B and three extra keys.
+const KEYPAD_ITEMS: &str = "$8000-$800F VIA\n\
+    KEYPAD 4x4 ROWS $8000 PB0-PB3 LOW COLUMNS $8000 PB4-PB7 LOW \\\n\
+    KEYS \"1 2 3 A\" \"4 5 6 B\" \"7 8 9 C\" \"E 0 F D\" EXTRA RS:RESET ST:NMI IQ:IRQ\n";
+
+#[test]
+fn the_keypad_and_its_extra_keys() {
+    let setup = setup_with_items(Some("1MHz"), &LOOP, KEYPAD_ITEMS);
+    let mut session = Session::new(setup, Duration::ZERO);
+    let via = session.devices()[0].0;
+    assert_eq!(
+        session.pin_owners(via),
+        [(0xF000, "keypad 1".to_string())],
+        "PB4-PB7"
+    );
+    assert_eq!(session.pin_owner(via, 12).as_deref(), Some("keypad 1"));
+    assert_eq!(session.pin_owner(via, 8), None);
+
+    // All rows are inputs (high), so no row is active: a key changes nothing.
+    session.press_key(0, 0, true);
+    assert!(session.machine().keypads()[0].pressed(0));
+
+    // IRQ: held while the key is held, together with the toolbar's button.
+    session.hold_extra(0, 2, true, ms(1));
+    assert!(session.machine().irq_button());
+    session.set_irq_button(false);
+    assert!(session.machine().irq_button(), "the key still holds it");
+    session.hold_extra(0, 2, false, ms(1));
+    assert!(!session.machine().irq_button());
+
+    // RES resets the machine (the PC at the reset vector again).
+    frame_at(&mut session, ms(5));
+    assert_ne!(session.machine().cpu().registers().pc, 0xF000);
+    session.hold_extra(0, 0, true, ms(5));
+    assert_eq!(session.machine().cpu().registers().pc, 0xF000);
+    session.hold_extra(0, 0, false, ms(5));
+}

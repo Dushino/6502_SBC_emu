@@ -18,6 +18,7 @@ pub use timing::{Pacer, SpeedMeter};
 use crate::bus::{Bus, BusEvent, DeviceWarning, ItemId};
 use crate::cpu::{Cpu, CpuKind, Halt, NextStep, Step};
 use crate::generator::{Generator, GeneratorEvent};
+use crate::keypad::Keypad;
 
 /// What happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +59,8 @@ pub enum Origin {
     Outside,
     /// The pattern generator.
     Generator,
+    /// A keypad (its columns follow its rows and keys).
+    Keypad,
 }
 
 /// A change of a watched pin of a device (see [`Machine::set_pin_watches`]).
@@ -127,6 +130,10 @@ pub struct Machine {
     generator: Option<Generator>,
     /// The devices of `pin_watches` and of the generator.
     exact_items: Vec<ItemId>,
+    /// The keypads, updated after every step.
+    keypads: Vec<Keypad>,
+    /// Their column pins (device, mask), which the generator must not drive.
+    keypad_pins: Vec<(ItemId, u64)>,
 }
 
 impl Machine {
@@ -145,6 +152,8 @@ impl Machine {
             pin_edges: Vec::new(),
             generator: None,
             exact_items: Vec::new(),
+            keypads: Vec::new(),
+            keypad_pins: Vec::new(),
         };
         machine.reset();
         machine
@@ -216,8 +225,59 @@ impl Machine {
         } else {
             self.tick_exact(start, step.cycles(), generating);
         }
+        if !self.keypads.is_empty() {
+            self.update_keypads();
+        }
         self.collect_events(pc, start);
         step
+    }
+
+    /// The columns of the keypads follow their rows and keys now.
+    fn update_keypads(&mut self) {
+        let now = self.cycles();
+        let mut changed = false;
+        for keypad in &mut self.keypads {
+            if keypad.wants_update(&self.bus) {
+                changed |= keypad.update(now, &mut self.bus);
+            }
+        }
+        if changed {
+            self.check_pins(now, Origin::Keypad);
+        }
+    }
+
+    /// Adds a keypad; its columns are driven at once.
+    pub fn add_keypad(&mut self, keypad: Keypad) {
+        self.keypad_pins.push(keypad.column_mask());
+        self.keypads.push(keypad);
+        let now = self.cycles();
+        if let Some(keypad) = self.keypads.last_mut() {
+            keypad.update(now, &mut self.bus);
+        }
+    }
+
+    /// The keypads, in the order of the configuration.
+    pub fn keypads(&self) -> &[Keypad] {
+        &self.keypads
+    }
+
+    /// Holds (`true`) or releases key `key` of keypad `keypad`; the columns
+    /// follow at once.
+    pub fn press_key(&mut self, keypad: usize, key: usize, pressed: bool) {
+        let now = self.cycles();
+        if let Some(keypad) = self.keypads.get_mut(keypad)
+            && keypad.set_pressed(key, pressed, now)
+        {
+            keypad.update(now, &mut self.bus);
+        }
+    }
+
+    /// Holds or releases extra key `key` of keypad `keypad` (what it is
+    /// wired to is up to the caller); returns whether it changed.
+    pub fn hold_extra(&mut self, keypad: usize, key: usize, held: bool) -> bool {
+        self.keypads
+            .get_mut(keypad)
+            .is_some_and(|keypad| keypad.set_extra(key, held))
     }
 
     /// Advances the devices by the `cycles` of a step that began at cycle
@@ -256,7 +316,7 @@ impl Machine {
     /// Lets the generator act at `cycle` and records the pins it changed.
     fn run_generator(&mut self, cycle: u64) {
         if let Some(generator) = &mut self.generator {
-            generator.run(cycle, &mut self.bus);
+            generator.run(cycle, &mut self.bus, &self.keypad_pins);
         }
         self.check_pins(cycle, Origin::Generator);
     }

@@ -7,6 +7,7 @@
 //! is also the power cycle.
 
 mod build;
+mod keypad;
 mod parse;
 
 #[cfg(test)]
@@ -204,6 +205,94 @@ pub struct LoadItem {
     pub bank: Option<u8>,
 }
 
+/// Pins of a device named in the configuration: an address of the device
+/// and the pin names as the device names them (`PB0`, `CA2`, `D3`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinList {
+    /// An address in the range of the device.
+    pub address: u16,
+    /// The pins, in the order written (ranges such as `PB0-PB3` expanded).
+    pub pins: Vec<String>,
+}
+
+/// How the rows of a keypad are selected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowSelect {
+    /// One pin per row; a row is active while its pin is at this level
+    /// (`true`: high).
+    Pins {
+        /// The pins, row 0 first.
+        pins: PinList,
+        /// The active level.
+        high: bool,
+    },
+    /// The pins form a binary number (bit 0 first) into a decoder; row r
+    /// is active while the number is `first + r`.
+    Decoder {
+        /// The pins, bit 0 first.
+        pins: PinList,
+        /// The decoder output of row 0.
+        first: u32,
+    },
+}
+
+/// A key of a keypad: its label and, optionally, the key of the computer
+/// that presses it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyLabel {
+    /// The label, e.g. `GO`.
+    pub label: String,
+    /// The key of the computer, e.g. `Enter`.
+    pub key: Option<String>,
+}
+
+/// What an extra key of a keypad is wired to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyLine {
+    /// The RES line.
+    Reset,
+    /// The NMI line.
+    Nmi,
+    /// The IRQ line (held while the key is held).
+    Irq,
+}
+
+/// A key outside the matrix of a keypad.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtraKey {
+    /// The label and the key of the computer.
+    pub key: KeyLabel,
+    /// What it is wired to.
+    pub line: KeyLine,
+}
+
+/// A `KEYPAD` item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeypadConfig {
+    /// Rows of the matrix.
+    pub rows: usize,
+    /// Columns of the matrix.
+    pub columns: usize,
+    /// How the rows are selected.
+    pub row_select: RowSelect,
+    /// The column pins, column 0 first.
+    pub column_pins: PinList,
+    /// The level of a column while a key of an active row is pressed
+    /// (`true`: high); otherwise the opposite.
+    pub column_high: bool,
+    /// The keys, row by row (`None`: no key there).
+    pub keys: Vec<Vec<Option<KeyLabel>>>,
+    /// The lines of the window, by label; `None`: the matrix.
+    pub layout: Option<Vec<Vec<String>>>,
+    /// Keys outside the matrix.
+    pub extras: Vec<ExtraKey>,
+    /// A matrix without diodes: phantom keys.
+    pub ghosting: bool,
+    /// Contact bounce after a press and a release, in microseconds
+    /// (`BOUNCE` is written in milliseconds).
+    pub bounce_us: Option<u32>,
+}
+
 /// A parsed configuration file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -224,6 +313,8 @@ pub struct Config {
     /// `STIMULI`: the stimuli file the pattern generator starts at
     /// power-on.
     pub stimuli: Option<Located<ConfigPath>>,
+    /// `KEYPAD` items, in order.
+    pub keypads: Vec<Located<KeypadConfig>>,
 }
 
 /// Reads files for [`power_on`]. The emulator reads from disk

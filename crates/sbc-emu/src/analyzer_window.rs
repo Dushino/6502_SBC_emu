@@ -184,6 +184,7 @@ fn cause_text(session: &Session, entry: &Entry, cause: Cause) -> String {
         Cause::Device => format!("by the device, during {instruction}"),
         Cause::Outside => format!("from outside (a window or RES), before {instruction}"),
         Cause::Generator => format!("by the pattern generator, during {instruction}"),
+        Cause::Keypad => format!("by a keypad, after {instruction}"),
     }
 }
 

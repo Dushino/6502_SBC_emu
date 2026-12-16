@@ -24,6 +24,9 @@ pub enum Cause {
     /// The pattern generator changed it, during the instruction at the
     /// entry's PC (or before the next one).
     Generator,
+    /// A keypad drove it (a column), after the instruction at the entry's
+    /// PC.
+    Keypad,
 }
 
 /// What a recorded entry is.

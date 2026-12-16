@@ -205,7 +205,7 @@ fn error_messages_name_the_file_and_line() {
     let cases = [
         (
             "CPU 6502\nFOO 1",
-            "/machines/g3.cfg:2: unknown item `FOO`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, STIMULI or an address range",
+            "/machines/g3.cfg:2: unknown item `FOO`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, STIMULI, KEYPAD or an address range",
         ),
         (
             "CPU 6502\n$0000-$00FF RAMM",
@@ -1042,5 +1042,62 @@ fn labels_above_ffff_are_left_out_with_a_warning() {
             "label file `../bios/bios.lbl`, line 2: `CPU_FREQ` = $5D75C8 exceeds $FFFF: a constant, not an address; left out",
             "label file `/extra.lbl`, line 1: `BIG` = $10000 exceeds $FFFF: a constant, not an address; left out"
         ]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// KEYPAD
+
+/// The reference-like machine with a VIA at `$8000` and `more` lines.
+fn files_with(more: &str) -> MemoryFiles {
+    let mut files = g3_files();
+    files.add(CONFIG_FILE, format!("{G3}$8000 - $80FF VIA\n{more}"));
+    files
+}
+
+const HEX_KEYPAD: &str = "KEYPAD 4x4 ROWS $8000 PB0-PB3 LOW \\\n\
+    ; the columns \n\
+    COLUMNS $8000 PB4-PB7 LOW \\\n\
+    KEYS \"1 2 3 A\" \"4 5 6 B\" \"7 8 9 C\" \"E 0 F D\"\n";
+
+#[test]
+fn a_keypad_on_continued_lines() {
+    let setup = power_on(&options(), &files_with(HEX_KEYPAD), &NoSerialPorts).unwrap();
+    let keypads = setup.machine.keypads();
+    assert_eq!(keypads.len(), 1);
+    assert_eq!(keypads[0].setup().keys.len(), 16);
+    assert!(summary(&setup).contains(
+        "Keypad:        4x4, 16 keys, 0 extra: a row is active while its pin (PB0, PB1, PB2, PB3) of 6522 VIA ($8000-$80FF) is low;"
+    ));
+}
+
+#[test]
+fn keypad_mistakes_name_the_first_line_of_the_item() {
+    let line = G3.lines().count() + 2;
+    let text = HEX_KEYPAD.replace("PB4-PB7", "PB4-PB6");
+    assert_eq!(
+        power_on_error(&options(), &files_with(&text)),
+        format!("/machines/g3.cfg:{line}: `COLUMNS` has 3 pins for 4 columns")
+    );
+    let text = HEX_KEYPAD.replace("PB4-PB7", "PB4-PB6 IRQ");
+    assert_eq!(
+        power_on_error(&options(), &files_with(&text)),
+        format!(
+            "/machines/g3.cfg:{line}: KEYPAD: `IRQ` of 6522 VIA ($8000-$80FF) cannot be driven: the device drives it itself"
+        )
+    );
+    let twice = format!("{HEX_KEYPAD}{}", HEX_KEYPAD.replace("PB0-PB3", "PA0-PA3"));
+    assert_eq!(
+        power_on_error(&options(), &files_with(&twice)),
+        format!(
+            "/machines/g3.cfg:{}: KEYPAD: a column pin belongs to another keypad already",
+            line + 4
+        )
+    );
+    assert_eq!(
+        power_on_error(&options(), &files_with("KEYPAD 4x4 \\\n")),
+        format!(
+            "/machines/g3.cfg:{line}: the item goes on with `\\` at the end of a line, but the file ends"
+        )
     );
 }

@@ -54,6 +54,7 @@ error.
 | `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, `Watchpoints`, `PinPoints`, events and `Messages`, `Trace`, `Stopwatch`, the logic analyser (`analyzer/`: `Analyzer`, `Recording`, the trigger, `write_vcd`), the disassembler, `Location` (address or label entered by the user) |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts, stimuli files of the pattern generator (`stimuli`) |
 | `generator/` | The pattern generator: `Generator` (stimuli files bound to the machine, running files, events) |
+| `keypad.rs` | Keypad matrices on the pins of devices: `Keypad` (`KeypadSetup` bound by `bind` from the configuration's `KeypadConfig`; keys and extra keys, rows straight or through a decoder, columns driven by `Device::drive_pin`, ghosting, deterministic contact bounce), `canonical_key`, `keys_of_label` |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
 | `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Cia` (6526), `Acia` (6551), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
 | `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`), `OfflinePorts` / `OfflineLink` (a device left unconnected) |
@@ -924,6 +925,35 @@ other level gives a `DrivesOutput` event. More than `MAX_COMMANDS_AT_ONCE`
 commands in one call end the process with an error; at most
 `MAX_PROCESSES` run. `processes(bus)` describes the running files and
 `driven()` the pins driven since the start, for the user interface.
+
+## Keypads (`sbc-core::keypad`)
+
+Specification, section 7.10. `config/keypad.rs` parses the `KEYPAD` item
+(`KeypadConfig`: size, `RowSelect`, column pins and level, `KeyLabel`s,
+layout, `ExtraKey`s, ghosting, bounce in µs); the configuration parser joins
+lines ending with `\` first. `power_on` binds every keypad
+(`keypad::bind`: devices by address, pin names to numbers, the columns must
+be in `Device::input_pins` and in no other keypad, the bounce in cycles) and
+adds it to the machine (`Machine::add_keypad`).
+
+`Keypad::update(now, bus)` lets bouncing contacts chatter, finds the active
+rows (`active_rows`: the levels of the row pins, or the decoder's number),
+the active columns (without ghosting the columns of closed keys in active
+rows; with ghosting what is connected to an active row through closed keys
+and floating rows) and drives the changed column pins. The machine calls it
+after a step only when `wants_update`: the program wrote to the device of
+the rows since (`Bus::device_writes`, a count per device) or a contact
+bounces; then `check_pins` records the changes with `Origin::Keypad`.
+`Machine::press_key` and `hold_extra` change the keys from the window. The
+column pins are passed to the generator (`Generator::run(…, owned)`), which
+reports driving one (`GeneratorEventKind::DrivesKeypad`).
+
+In the user interface `keypad_window.rs` draws the keycaps and collects the
+keys held (mouse, locked by the right button, keys of the computer while
+focused, `imgui_key`); `Session::press_key`, `hold_extra` (RES resets, NMI
+gives an edge, IRQ holds the input together with the toolbar's button) and
+`pin_owners` (the generator and the keypads, for the port views and the
+`PORT_IN` window) connect it.
 
 **Configuration.** `STIMULI <file>` (`Config::stimuli`) is loaded by
 `power_on` after the machine is built and started at once; its mistakes

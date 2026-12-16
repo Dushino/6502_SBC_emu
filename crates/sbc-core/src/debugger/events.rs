@@ -89,7 +89,7 @@ impl Event {
             Event::GeneratorBreak => "Pattern generator: $break",
             Event::GeneratorError => "Pattern generator: error in a file",
             Event::GeneratorDrivesOutput => {
-                "Pattern generator drives an output of a device to the other level"
+                "Pattern generator drives an output of a device to the other level, or a keypad column"
             }
         }
     }

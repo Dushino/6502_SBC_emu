@@ -77,6 +77,9 @@ the file name and line number and the emulator exits with a non-zero exit code.
 ### 4.1 General syntax
 
 - Plain text, one item per line. Empty lines are ignored.
+- A line ending with `\` goes on on the next line (empty and comment lines
+  between are skipped), for long items such as `KEYPAD`; an error is
+  reported at the first line of the item.
 - `;` starts a comment that runs to the end of the line.
 - Keywords and device types are case-insensitive.
 - Numbers: `$` prefix for hexadecimal (`$8000`), `%` prefix for binary
@@ -95,6 +98,7 @@ the file name and line number and the emulator exits with a non-zero exit code.
 | `LABELS <file>` | Load debugger labels. May be repeated. |
 | `LOAD <file.com> BANK <n>` | Load an Atari `.com` program into RAM bank n. Without `MBANK` in the configuration: `LOAD <file.com>`. May be repeated. |
 | `STIMULI <file>` | The stimuli file the pattern generator starts at power-on (section 9.7). Optional, at most once; a mistake in the file is a configuration error. |
+| `KEYPAD <rows>x<columns> ROWS <address> <pins> HIGH\|LOW\|DECODER <first> COLUMNS <address> <pins> HIGH\|LOW KEYS "<row 0>" … [LAYOUT "<line>" …] [EXTRA <label>:RESET\|NMI\|IRQ[:<key>] …] [GHOSTING] [BOUNCE <ms>]` | A keypad matrix on the pins of devices (section 7.10). Pins are named as the devices name them, ranges allowed (`PB0-PB3`); the address picks the device whose range contains it. May be repeated. |
 
 ### 4.3 Address-mapped items
 
@@ -447,6 +451,52 @@ standard.
   in the window is saved with the layout and used at the next start, unless
   `VGA_SCALE` was changed in the configuration since.
 
+### 7.10 Keypad matrix (`KEYPAD`)
+
+A keypad matrix such as the keyboard of a KIM-1, wired to the pins of
+other devices (VIA, PIA, CIA, `PORT_IN`, `PORT_OUT`, later RIOT); it is not
+on the bus.
+
+- **Rows:** the program selects them by output pins, one pin per row (a row
+  is active while its pin is at the given level), or binary through a
+  decoder (row r is active while the pins, bit 0 first, hold the number
+  `first + r`). Several rows may be active at once (to see whether any key
+  is pressed).
+- **Columns:** the keypad drives them on input pins: a column is at its
+  active level while a pressed key connects it to an active row, otherwise
+  at the opposite level (as with pull-ups).
+- **Polarity** is given as the levels of the pins, not by anodes, diodes
+  and inverters.
+- **When:** the columns follow the rows after an instruction that wrote to
+  the device of the rows (the program selects a row by writing its output
+  port); a change the device makes by itself is not followed. A key pressed
+  in the window takes effect at once.
+- **Ghosting** (`GHOSTING`): a matrix without diodes; inactive rows float,
+  so a column also reaches an active row through other pressed keys
+  (phantom keys). Without it every key is on its own.
+- **Contact bounce** (`BOUNCE <ms>`): after a press and a release the
+  contact chatters for that long (deterministic), to test a debouncing
+  routine.
+- **Keys:** labels per position of the matrix (`-`: no key), each
+  optionally bound to a key of the computer (`GO:Enter`); one-character
+  labels are bound by themselves (letters, digits, and the numeric keypad
+  for digits and `+ - * / .`). Extra keys outside the matrix are wired to
+  RES, NMI or IRQ (`EXTRA RS:RESET ST:NMI`). `LAYOUT` arranges the keys in
+  the window.
+- **Ownership:** the column pins belong to the keypad: clicks in the device
+  windows do not change them (the tooltip names the keypad); the pattern
+  generator driving one gives the warning of section 9.3; a pin cannot be a
+  column of two keypads. The logic analyser records the changes after the
+  program selected other rows, and those of bouncing contacts, *by a
+  keypad*; those of a key pressed or released in the window *from outside*
+  (like a click on a pin).
+- **Window:** keycaps in the lines of `LAYOUT` (or of the matrix), extra
+  keys in another colour, a pressed key darker and lower, the label blue
+  while the program selects its row; the left mouse button holds a key,
+  the right one locks it; the keys of the computer press them while the
+  window has the focus; a tooltip with the row, the column, their pins and
+  the keys of the computer; the rule of the wiring under the keys.
+
 ## 8. Speed and timing
 
 - With `CLOCK`, the emulator runs in **real time**: it executes the number of
@@ -538,7 +588,7 @@ standard.
 | Loading warning (e.g. a label that is not an address) | message; never stops |
 | Pattern generator: `$break` (section 9.7) | message, stops |
 | Pattern generator: error in a file (e.g. a loop without a delay) | message, stops |
-| Pattern generator drives an output of a device to the other level | warning, stop optional |
+| Pattern generator drives an output of a device to the other level, or a column of a keypad | warning, stop optional |
 
 Warnings are written to the **messages** panel with the PC, the address and
 the cycle count.
@@ -753,7 +803,7 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   while running, so that it can be read) and
   the debugger panels (section 9.5).
 - **Peripheral windows:** one window per peripheral, including the VGA
-  display and the ACIA terminal. Every window can be dragged out of the main
+  display, the ACIA terminal and the keypads (section 7.10). Every window can be dragged out of the main
   window and becomes a separate desktop window, or docked back into it
   (Dear ImGui multi-viewport and docking).
 - **Font** (*View → Font...*): the font of the user interface, the
@@ -814,5 +864,3 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   levels of its pins, with digit lines straight from pins or through a
   binary decoder; brightness from the duty cycle; its own window (details
   in `todo.md`).
-- **Keypad matrix** (e.g. the keyboard of a KIM-1), scanned through the
-  same lines as the display: to be proposed.

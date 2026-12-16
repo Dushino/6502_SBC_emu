@@ -137,6 +137,11 @@ the debugger writes a warning (*Pattern generator drives an output of a
 device to the other level*); driving it to the same level is harmless and
 silent. The levels stay after the file ends.
 
+A column pin of a keypad (`KEYPAD`, specification section 7.10) belongs to
+the keypad: the generator leaves it as the keypad drives it and writes the
+same warning (*… a column of a keypad (the keypad drives it)*). The pins of
+its rows can be driven when they are inputs.
+
 ## Directives
 
 | Directive | Meaning |
@@ -186,7 +191,7 @@ settings in the messages panel):
 | --- | --- |
 | Pattern generator: `$break` | message, stops |
 | Pattern generator: error in a file | message, stops |
-| Pattern generator drives an output of a device to the other level | message (warning), does not stop |
+| Pattern generator drives an output of a device to the other level, or a column of a keypad | message (warning), does not stop |
 
 ## Differences from Microchip Studio
 

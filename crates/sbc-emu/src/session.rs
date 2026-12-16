@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use sbc_core::bus::{Device, ItemId, LoadError};
 use sbc_core::config::{
-    Config, DeviceKind, FileSource, LoadedProgram, MachineSetup, MapItem, NOMINAL_CLOCK_HZ,
-    StartupOptions, power_on,
+    Config, DeviceKind, FileSource, KeyLine, LoadedProgram, MachineSetup, MapItem,
+    NOMINAL_CLOCK_HZ, StartupOptions, power_on,
 };
 use sbc_core::cpu::{Halt, Registers};
 use sbc_core::debugger::{
@@ -88,6 +88,8 @@ pub struct Session {
     max_speed: bool,
     /// Why the debugger stopped last; cleared by the next command.
     last_stop: Option<Stop>,
+    /// The IRQ button of the toolbar is held.
+    irq_button: bool,
 }
 
 impl Session {
@@ -105,6 +107,7 @@ impl Session {
             speed: SpeedMeter::new(SpeedMeter::DEFAULT_WINDOW),
             max_speed: false,
             last_stop: None,
+            irq_button: false,
         };
         session.report_load_warnings();
         session.start(Command::Run, now);
@@ -452,7 +455,75 @@ impl Session {
 
     /// Presses (`true`) or releases the IRQ button.
     pub fn set_irq_button(&mut self, pressed: bool) {
-        self.setup.machine.set_irq_button(pressed);
+        self.irq_button = pressed;
+        self.update_irq();
+    }
+
+    /// The IRQ input from the toolbar's button and the keypads' extra keys
+    /// on IRQ.
+    fn update_irq(&mut self) {
+        let keypads = self.setup.machine.keypads().iter().any(|keypad| {
+            keypad
+                .setup()
+                .extras
+                .iter()
+                .enumerate()
+                .any(|(key, extra)| extra.line == KeyLine::Irq && keypad.extra_held(key))
+        });
+        self.setup
+            .machine
+            .set_irq_button(self.irq_button || keypads);
+    }
+
+    /// Holds or releases key `key` of the matrix of keypad `keypad`.
+    pub fn press_key(&mut self, keypad: usize, key: usize, pressed: bool) {
+        self.setup.machine.press_key(keypad, key, pressed);
+    }
+
+    /// Holds or releases extra key `key` of keypad `keypad`: on RES it
+    /// resets the machine when pressed, on NMI it gives an NMI edge, on IRQ
+    /// it holds the IRQ input.
+    pub fn hold_extra(&mut self, keypad: usize, key: usize, held: bool, now: Duration) {
+        if !self.setup.machine.hold_extra(keypad, key, held) {
+            return;
+        }
+        let line = self.setup.machine.keypads()[keypad].setup().extras[key].line;
+        match line {
+            KeyLine::Reset if held => self.reset(now),
+            KeyLine::Nmi if held => self.setup.machine.trigger_nmi(),
+            KeyLine::Irq => self.update_irq(),
+            KeyLine::Reset | KeyLine::Nmi => {}
+        }
+    }
+
+    /// The pins of the device added as `item` that something else drives,
+    /// with who: the running pattern generator (`the pattern generator
+    /// (kbd.stim)`) and the keypads (`keypad 1`), bit n: pin n.
+    pub fn pin_owners(&self, item: ItemId) -> Vec<(u64, String)> {
+        let mut owners = Vec::new();
+        let (driven, file) = self.generator_driven(item);
+        if driven != 0 {
+            owners.push((
+                driven,
+                format!("the pattern generator ({})", file.unwrap_or_default()),
+            ));
+        }
+        for (index, keypad) in self.setup.machine.keypads().iter().enumerate() {
+            let (device, mask) = keypad.column_mask();
+            if device == item {
+                owners.push((mask, format!("keypad {}", index + 1)));
+            }
+        }
+        owners
+    }
+
+    /// Who drives pin `pin` of the device added as `item`, if anybody
+    /// (see [`Session::pin_owners`]).
+    pub fn pin_owner(&self, item: ItemId, pin: usize) -> Option<String> {
+        self.pin_owners(item)
+            .into_iter()
+            .find(|(mask, _)| mask & 1 << pin != 0)
+            .map(|(_, owner)| owner)
     }
 
     /// Switches maximum speed on or off; without a `CLOCK` it stays on.

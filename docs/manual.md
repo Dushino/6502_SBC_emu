@@ -106,7 +106,9 @@ peripherals, and the files loaded at power-on.
 
 ### 2.1 General rules
 
-- Plain text, one item per line. Empty lines are ignored.
+- Plain text, one item per line. Empty lines are ignored. A line ending
+  with `\` goes on on the next line (for long items such as `KEYPAD`);
+  empty and comment lines between are skipped.
 - `;` starts a comment that runs to the end of the line.
 - Keywords and types may be written in upper or lower case.
 - Numbers: `$8000` hexadecimal, `%00000111` binary, `32768` decimal.
@@ -123,8 +125,54 @@ peripherals, and the files loaded at power-on.
 | `LABELS <file>` | Debugger labels from `ld65 -Ln`. May be repeated. | — |
 | `LOAD <file.com> [BANK <n>]` | Load an Atari `.com` program at power-on. `BANK` is required when the machine has `MBANK` and not allowed otherwise. May be repeated. | — |
 | `STIMULI <file>` | A stimuli file the pattern generator starts at power-on (and after every power cycle); its window opens (section 3.10). A mistake in the file is an error of the configuration, with the line of the file. | — |
+| `KEYPAD …` | A keypad matrix on the pins of devices; see below. May be repeated. | — |
 
 Each of `CPU`, `CLOCK`, `VGA_SCALE` and `STIMULI` may appear only once.
+
+**Keypad matrix** (specification, section 7.10):
+
+```
+KEYPAD <rows>x<columns>
+       ROWS    <address> <pin per row> HIGH|LOW
+    or ROWS    <address> <pins, bit 0 first> DECODER <output of row 0>
+       COLUMNS <address> <pin per column> HIGH|LOW
+       KEYS    "<labels of row 0>" "<row 1>" …
+       [LAYOUT "<labels of a line of the window>" …]
+       [EXTRA  <label>:RESET|NMI|IRQ[:<key>] …]
+       [GHOSTING] [BOUNCE <milliseconds>]
+```
+
+- The address picks the device whose range contains it; the pins are
+  named as in its window (`PB0`, `CA2`, `D3`); ranges such as `PB0-PB3`.
+- `ROWS … LOW`: the program selects a row by pulling its pin low;
+  `DECODER 0`: the pins form a binary number (bit 0 first) into a decoder
+  (e.g. 74138, 74145), whose output r selects row r.
+- `COLUMNS … LOW`: a column reads low while a pressed key connects it to a
+  selected row, otherwise high (pull-ups). The keypad drives these pins;
+  they must be inputs of the device.
+- The levels are those at the pins; inverters, transistors or diodes in
+  between are not described.
+- `KEYS`: one quoted text per row with a label per column (`-`: no key);
+  `label:key` binds a key of the computer (`GO:Enter`, `AD:F1`; names:
+  Enter, Space, Tab, Backspace, Escape, Insert, Delete, Home, End, PageUp,
+  PageDown, Up, Down, Left, Right, F1-F12, A-Z, 0-9, Keypad0-Keypad9,
+  KeypadAdd, KeypadSubtract, KeypadMultiply, KeypadDivide, KeypadDecimal,
+  KeypadEnter, Minus, Equal, Period, Comma, Slash, Semicolon, Apostrophe,
+  LeftBracket, RightBracket, Backslash).
+- `LAYOUT`: the lines of the window by label; every key once.
+- `EXTRA RS:RESET ST:NMI`: keys outside the matrix wired to RES, NMI or IRQ.
+- `GHOSTING`: a matrix without diodes (phantom keys); `BOUNCE 5`: contacts
+  bounce for 5 ms after a press and a release.
+
+The columns follow the rows after every instruction that writes to the
+device of the rows, and at once when a key changes. Example, a hex keypad on
+port B of a VIA (rows PB0-PB3 outputs, columns PB4-PB7 inputs):
+
+```
+$8000 - $80FF VIA
+KEYPAD 4x4 ROWS $8000 PB0-PB3 LOW COLUMNS $8000 PB4-PB7 LOW \
+       KEYS "1 2 3 A" "4 5 6 B" "7 8 9 C" "E 0 F D"
+```
 
 ### 2.3 Address items
 
@@ -548,6 +596,29 @@ a power cycle, as they are outside the computer.
 **MBANK.** The selected bank and the number of banks, the address of the
 register and of the window, and the banks in a row with the selected one in
 brackets.
+
+**Keypad** (`KEYPAD`, section 2.2). The keys of the keypad as keycaps,
+arranged as in `LAYOUT` (or as the matrix), the extra keys (`EXTRA`, on
+RES, NMI or IRQ) in red:
+
+- the left mouse button holds a key while it is down; the right button
+  locks it (a yellow frame) until the next right click, so that several
+  keys can be held (e.g. to see phantom keys with `GHOSTING`);
+- while the window has the focus, the keys of the computer bound to the
+  keys press them (`GO:Enter`; one-character labels by themselves, digits
+  and `+ - * / .` also on the numeric keypad, which works with every
+  keyboard layout); avoid F5, F6 and F9-F11, the shortcuts of the
+  emulator;
+- a pressed key is darker and lower; its label is blue while the program
+  selects its row, so the scanning can be watched;
+- the tooltip gives the row and the column with their pins and the keys of
+  the computer; under the keys the rule of the wiring is written (also by
+  `--check`).
+
+An extra key on RES resets the machine (as *Reset*), on NMI gives an NMI
+(as the *NMI* button), on IRQ holds the IRQ input while held (with the
+*IRQ* button). The column pins belong to the keypad: in the device's window
+they cannot be clicked (the tooltip names the keypad).
 
 ### 3.7 Loading a program and power cycle
 

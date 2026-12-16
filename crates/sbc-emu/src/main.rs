@@ -12,6 +12,7 @@ mod file_browser;
 mod font_window;
 mod fonts;
 mod generator_window;
+mod keypad_window;
 mod label_field;
 mod layout;
 mod load_dialog;

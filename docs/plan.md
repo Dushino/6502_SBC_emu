@@ -70,6 +70,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 26 | Logic analyser, part 2: its window | A9 | done (manual check UI-12 not run yet) |
 | 27 | Pattern generator, part 1: file format and driving the pins | A5, A8 | done |
 | 28 | Pattern generator, part 2: its window and table editor | A9 | done (manual check UI-13 not run yet) |
+| 29 | Keypad matrix | A5, A9 | done |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -448,6 +449,32 @@ optional configuration item that starts a file at power-on. Done:
 `stim_table.rs` (without drawing), `generator_window.rs`, `STIMULI` in the
 configuration, `Session::generator_driven` in the port views and the
 `PORT_IN` window; manual section 3.10; manual check UI-13.
+
+## Phase 8 — Peripherals on the pins of other devices
+
+Requested by the author (todo.md, 2026-12-16): peripherals that are not on
+the bus but wired to the pins of the devices, so that boards such as the
+KIM-1 can be put together. The seven-segment display and the RIOT are
+decided and deferred (todo.md).
+
+### Step 29: Keypad matrix
+
+The keypad of the configuration item `KEYPAD` (the decisions: todo.md):
+rows selected by output pins straight or through a decoder, columns driven
+on input pins, keys with labels and keys of the computer, extra keys on
+RES, NMI and IRQ, optional ghosting and contact bounce; its window with
+keycaps; the column pins owned by the keypad in the device windows and
+towards the pattern generator; the analyser's cause *by the keypad*. Long
+configuration lines may continue on the next line after `\`.
+
+Done: `config/keypad.rs` (`KeypadConfig`), line continuation in
+`config/parse.rs`; `keypad.rs` (`bind`, `Keypad`: rows, columns, ghosting,
+bounce), updated after an instruction that wrote to the device of the rows
+(`Bus::device_writes`, decided by the author) or at once after a key
+changes; `Origin::Keypad` and `Cause::Keypad`; the generator leaves the
+columns alone (`GeneratorEventKind::DrivesKeypad`); `keypad_window.rs`,
+`Session::press_key`, `hold_extra`, `pin_owners`; specification section
+7.10, manual sections 2.2 and 3.6; manual check UI-14.
 
 ## Later
 

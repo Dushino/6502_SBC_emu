@@ -17,8 +17,9 @@ The [specification](docs/specification.md), the
 [project areas](docs/areas.md) and the
 [implementation plan](docs/plan.md) are agreed; steps 1-24 of the plan are
 done, and so is phase 7, a logic analyser and a pattern generator (its
-stimuli files: [docs/stimuli.md](docs/stimuli.md)); the work goes on with
-[todo.md](todo.md). The emulation core (CPU, memory, bank switching,
+stimuli files: [docs/stimuli.md](docs/stimuli.md)); phase 8, peripherals
+on the pins of other devices, has begun with a keypad matrix (step 29); the
+work goes on with [todo.md](todo.md). The emulation core (CPU, memory, bank switching,
 file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
 (the ESP32 peripheral through a USB serial adapter). The emulator can check a
@@ -29,8 +30,9 @@ runs the machine with the debugger panels and the peripheral windows (VGA
 display, ACIA terminal, VIA pins, bank switch); programs can be loaded while
 paused and the machine power cycled after rebuilding the BIOS. It runs the
 real BIOS with the ESP32 peripheral. The other peripherals of the
-specification (6520 PIA, 6526 CIA, input and output ports) are there too;
-only the RIOT is deferred. How to use it:
+specification (6520 PIA, 6526 CIA, input and output ports) are there too,
+and a keypad matrix on the pins of devices (e.g. the keyboard of a KIM-1);
+the RIOT and a seven-segment display are deferred. How to use it:
 [docs/manual.md](docs/manual.md).
 Current tasks are in [todo.md](todo.md).
 

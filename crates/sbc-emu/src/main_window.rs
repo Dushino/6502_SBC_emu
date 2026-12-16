@@ -575,7 +575,7 @@ impl App for MainWindow {
         // the last one drawn (Disassembly) is alone in its node.
         let (debugger, labels) = session.debugger_and_labels();
         panels.messages.draw(ui, debugger, labels);
-        self.peripherals.draw_others(ui, session);
+        self.peripherals.draw_others(ui, session, now);
         panels.trace.draw(ui, session);
         panels.points.draw(ui, session);
         self.analyzer.draw(ui, session);
