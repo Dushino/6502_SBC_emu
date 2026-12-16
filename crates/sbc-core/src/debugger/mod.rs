@@ -466,9 +466,10 @@ impl Debugger {
                 EventKind::Device { item, warning } => {
                     let event = match warning.kind {
                         DeviceWarningKind::AciaTransmitOverrun => Event::AciaTransmitOverrun,
-                        DeviceWarningKind::AciaUnsupportedBaudRate => {
-                            Event::AciaUnsupportedBaudRate
+                        DeviceWarningKind::AciaUnsupportedSettings => {
+                            Event::AciaUnsupportedSettings
                         }
+                        DeviceWarningKind::SerialDeviceError => Event::SerialDeviceError,
                     };
                     let text = format!("{}: {}", device_place(machine.bus(), item), warning);
                     (event, Detail::Device { item, text })

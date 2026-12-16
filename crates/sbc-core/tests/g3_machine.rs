@@ -14,7 +14,7 @@ use sbc_core::devices::vga::{AREA_SIZE, COLUMNS};
 use sbc_core::devices::{Acia, Vga, VgaArea};
 use sbc_core::formats::Labels;
 use sbc_core::machine::Machine;
-use sbc_core::serial::{TerminalBuffer, TerminalLink};
+use sbc_core::serial::{NoSerialPorts, TerminalBuffer, TerminalLink};
 
 /// Clock of the reference machine.
 const CLOCK: u64 = 6_125_000;
@@ -36,7 +36,7 @@ fn power() -> MachineSetup {
         loads: Vec::new(),
         labels: Vec::new(),
     };
-    power_on(&options, &DiskFiles).expect("the test machine builds")
+    power_on(&options, &DiskFiles, &NoSerialPorts).expect("the test machine builds")
 }
 
 /// The terminal the ACIA of the configuration is connected to.

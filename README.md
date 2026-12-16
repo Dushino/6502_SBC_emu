@@ -18,8 +18,9 @@ The [specification](docs/specification.md), the
 [implementation plan](docs/plan.md) are agreed and the implementation is in
 progress (see the plan). The emulation core (CPU, memory, bank switching,
 file formats, configuration) and the peripherals of the reference machine
-(6522 VIA, 6551 ACIA, VGA4) work; the emulator can check a machine
-configuration (`--check`). The debugger core (disassembler, execution
+(6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
+(the ESP32 peripheral through a USB serial adapter). The emulator can check a
+machine configuration (`--check`). The debugger core (disassembler, execution
 control, breakpoints, watchpoints, warnings, trace) works; the user interface
 follows. How to
 use it: [docs/manual.md](docs/manual.md). Current tasks are in

@@ -8,12 +8,13 @@ use std::process::ExitCode;
 
 use cli::Action;
 use sbc_core::config::DiskFiles;
+use sbc_host::HostSerialPorts;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match cli::parse(&args) {
         Action::Exit(outcome) => finish(outcome),
-        Action::Check(options) => finish(cli::check(&options, &DiskFiles)),
+        Action::Check(options) => finish(cli::check(&options, &DiskFiles, &HostSerialPorts)),
         Action::Run(options) => finish(cli::run(&options)),
         Action::UiTest(options) => match ui_test::run(options) {
             Ok(()) => exit_code(cli::EXIT_OK),

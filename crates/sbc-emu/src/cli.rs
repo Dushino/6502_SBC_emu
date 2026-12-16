@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use sbc_core::config::{CommandLineLoad, FileSource, StartupOptions, power_on, summary};
+use sbc_core::serial::SerialPorts;
 
 /// Exit code for success.
 pub const EXIT_OK: i32 = 0;
@@ -180,9 +181,14 @@ fn parse_startup(args: &[String]) -> Action {
     }
 }
 
-/// `--check`: builds the machine and describes it.
-pub fn check(options: &StartupOptions, files: &dyn FileSource) -> Outcome {
-    match power_on(options, files) {
+/// `--check`: builds the machine and describes it. Serial devices are
+/// opened (and closed again), so a missing adapter or permission shows.
+pub fn check(
+    options: &StartupOptions,
+    files: &dyn FileSource,
+    serial: &dyn SerialPorts,
+) -> Outcome {
+    match power_on(options, files, serial) {
         Ok(setup) => Outcome::ok(summary(&setup)),
         Err(error) => Outcome::error(EXIT_FAILURE, format!("error: {error}\n")),
     }

@@ -9,6 +9,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
+use std::path::Path;
 use std::rc::Rc;
 
 /// Rates of the 6551 baud-rate generator that USB serial adapters support
@@ -192,8 +193,34 @@ pub trait SerialLink {
     /// support).
     fn configure(&mut self, settings: LineSettings) -> Option<String>;
 
+    /// Returns and clears an error of the link since the last call, e.g. a
+    /// serial device that was unplugged. The ACIA asks for it regularly.
+    fn take_error(&mut self) -> Option<String> {
+        None
+    }
+
     /// The link as [`Any`], to reach the concrete link (e.g. the terminal).
     fn as_any(&self) -> &dyn Any;
+}
+
+/// Opens serial devices for the ACIA of the configuration. The host crate
+/// implements it for the real serial ports, so the core does not depend on
+/// the operating system.
+pub trait SerialPorts {
+    /// Opens the serial device at `path`; `fixed_baud` is `BAUD <n>` of the
+    /// configuration. On failure returns why, for people (e.g. "does not
+    /// exist").
+    fn open(&self, path: &Path, fixed_baud: Option<u32>) -> Result<Box<dyn SerialLink>, String>;
+}
+
+/// No serial devices: every open fails. For tests and for tools that only
+/// need the machine without its connections.
+pub struct NoSerialPorts;
+
+impl SerialPorts for NoSerialPorts {
+    fn open(&self, _path: &Path, _fixed_baud: Option<u32>) -> Result<Box<dyn SerialLink>, String> {
+        Err("serial devices are not available here".to_string())
+    }
 }
 
 /// Bytes exchanged between the ACIA and the terminal window.

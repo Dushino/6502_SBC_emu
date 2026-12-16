@@ -27,7 +27,7 @@ sbc-emu  (program: user interface, command line)
    |
    +--> sbc-core  (library: emulation)
    |
-   '--> sbc-host  (library: operating system)   [from plan step 15]
+   '--> sbc-host  (library: operating system)
            |
            '--> sbc-core
 ```
@@ -60,9 +60,34 @@ error.
 
 ### sbc-host
 
-| Item | Purpose |
+| Module | Purpose |
 | --- | --- |
-| `core_version()` | Placeholder proving the link to `sbc-core`; replaced by the serial port in step 15 |
+| `serial.rs` | Real serial ports on the `serialport` crate (D4): `PortLink` implements `SerialLink`, `HostSerialPorts` implements `SerialPorts` for `power_on` |
+
+#### Serial ports (`sbc-host::serial`)
+
+Specification, section 7.6. The core does not depend on the operating
+system, so `power_on` gets the serial devices through the `SerialPorts`
+trait of `sbc-core::serial` (`open(path, fixed_baud)`); `sbc-emu` passes
+`HostSerialPorts`, the tests a fake or `NoSerialPorts`.
+
+`PortLink::open` opens the device in exclusive mode at 19200 baud 8N1 (or
+the fixed rate) with a read and write timeout of zero, so nothing waits:
+
+| Part | How |
+| --- | --- |
+| Receive | `receive` reads what the device has (up to 256 bytes at a time) into an input queue and returns one byte. |
+| Send | `send` puts the byte into an output queue (at most `OUTPUT_LIMIT`, 64 KiB; then bytes are dropped and reported once) and writes as much as the device takes. Bytes are written one at a time: a write to a terminal device on Linux waits until all its bytes are taken, while the readiness check only promises room for one. The queue is also emptied by `receive` and `take_error`, which the ACIA calls regularly. |
+| Settings | `configure` sets the usual rates (unless fixed), data bits, none/odd/even parity and 1 or 2 stop bits; it returns a warning for what the device cannot do and keeps the previous setting there. |
+| Errors | An I/O error (e.g. the adapter unplugged) disconnects the link: the message waits for `take_error`, which the ACIA turns into a `SerialDeviceError` warning; afterwards the link does nothing until a power cycle opens the device again. |
+| Open errors | Mapped to messages for people: does not exist (with the devices in `/dev/serial/by-id/`), permission denied (`dialout`), in use by another program. |
+
+Tests: `serial/tests.rs` runs the link over pseudo terminal pairs (a pty
+keeps the rate and stop bits, but Linux always reports 8 data bits without
+parity on it). `tests/esp32.rs` runs a ca65 test ROM on a machine whose ACIA
+is on a pseudo terminal, with the test playing the ESP32; the same ROM runs
+against the real peripheral in the ignored hardware tests (manual check
+SER-1).
 
 ### sbc-emu
 
@@ -402,13 +427,15 @@ loop).
 Specification, section 7.6.
 
 The ACIA reaches the outside world only through a `SerialLink`
-(`send`, `receive` without blocking, `configure`). The configuration
-connects it to a `TerminalLink` for now; the host crate will add serial
-ports (plan step 15).
+(`send`, `receive` without blocking, `configure`, `take_error`). The
+configuration connects it to a `TerminalLink` (no device given) or to the
+link `SerialPorts::open` returns for the device (`PortLink` of the host
+crate).
 
 | Part | Model |
 | --- | --- |
-| Line settings | From the control and command registers: `LineSettings` (baud rate, data bits, parity, stop bits). On a change the link is told (`configure`); a link that cannot follow returns a message, which becomes an `AciaUnsupportedBaudRate` warning. |
+| Line settings | From the control and command registers: `LineSettings` (baud rate, data bits, parity, stop bits). On a change the link is told (`configure`); a link that cannot follow returns a message, which becomes an `AciaUnsupportedSettings` warning. |
+| Link errors | After every tick the ACIA asks the link for an error (`take_error`); one becomes a `SerialDeviceError` warning. |
 | Frame time | `BaudRate::cycles_for_half_bits`: the 6551 generator runs at 1.8432 MHz / 16 / divisor; frame bits × divisor × CPU clock / 115200, rounded up. 19200 baud 8N1 at 6.125 MHz: 3191 cycles. The CPU clock is the configured `CLOCK`, or 1 MHz without it. |
 | Transmitter | A written byte goes to the link at once (masked to the data bits); the transmitter stays busy for one frame time. A write while busy is an `AciaTransmitOverrun` warning; the byte is still sent. The status bit TDRE always reads 1 (W65C51N). |
 | Receiver | While DTR is on, the link is asked for a byte (when idle, every quarter frame); the byte is complete one frame time later. RDRF set; if it was already set, the overrun bit is set and the new byte lost. The receiver interrupt sets the IRQ status bit, cleared by reading the status. |
@@ -600,11 +627,13 @@ yet, with the step that brings them.
 
 ### Building the machine
 
-`power_on(options, files)` is the power-on and also the power cycle:
+`power_on(options, files, serial)` is the power-on and also the power
+cycle:
 
 1. reads and parses the configuration file,
-2. adds the address items to a `BusBuilder` (reading ROM and font files)
-   and builds the bus; a `MapError` is mapped back to the line of its item,
+2. adds the address items to a `BusBuilder` (reading ROM and font files,
+   opening serial devices through `serial`) and builds the bus; a
+   `MapError` is mapped back to the line of its item,
 3. loads the programs: `LOAD` items, then `--load` arguments,
 4. reads and merges the label files: `LABELS` items, then `--labels`,
 5. creates the `Machine`, which performs the reset.

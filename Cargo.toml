@@ -10,6 +10,11 @@ repository = "https://github.com/Dushino/6502_SBC_emu"
 
 [workspace.dependencies]
 sbc-core = { path = "crates/sbc-core" }
+sbc-host = { path = "crates/sbc-host" }
+
+# Serial ports (decision D4 in docs/areas.md). On Linux it uses libudev
+# (package libudev-dev, docs/development-setup.md section 6).
+serialport = "4.10"
 
 # User interface (decision D1 in docs/areas.md). The dear-imgui family changes
 # quickly, so versions are pinned exactly and upgraded deliberately.

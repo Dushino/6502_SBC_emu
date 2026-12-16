@@ -184,7 +184,7 @@ copy all three lines at once.
 | `libxkbcommon-dev` | Keyboard layouts |
 | `libgl-dev`, `libegl-dev`, `libgles-dev` | OpenGL, used to draw the windows |
 | `libdbus-1-dev` | Communication with the desktop (input methods, screen saver) |
-| `libudev-dev` | Detection of input devices |
+| `libudev-dev` | Detection of input devices; also used by the serial port library to find serial devices |
 
 Sound is not used by the emulator, so the sound development packages are not
 needed.

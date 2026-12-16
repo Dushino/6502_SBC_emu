@@ -30,3 +30,40 @@ Results of the last run:
 | Date | System | Result |
 | --- | --- | --- |
 | 2026-12-15 | Xubuntu 26.04.1 LTS, X11, AMD Radeon (Mesa) | passed |
+
+## SER-1: Serial device with the ESP32 peripheral (plan step 15)
+
+Needs the ESP32 peripheral connected through a USB serial adapter. The tests
+only ask the peripheral's system plane (`1??S`: alive, `1??XRv`: firmware
+version), which changes nothing on it.
+
+Find the adapter's name:
+
+```bash
+ls -l /dev/serial/by-id/
+```
+
+Run the hardware tests with that name (one test at a time, as the device
+can be open only once):
+
+```bash
+SBC_ESP32=/dev/serial/by-id/usb-...-port0 \
+    cargo test -p sbc-host --test esp32 -- --ignored --nocapture --test-threads=1
+```
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Run the hardware tests | `2 passed`; the output shows `ESP32 firmware version: …` |
+| 2 | Run `cargo run -p sbc-emu -- hw_cfg/Ex65C02SBC_G3.cfg --check` | The summary, with the ACIA line naming the adapter |
+| 3 | Run the hardware tests twice at the same time (two terminals) | One of them fails with `is in use by another program` |
+| 4 | Unplug the adapter and repeat step 2 | `does not exist; is the USB serial adapter plugged in?` and the list of devices connected now |
+
+The first test sends `1??S` from the host directly; the second runs a test
+ROM (`crates/sbc-host/tests/data/esp32/`) on the emulated machine, which asks
+through the emulated ACIA.
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| 2026-12-16 | Xubuntu 26.04.1 LTS, Prolific USB serial adapter, ESP32 firmware `esp32_if 0.1` | steps 1–3 passed (run by Claude; step 3 happened when the two tests ran in parallel); step 4 not run |

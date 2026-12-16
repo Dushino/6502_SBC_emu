@@ -225,7 +225,7 @@ impl Acia {
             && let Some(message) = self.link.configure(settings)
         {
             self.warnings.push(DeviceWarning {
-                kind: DeviceWarningKind::AciaUnsupportedBaudRate,
+                kind: DeviceWarningKind::AciaUnsupportedSettings,
                 message,
             });
         }
@@ -361,6 +361,12 @@ impl Device for Acia {
         let cycles = u64::from(cycles);
         self.tx_remaining = self.tx_remaining.saturating_sub(cycles);
         self.tick_receiver(cycles);
+        if let Some(message) = self.link.take_error() {
+            self.warnings.push(DeviceWarning {
+                kind: DeviceWarningKind::SerialDeviceError,
+                message,
+            });
+        }
     }
 
     fn irq(&self) -> bool {

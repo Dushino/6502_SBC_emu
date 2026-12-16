@@ -8,10 +8,14 @@ repository.workspace = true
 
 [dependencies]
 sbc-core.workspace = true
+sbc-host.workspace = true
 dear-imgui-rs.workspace = true
 dear-imgui-sdl3.workspace = true
 sdl3.workspace = true
 glow.workspace = true
+
+[dev-dependencies]
+serialport.workspace = true
 
 [lints]
 workspace = true

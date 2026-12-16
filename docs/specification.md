@@ -305,7 +305,22 @@ decided much later (section 14).
     3600, 7200 baud or the external clock), the emulator shows a warning
     (section 9.3) and leaves the port at its previous rate. The emulated
     timing inside the ACIA still follows the selected rate.
+  - The same holds for mark and space parity and 1.5 stop bits, which the
+    serial port library does not offer: a warning, and the setting stays as
+    it was. Data bits 5 to 8, no/odd/even parity and 1 or 2 stop bits are
+    set.
   - `BAUD <n>` accepts the usual rates 50 to 115200 baud.
+  - The device is opened at power-on (and by `--check`) in exclusive mode,
+    at 19200 baud 8N1 (or `BAUD <n>`) until the program sets the ACIA. An
+    error names the cause: the device does not exist (the devices connected
+    now are listed), permission denied (`dialout` group), or it is in use by
+    another program.
+  - The emulation never waits for the device: received bytes are taken when
+    they are there, bytes to send wait in a queue of at most 64 KiB (more
+    are dropped with a warning).
+  - If the device fails while running (e.g. the adapter is unplugged), a
+    warning is shown once (section 9.3) and the ACIA stays disconnected
+    until a power cycle.
   - Without a serial device, a **terminal window** opens. It shows the
     transmitted bytes as text (printable ASCII, CR, LF, backspace; other bytes
     as `<XX>` in hexadecimal) and sends typed keys to the receiver.
@@ -417,7 +432,8 @@ decided much later (section 14).
 | Undocumented or reserved opcode | always stops |
 | `STP` executed | CPU halted until reset; message |
 | ACIA transmit overrun | warning, stop optional |
-| ACIA baud rate not supported by the serial device | warning |
+| ACIA line settings not supported by the serial device | warning |
+| Serial device error (e.g. disconnected) | warning, stop optional |
 | Access to an unmapped address | warning, stop optional |
 | Write to ROM (outside the VGA areas) | warning, stop optional |
 | `BRK` executed | runs normally, stop optional |

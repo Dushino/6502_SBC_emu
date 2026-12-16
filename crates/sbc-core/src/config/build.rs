@@ -8,15 +8,20 @@ use crate::cpu::{CpuKind, vectors};
 use crate::devices::{Acia, Via};
 use crate::formats::{Labels, parse_com, parse_font, parse_labels, rom_content};
 use crate::machine::Machine;
-use crate::serial::TerminalLink;
+use crate::serial::{SerialPorts, TerminalLink};
 
 use super::{
     Config, ConfigError, DeviceKind, FileSource, MapItem, NOMINAL_CLOCK_HZ, Origin, parse_config,
 };
 
 /// Creates the chip of a configuration item in its power-on state, in a
-/// machine with the CPU clock `clock_hz`.
-fn create_device(kind: &DeviceKind, clock_hz: u64) -> Result<Box<dyn Device>, String> {
+/// machine with the CPU clock `clock_hz`; serial devices are opened through
+/// `serial`.
+fn create_device(
+    kind: &DeviceKind,
+    clock_hz: u64,
+    serial: &dyn SerialPorts,
+) -> Result<Box<dyn Device>, String> {
     Ok(match kind {
         DeviceKind::Via => Box::new(Via::new()),
         DeviceKind::Acia { device: None, .. } => {
@@ -24,13 +29,13 @@ fn create_device(kind: &DeviceKind, clock_hz: u64) -> Result<Box<dyn Device>, St
             Box::new(Acia::new(clock_hz, Box::new(link)))
         }
         DeviceKind::Acia {
-            device: Some(path), ..
+            device: Some(path),
+            baud,
         } => {
-            return Err(format!(
-                "serial device `{}`: serial devices are not implemented yet (plan step 15); \
-                 leave out the device to use the terminal",
-                path.written
-            ));
+            let link = serial
+                .open(&path.resolved, *baud)
+                .map_err(|message| format!("serial device `{}`: {message}", path.written))?;
+            Box::new(Acia::new(clock_hz, link))
         }
     })
 }
@@ -89,13 +94,17 @@ fn read_text(files: &dyn FileSource, path: &Path) -> Result<String, String> {
 }
 
 /// Builds the machine: reads the configuration file and every file it and
-/// the command line name, builds the bus, loads the programs (those of the
-/// configuration first), reads the labels and resets the machine.
+/// the command line name, opens the serial devices through `serial`, builds
+/// the bus, loads the programs (those of the configuration first), reads the
+/// labels and resets the machine.
 ///
-/// Calling it again is the power cycle: everything is read anew.
+/// Calling it again is the power cycle: everything is read and opened anew.
+/// The serial devices of a previous machine must be closed first (the
+/// machine dropped), as a serial device can be open only once.
 pub fn power_on(
     options: &StartupOptions,
     files: &dyn FileSource,
+    serial: &dyn SerialPorts,
 ) -> Result<MachineSetup, ConfigError> {
     let config_error = |line: Option<usize>, message: String| ConfigError {
         origin: Origin::Config {
@@ -163,7 +172,7 @@ pub fn power_on(
             }
             MapItem::Device { range, kind } => {
                 let clock_hz = config.clock_hz.unwrap_or(NOMINAL_CLOCK_HZ);
-                let device = create_device(kind, clock_hz)
+                let device = create_device(kind, clock_hz, serial)
                     .map_err(|message| config_error(Some(item.line), message))?;
                 builder.add_device(*range, device);
             }

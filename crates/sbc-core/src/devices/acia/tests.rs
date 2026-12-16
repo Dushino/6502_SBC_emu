@@ -19,6 +19,8 @@ struct LinkState {
     settings: Vec<LineSettings>,
     /// Answer of `configure`.
     refuse: Option<String>,
+    /// Answer of the next `take_error`.
+    error: Option<String>,
 }
 
 struct FakeLink(Rc<RefCell<LinkState>>);
@@ -36,6 +38,10 @@ impl SerialLink for FakeLink {
         let mut state = self.0.borrow_mut();
         state.settings.push(settings);
         state.refuse.clone()
+    }
+
+    fn take_error(&mut self) -> Option<String> {
+        self.0.borrow_mut().error.take()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -113,7 +119,7 @@ fn unsupported_rate_is_a_warning() {
     assert_eq!(
         acia.take_warnings(),
         [DeviceWarning {
-            kind: DeviceWarningKind::AciaUnsupportedBaudRate,
+            kind: DeviceWarningKind::AciaUnsupportedSettings,
             message: "7200 baud is not supported".to_string()
         }]
     );
@@ -333,4 +339,23 @@ fn peek_does_not_clear_anything() {
         status::IRQ | status::TDRE | status::RDRF
     );
     assert!(acia.irq());
+}
+
+#[test]
+fn errors_of_the_link_become_warnings() {
+    let (mut acia, link) = acia();
+    acia.tick(10);
+    assert!(acia.take_warnings().is_empty());
+    link.borrow_mut().error = Some("serial device `/dev/ttyUSB0`: unplugged".to_string());
+    acia.tick(10);
+    let warnings = acia.take_warnings();
+    assert_eq!(
+        warnings,
+        [DeviceWarning {
+            kind: DeviceWarningKind::SerialDeviceError,
+            message: "serial device `/dev/ttyUSB0`: unplugged".to_string()
+        }]
+    );
+    acia.tick(10);
+    assert!(acia.take_warnings().is_empty(), "reported once");
 }

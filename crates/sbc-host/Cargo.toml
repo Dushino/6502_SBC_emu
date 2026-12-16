@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 sbc-core.workspace = true
+serialport.workspace = true
 
 [lints]
 workspace = true

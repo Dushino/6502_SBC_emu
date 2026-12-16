@@ -53,7 +53,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 12 | Debugger core, part 1: disassembler, execution control, breakpoints | A8 | done |
 | 13 | Debugger core, part 2: watchpoints, warnings, trace, stopwatch | A8 | done |
 | 14 | End-to-end test of the G3 machine | A10 | done |
-| 15 | Serial port | A6 | planned |
+| 15 | Serial port | A6 | done |
 | 16 | Main window and run loop | A9 | planned |
 | 17 | Debugger panels | A9 | planned |
 | 18 | G3 peripheral windows | A9 | planned |

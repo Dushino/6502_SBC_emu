@@ -125,7 +125,7 @@ Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
 | `ROM` | `<file> [OFFSET <n>]` | ROM with the content of a binary file, used from byte `OFFSET` (default 0). The rest of the file must fill the range exactly. Writes are ignored. |
 | `MBANK` | `<mask> <from> - <to>` | Bank switch: a write-only register at the item's range; the low bits selected by `<mask>` choose the bank shown in the window `<from> - <to>`. There are mask + 1 banks; the mask must be `$00`, `$01`, `$03`, `$07`, … `$FF`. Bank 0 after power-on and reset. |
 | `VIA` | — | 6522 VIA, 16 registers. Ports A and B, timers 1 and 2, interrupts. Input pins read as 1 until something drives them. The control lines CA1–CB2 and the shift register keep their register values but have no function yet (plan step 21). |
-| `ACIA` | `[<serial-device>] [BAUD <n>]` | 6551 ACIA as made by WDC (W65C51N), 4 registers. Without a serial device it is connected to the terminal (its window comes in plan step 18). Serial devices come in plan step 15. `BAUD <n>` fixes the speed of the serial device: 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600 or 115200. |
+| `ACIA` | `[<serial-device>] [BAUD <n>]` | 6551 ACIA as made by WDC (W65C51N), 4 registers. With a serial device (e.g. `/dev/serial/by-id/usb-…-port0`) it is connected to it, see below; without one it is connected to the terminal (its window comes in plan step 18). `BAUD <n>` fixes the speed of the serial device: 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600 or 115200. |
 | `VGA_TEXT` | — | VGA4 character codes, 40 × 30, row by row (`$000-$4AF` of the area). `$00` at power-on. |
 | `VGA_FG` | — | VGA4 foreground colour of every character, `BBGGGRRR`. `$FF` (white) at power-on. |
 | `VGA_BG` | — | VGA4 background colour of every character, `BBGGGRRR`. `$00` (black) at power-on. |
@@ -137,6 +137,29 @@ emulator warns when a byte is written before the previous one was sent
 (the real chip would corrupt it). Received bytes arrive at the pace of the
 baud rate; a byte that arrives before the previous one was read is lost and
 the overrun bit is set, as on the real chip.
+
+**Serial device.** Use the stable name under `/dev/serial/by-id/` (it stays
+the same when the adapter is plugged into another USB socket); `ls -l
+/dev/serial/by-id/` lists the adapters connected now. The user must be in the
+`dialout` group ([development-setup.md](development-setup.md), section 9).
+
+- The device is opened at power-on (also by `--check`) and can be open in
+  one program only. If it cannot be opened, the emulator says why: it does
+  not exist (with the list of the devices connected now), permission
+  denied, or in use by another program.
+- Until the program sets the ACIA, the device runs at 19200 baud, 8N1 (or at
+  `BAUD <n>`). Then it follows the ACIA's control and command registers:
+  rate, data bits, parity and stop bits. What the device cannot do gives a
+  warning and leaves that setting as it was: rates other than the usual
+  ones (109.92, 134.58, 3600 and 7200 baud, the external clock), mark or
+  space parity, 1.5 stop bits. With `BAUD <n>` the rate stays fixed.
+- The DTR and RTS lines of the ACIA are not passed to the device.
+- If the device fails while running (e.g. the adapter is unplugged), the
+  emulator warns once and the ACIA is disconnected; a power cycle opens the
+  device again.
+- The emulation never waits for the device: bytes to send wait in a queue.
+  At maximum speed a program can send faster than the line; when 64 KiB
+  wait, further bytes are dropped with a warning.
 
 The VGA areas behave like VGA4: they only listen to writes. A write into a
 VGA area goes to the video RAM of VGA4 and to the memory under the area;
@@ -163,7 +186,7 @@ $8200 - $82FF MBANK $07 $0000 - $3FFF       ; 8 banks of 16 KiB at $0000-$3FFF
 $4000 - $7FFF RAM BANK 0                    ; system process data: always bank 0
 
 $8000 - $80FF VIA                           ; system timer
-$8100 - $81FF ACIA                          ; terminal; later the ESP32 via a serial device
+$8100 - $81FF ACIA /dev/serial/by-id/usb-Prolific_Technology_Inc._USB-Serial_Controller_D-if00-port0
 $8400 - $FFFF ROM ../BIOS/out/bios.0 OFFSET $0400
 
 $6800 - $6FFF VGA_TEXT
@@ -180,8 +203,9 @@ LABELS ../BIOS/out/bios.lbl
   `$4000 - $7FFF RAM BANK 0` by `$4000 - $7FFF RAM`.
 - The VGA text and colour areas lie over `RAM BANK 0`, the font over the
   ROM; the BIOS fills the font itself, so `VGA_FONT` needs no font file.
-- The ACIA will be connected to the ESP32 through the USB serial adapter in
-  plan step 15.
+- The ACIA is connected to the ESP32 peripheral through a USB serial adapter.
+  Without the peripheral, write `$8100 - $81FF ACIA` to use the terminal
+  instead.
 
 ### 2.5 Loading programs
 

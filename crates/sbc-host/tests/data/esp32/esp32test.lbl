@@ -1,0 +1,17 @@
+al 00F06A .irq
+al 00F06A .nmi
+al 00F062 .@inner
+al 00F060 .@outer
+al 00F059 .@none
+al 00F038 .@wait
+al 00F05A .acia_write
+al 00F034 .@end
+al 00F06B .queries
+al 00F044 .poll
+al 00F022 .@more
+al 00F035 .receive_until
+al 00F027 .send
+al 00F000 .reset
+al 000202 .ANSWER
+al 000201 .WANTED
+al 000200 .COUNT

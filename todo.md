@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Step 15 of the plan: serial port (`sbc-host`)
+- [ ] Step 16 of the plan: main window and run loop
 - [ ] For step 16: in the dev profile (`cargo run` without `--release`) the emulation is too slow
       for real time: the G3 BIOS runs at 4.5 MHz through `Debugger::run` (release: 52 MHz;
       needed: 6.125 MHz). Probably `[profile.dev.package.sbc-core] opt-level = 2` in `Cargo.toml`;
@@ -41,6 +41,17 @@ _None open._
 - [x] Introduction to how the emulator should work; `docs/specification.md` agreed with the user
 - [x] Split the project into areas: `docs/areas.md`, decisions D1–D6 confirmed
 - [x] Implementation plan: `docs/plan.md`, agreed
+- [x] Plan step 15: serial port (`sbc-host::serial`: `PortLink`, `HostSerialPorts` on the
+      `serialport` crate), non-blocking send and receive, clear open errors; tested over pseudo
+      terminals and with the real ESP32 peripheral (manual check SER-1)
+  - [x] `power_on` opens serial devices through the `SerialPorts` interface of `sbc-core`,
+        implemented by `sbc-host`; `--check` opens them too
+  - [x] Errors of the serial device while running are reported (event "serial device error");
+        the ACIA stays disconnected until a power cycle
+  - [x] Mark/space parity and 1.5 stop bits warn like an unusual rate; the event is now "ACIA
+        line settings not supported by the serial device"
+  - [x] Bug found on the way: writing a block to a terminal device blocked until all bytes were
+        taken; bytes are now written one at a time
 - [x] Plan step 14: end-to-end test of the G3 machine (`tests/g3_machine.rs`): a ca65 test ROM
       (`tests/data/g3/`) with bank switching, VGA font copy and screen, VIA 100 Hz interrupt and
       ACIA echo, run from a configuration file through the debugger; architecture overview of the

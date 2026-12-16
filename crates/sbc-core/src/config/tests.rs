@@ -1,10 +1,12 @@
 //! Tests of the configuration: parsing, errors, building the machine.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::serial::NoSerialPorts;
 use crate::test_support::range;
 
 /// Files in memory instead of on disk.
@@ -379,7 +381,7 @@ fn options() -> StartupOptions {
 }
 
 fn power_on_error(options: &StartupOptions, files: &MemoryFiles) -> String {
-    match power_on(options, files) {
+    match power_on(options, files, &NoSerialPorts) {
         Ok(_) => panic!("power-on must fail"),
         Err(error) => error.to_string(),
     }
@@ -387,7 +389,7 @@ fn power_on_error(options: &StartupOptions, files: &MemoryFiles) -> String {
 
 #[test]
 fn machine_is_built_from_the_configuration() {
-    let setup = power_on(&options(), &g3_files()).unwrap();
+    let setup = power_on(&options(), &g3_files(), &NoSerialPorts).unwrap();
     let machine = &setup.machine;
     assert_eq!(machine.cpu().kind(), crate::cpu::CpuKind::Wdc65c02);
     assert_eq!(
@@ -426,7 +428,7 @@ fn command_line_loads_come_after_the_configuration() {
         argument: "--load /tmp/patch.com:2".to_string(),
     });
     options.labels.push(PathBuf::from("/tmp/extra.lbl"));
-    let setup = power_on(&options, &files).unwrap();
+    let setup = power_on(&options, &files, &NoSerialPorts).unwrap();
     assert_eq!(setup.machine.bus().peek_in_bank(0x0300, 2), Some(0xEE));
     assert_eq!(setup.programs.len(), 2);
     assert_eq!(setup.programs[1].file, "/tmp/patch.com");
@@ -436,14 +438,14 @@ fn command_line_loads_come_after_the_configuration() {
 #[test]
 fn power_cycle_reads_everything_again() {
     let mut files = g3_files();
-    let first = power_on(&options(), &files).unwrap();
+    let first = power_on(&options(), &files, &NoSerialPorts).unwrap();
     assert_eq!(first.machine.cpu().registers().pc, 0x8400);
 
     let mut bios = vec![0xEA; 0x8000];
     bios[0x7FFC] = 0x00;
     bios[0x7FFD] = 0x90;
     files.add("/machines/../bios/bios.0", bios);
-    let second = power_on(&options(), &files).unwrap();
+    let second = power_on(&options(), &files, &NoSerialPorts).unwrap();
     assert_eq!(second.machine.cpu().registers().pc, 0x9000, "the new BIOS");
 }
 
@@ -550,7 +552,7 @@ fn not_utf8_configuration_is_rejected() {
 
 #[test]
 fn summary_describes_the_machine() {
-    let setup = power_on(&options(), &g3_files()).unwrap();
+    let setup = power_on(&options(), &g3_files(), &NoSerialPorts).unwrap();
     let text = summary(&setup);
     assert_eq!(
         text,
@@ -584,7 +586,7 @@ fn via_is_built_and_described() {
         CONFIG_FILE,
         "CPU 65C02\n$0000-$7FFF RAM\n$8000 - $80FF VIA ; system timer\n$8400-$FFFF ROM ../bios/bios.0 OFFSET $400\n",
     );
-    let setup = power_on(&options(), &files).unwrap();
+    let setup = power_on(&options(), &files, &NoSerialPorts).unwrap();
     let devices: Vec<_> = setup.machine.bus().devices().collect();
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].range, range(0x8000, 0x80FF));
@@ -647,7 +649,7 @@ fn acia_with_terminal_is_built() {
         CONFIG_FILE,
         "CPU 65C02\nCLOCK 6.125MHz\n$0000-$7FFF RAM\n$8100 - $81FF ACIA\n$8400-$FFFF ROM ../bios/bios.0 OFFSET $400\n",
     );
-    let setup = power_on(&options(), &files).unwrap();
+    let setup = power_on(&options(), &files, &NoSerialPorts).unwrap();
     let entry = setup.machine.bus().devices().next().unwrap();
     let acia = entry.device.as_any().downcast_ref::<Acia>().unwrap();
     assert!(
@@ -669,7 +671,7 @@ fn acia_clock_defaults_to_1_mhz() {
         CONFIG_FILE,
         "CPU 65C02\n$8100 - $81FF ACIA\n$8400-$FFFF ROM ../bios/bios.0 OFFSET $400\n",
     );
-    let mut setup = power_on(&options(), &files).unwrap();
+    let mut setup = power_on(&options(), &files, &NoSerialPorts).unwrap();
     let item = setup.machine.bus().devices().next().unwrap().item;
     let device = setup.machine.bus_mut().device_mut(item).unwrap();
     device.write(reg::CONTROL, 0x1E); // 9600 baud, 8N1
@@ -677,13 +679,99 @@ fn acia_clock_defaults_to_1_mhz() {
     assert_eq!(acia.frame_cycles(), 1042, "10 bits at 9600 baud and 1 MHz");
 }
 
+/// Serial devices for the tests: records what was opened; `/dev/missing`
+/// does not exist.
+#[derive(Default)]
+struct FakePorts(RefCell<Vec<(PathBuf, Option<u32>)>>);
+
+/// The link of a fake serial device.
+struct FakePortLink;
+
+impl crate::serial::SerialLink for FakePortLink {
+    fn send(&mut self, _byte: u8) {}
+
+    fn receive(&mut self) -> Option<u8> {
+        None
+    }
+
+    fn configure(&mut self, _settings: crate::serial::LineSettings) -> Option<String> {
+        None
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+impl crate::serial::SerialPorts for FakePorts {
+    fn open(
+        &self,
+        path: &Path,
+        fixed_baud: Option<u32>,
+    ) -> Result<Box<dyn crate::serial::SerialLink>, String> {
+        if path == Path::new("/dev/missing") {
+            return Err("does not exist".to_string());
+        }
+        self.0.borrow_mut().push((path.to_path_buf(), fixed_baud));
+        Ok(Box::new(FakePortLink))
+    }
+}
+
 #[test]
-fn serial_devices_come_later() {
+fn acia_opens_its_serial_device() {
+    use crate::devices::Acia;
+
     let mut files = g3_files();
-    files.add(CONFIG_FILE, "CPU 65C02\n$8100 - $81FF ACIA /dev/ttyUSB0\n");
+    files.add(
+        CONFIG_FILE,
+        "CPU 65C02\n\
+         $8100 - $81FF ACIA /dev/serial/by-id/usb-FTDI-if00-port0\n\
+         $8200 - $82FF ACIA ../dev/fake BAUD 115200\n",
+    );
+    let ports = FakePorts::default();
+    let setup = power_on(&options(), &files, &ports).unwrap();
+    assert_eq!(
+        *ports.0.borrow(),
+        [
+            (PathBuf::from("/dev/serial/by-id/usb-FTDI-if00-port0"), None),
+            (PathBuf::from("/machines/../dev/fake"), Some(115_200)),
+        ]
+    );
+    let entry = setup.machine.bus().devices().next().unwrap();
+    let acia = entry.device.as_any().downcast_ref::<Acia>().unwrap();
+    assert!(
+        acia.link()
+            .as_any()
+            .downcast_ref::<FakePortLink>()
+            .is_some()
+    );
+    let text = summary(&setup);
+    assert!(
+        text.contains("  $8100-$81FF  6551 ACIA, /dev/serial/by-id/usb-FTDI-if00-port0\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  $8200-$82FF  6551 ACIA, ../dev/fake at 115200 baud\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn serial_device_errors_name_the_line() {
+    let mut files = g3_files();
+    files.add(CONFIG_FILE, "CPU 65C02\n$8100 - $81FF ACIA /dev/missing\n");
+    let error = match power_on(&options(), &files, &FakePorts::default()) {
+        Ok(_) => panic!("power-on must fail"),
+        Err(error) => error.to_string(),
+    };
+    assert_eq!(
+        error,
+        "/machines/g3.cfg:2: serial device `/dev/missing`: does not exist"
+    );
     assert_eq!(
         power_on_error(&options(), &files),
-        "/machines/g3.cfg:2: serial device `/dev/ttyUSB0`: serial devices are not implemented yet (plan step 15); leave out the device to use the terminal"
+        "/machines/g3.cfg:2: serial device `/dev/missing`: serial devices are not available here",
+        "NoSerialPorts"
     );
 }
 
@@ -773,7 +861,7 @@ fn vga_font_file_is_the_power_on_font() {
     use crate::devices::VgaArea;
 
     let files = g3_vga_files("$F000 - $F7FF VGA_FONT fonts/font.bin");
-    let setup = power_on(&options(), &files).unwrap();
+    let setup = power_on(&options(), &files, &NoSerialPorts).unwrap();
     let vga = setup.machine.bus().vga().unwrap();
     assert_eq!(vga.area(VgaArea::Font)[..], font_file()[..]);
     assert_eq!(vga.area(VgaArea::Foreground)[0], 0xFF);
@@ -792,7 +880,7 @@ fn vga_font_without_a_file_starts_empty() {
     use crate::devices::VgaArea;
 
     let files = g3_vga_files("$F000 - $F7FF VGA_FONT");
-    let setup = power_on(&options(), &files).unwrap();
+    let setup = power_on(&options(), &files, &NoSerialPorts).unwrap();
     let vga = setup.machine.bus().vga().unwrap();
     assert!(vga.area(VgaArea::Font).iter().all(|&byte| byte == 0));
     assert!(summary(&setup).contains("  $F000-$F7FF  VGA_FONT\n"));
@@ -848,7 +936,7 @@ fn program_loaded_into_a_vga_area_reaches_video_ram() {
         bank: Some(0),
         argument: "--load /tmp/hello.com:0".to_string(),
     });
-    let setup = power_on(&options, &files).unwrap();
+    let setup = power_on(&options, &files, &NoSerialPorts).unwrap();
     let bus = setup.machine.bus();
     assert_eq!(&bus.vga().unwrap().area(VgaArea::Text)[..2], b"HI");
     assert_eq!(bus.peek(0x6800), b'H');

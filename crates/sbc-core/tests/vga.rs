@@ -11,6 +11,7 @@ use sbc_core::cpu::{Halt, Step};
 use sbc_core::devices::vga::{AREA_SIZE, HEIGHT, WIDTH, rgba};
 use sbc_core::devices::{Vga, VgaArea};
 use sbc_core::machine::Machine;
+use sbc_core::serial::NoSerialPorts;
 
 /// Files in memory instead of on disk.
 #[derive(Default)]
@@ -106,7 +107,7 @@ fn run_program() -> Machine {
         loads: Vec::new(),
         labels: Vec::new(),
     };
-    let mut machine = power_on(&options, &files).unwrap().machine;
+    let mut machine = power_on(&options, &files, &NoSerialPorts).unwrap().machine;
     loop {
         match machine.step() {
             Step::Halted {

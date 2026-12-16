@@ -8,8 +8,11 @@ use std::fmt;
 pub enum DeviceWarningKind {
     /// The ACIA got the next byte while still transmitting one.
     AciaTransmitOverrun,
-    /// The program selected a baud rate the serial device does not support.
-    AciaUnsupportedBaudRate,
+    /// The program selected line settings the serial device does not
+    /// support (an unusual baud rate, mark or space parity, 1.5 stop bits).
+    AciaUnsupportedSettings,
+    /// The serial device failed, e.g. the USB adapter was unplugged.
+    SerialDeviceError,
 }
 
 /// A warning reported by a device, e.g. a transmit overrun of the ACIA.

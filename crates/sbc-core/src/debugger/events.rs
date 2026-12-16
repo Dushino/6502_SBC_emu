@@ -27,17 +27,20 @@ pub enum Event {
     RomWrite,
     /// The ACIA got the next byte while still transmitting one.
     AciaTransmitOverrun,
-    /// The program chose a baud rate the serial device does not support.
-    AciaUnsupportedBaudRate,
+    /// The program chose line settings the serial device does not support.
+    AciaUnsupportedSettings,
+    /// The serial device failed, e.g. the USB adapter was unplugged.
+    SerialDeviceError,
 }
 
 impl Event {
     /// All events, in the order of the specification.
-    pub const ALL: [Event; 7] = [
+    pub const ALL: [Event; 8] = [
         Event::InvalidOpcode,
         Event::Stp,
         Event::AciaTransmitOverrun,
-        Event::AciaUnsupportedBaudRate,
+        Event::AciaUnsupportedSettings,
+        Event::SerialDeviceError,
         Event::UnmappedAccess,
         Event::RomWrite,
         Event::Brk,
@@ -52,7 +55,10 @@ impl Event {
             Event::UnmappedAccess => "Access to an unmapped address",
             Event::RomWrite => "Write to ROM (outside the VGA areas)",
             Event::AciaTransmitOverrun => "ACIA transmit overrun",
-            Event::AciaUnsupportedBaudRate => "ACIA baud rate not supported by the serial device",
+            Event::AciaUnsupportedSettings => {
+                "ACIA line settings not supported by the serial device"
+            }
+            Event::SerialDeviceError => "Serial device error (e.g. disconnected)",
         }
     }
 
@@ -78,7 +84,7 @@ pub struct EventSetting {
 /// The setting of every event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventSettings {
-    settings: [EventSetting; 7],
+    settings: [EventSetting; 8],
 }
 
 impl Default for EventSettings {
@@ -89,7 +95,7 @@ impl Default for EventSettings {
             settings: [EventSetting {
                 message: true,
                 stop: false,
-            }; 7],
+            }; 8],
         };
         settings.set(
             Event::Brk,
@@ -340,9 +346,10 @@ mod tests {
         assert_eq!(settings.get(Event::Stp), on(true, false));
         assert_eq!(settings.get(Event::AciaTransmitOverrun), on(true, false));
         assert_eq!(
-            settings.get(Event::AciaUnsupportedBaudRate),
+            settings.get(Event::AciaUnsupportedSettings),
             on(true, false)
         );
+        assert_eq!(settings.get(Event::SerialDeviceError), on(true, false));
         assert_eq!(settings.get(Event::UnmappedAccess), on(true, false));
         assert_eq!(settings.get(Event::RomWrite), on(true, false));
         assert_eq!(settings.get(Event::Brk), on(false, false));
