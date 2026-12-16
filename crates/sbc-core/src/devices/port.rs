@@ -1,0 +1,150 @@
+//! The simple ports (specification, sections 7.7 and 7.8): `PORT_IN`, eight
+//! input bits set from outside (the switches and push-buttons of its
+//! window), and `PORT_OUT`, an 8-bit output latch (the LEDs of its window).
+//! Both have one register, repeated over their address range. RES changes
+//! neither: the switches are outside the computer, and the output latch has
+//! no reset input.
+
+use std::any::Any;
+
+use crate::bus::Device;
+
+/// Value of a read that finds nothing (as at an unmapped address).
+const NOTHING: u8 = 0xFF;
+
+/// `PORT_IN`: a read returns the eight input bits; a write is ignored.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PortIn {
+    value: u8,
+}
+
+impl PortIn {
+    /// The port with all bits 0 (all switches off).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The input bits.
+    pub fn value(&self) -> u8 {
+        self.value
+    }
+
+    /// Sets the input bits from outside.
+    pub fn set_value(&mut self, value: u8) {
+        self.value = value;
+    }
+}
+
+impl Device for PortIn {
+    fn name(&self) -> &str {
+        "PORT_IN"
+    }
+
+    fn register_count(&self) -> u16 {
+        1
+    }
+
+    fn read(&mut self, _register: u16) -> u8 {
+        self.value
+    }
+
+    fn peek(&self, _register: u16) -> u8 {
+        self.value
+    }
+
+    fn write(&mut self, _register: u16, _value: u8) {}
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// `PORT_OUT`: a write latches the eight output bits; the port cannot be
+/// read (a read behaves like one of an unmapped address).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PortOut {
+    value: u8,
+}
+
+impl PortOut {
+    /// The port with all bits 0.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The output bits.
+    pub fn value(&self) -> u8 {
+        self.value
+    }
+}
+
+impl Device for PortOut {
+    fn name(&self) -> &str {
+        "PORT_OUT"
+    }
+
+    fn register_count(&self) -> u16 {
+        1
+    }
+
+    fn readable(&self, _register: u16) -> bool {
+        false
+    }
+
+    fn read(&mut self, _register: u16) -> u8 {
+        NOTHING
+    }
+
+    fn peek(&self, _register: u16) -> u8 {
+        NOTHING
+    }
+
+    fn write(&mut self, _register: u16, value: u8) {
+        self.value = value;
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_input_port_reads_its_bits_and_ignores_writes() {
+        let mut port = PortIn::new();
+        assert_eq!(port.read(0), 0x00, "all switches off");
+        port.set_value(0x5A);
+        assert_eq!(
+            (port.read(0), port.peek(0), port.value()),
+            (0x5A, 0x5A, 0x5A)
+        );
+        port.write(0, 0xFF);
+        assert_eq!(port.read(0), 0x5A);
+        port.reset();
+        assert_eq!(port.read(0), 0x5A, "RES does not change the switches");
+        assert!(port.readable(0));
+    }
+
+    #[test]
+    fn the_output_port_latches_and_cannot_be_read() {
+        let mut port = PortOut::new();
+        assert_eq!(port.value(), 0x00);
+        port.write(0, 0xA5);
+        assert_eq!(port.value(), 0xA5);
+        assert!(!port.readable(0));
+        assert_eq!(port.peek(0), 0xFF);
+        port.reset();
+        assert_eq!(port.value(), 0xA5, "the latch has no reset");
+    }
+}

@@ -14,12 +14,10 @@ use super::{
 
 /// Address item types that are recognised but not implemented yet, with the
 /// step of the implementation plan that brings them.
-const LATER_TYPES: [(&str, &str); 5] = [
+const LATER_TYPES: [(&str, &str); 3] = [
     ("PIA", "plan step 23"),
     ("CIA", "plan step 24"),
     ("RIOT", "deferred, see todo.md"),
-    ("PORT_IN", "plan step 22"),
-    ("PORT_OUT", "plan step 22"),
 ];
 
 /// All address item types, for messages.
@@ -357,6 +355,14 @@ impl Collector<'_> {
             "ACIA" => MapItem::Device {
                 range,
                 kind: self.acia(cursor)?,
+            },
+            "PORT_IN" => MapItem::Device {
+                range,
+                kind: DeviceKind::PortIn,
+            },
+            "PORT_OUT" => MapItem::Device {
+                range,
+                kind: DeviceKind::PortOut,
             },
             "VGA_TEXT" | "VGA_FG" | "VGA_BG" | "VGA_FONT" => {
                 let area = VgaArea::ALL

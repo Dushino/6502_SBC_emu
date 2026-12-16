@@ -15,6 +15,7 @@ mod panel;
 mod peripherals;
 mod platform;
 mod points_panel;
+mod port_window;
 mod registers_panel;
 mod session;
 mod stack_panel;

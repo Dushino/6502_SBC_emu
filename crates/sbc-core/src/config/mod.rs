@@ -106,6 +106,10 @@ pub enum DeviceKind {
         /// A fixed speed of the serial device (`BAUD <n>`).
         baud: Option<u32>,
     },
+    /// `PORT_IN`: 8 input bits.
+    PortIn,
+    /// `PORT_OUT`: 8 output bits.
+    PortOut,
 }
 
 impl DeviceKind {
@@ -114,6 +118,8 @@ impl DeviceKind {
         match self {
             DeviceKind::Via => "6522 VIA",
             DeviceKind::Acia { .. } => "6551 ACIA",
+            DeviceKind::PortIn => "PORT_IN",
+            DeviceKind::PortOut => "PORT_OUT",
         }
     }
 }

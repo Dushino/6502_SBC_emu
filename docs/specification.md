@@ -353,13 +353,18 @@ decided much later (section 14).
 - 8 input bits; a read returns their state; a write is ignored.
 - The window shows each bit as a switch. Each bit can be set to switch mode
   (stays where clicked) or push-button mode (active only while held), as in
-  the mockup.
+  the mockup. A held push-button inverts the level its switch is set to, so
+  buttons active at 1 and at 0 both work.
+- One register, repeated over the address range. All bits are 0 at
+  power-on; RES does not change them (they are outside the computer).
 
 ### 7.8 PORT_OUT — output port
 
 - 8 output bits; a write latches the value.
 - The port is not readable: a read behaves like an unmapped address (6.4).
 - The window shows each bit as an LED.
+- One register, repeated over the address range. `$00` at power-on; RES
+  does not change it (the latch has no reset input).
 
 ### 7.9 VGA adapter (VGA4)
 

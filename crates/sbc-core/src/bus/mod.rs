@@ -180,8 +180,10 @@ impl Bus {
             &RegionKind::Device {
                 index,
                 register_mask,
-            } => self.devices[index].read(address & register_mask),
-            RegionKind::Unmapped | RegionKind::BankRegister => {
+            } if self.devices[index].readable(address & register_mask) => {
+                self.devices[index].read(address & register_mask)
+            }
+            RegionKind::Unmapped | RegionKind::BankRegister | RegionKind::Device { .. } => {
                 self.event(BusEventKind::UnmappedRead, address, UNMAPPED_VALUE);
                 UNMAPPED_VALUE
             }
@@ -260,8 +262,12 @@ impl Bus {
             &RegionKind::Device {
                 index,
                 register_mask,
-            } => self.devices[index].peek(address & register_mask),
-            RegionKind::Unmapped | RegionKind::BankRegister => UNMAPPED_VALUE,
+            } if self.devices[index].readable(address & register_mask) => {
+                self.devices[index].peek(address & register_mask)
+            }
+            RegionKind::Unmapped | RegionKind::BankRegister | RegionKind::Device { .. } => {
+                UNMAPPED_VALUE
+            }
         }
     }
 

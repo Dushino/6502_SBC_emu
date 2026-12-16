@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
-use crate::devices::{Acia, Via};
+use crate::devices::{Acia, PortIn, PortOut, Via};
 use crate::formats::{Labels, parse_com, parse_font, parse_labels, rom_content};
 use crate::machine::Machine;
 use crate::serial::{SerialPorts, TerminalLink};
@@ -24,6 +24,8 @@ fn create_device(
 ) -> Result<Box<dyn Device>, String> {
     Ok(match kind {
         DeviceKind::Via => Box::new(Via::new()),
+        DeviceKind::PortIn => Box::new(PortIn::new()),
+        DeviceKind::PortOut => Box::new(PortOut::new()),
         DeviceKind::Acia { device: None, .. } => {
             let (link, _buffer) = TerminalLink::new();
             Box::new(Acia::new(clock_hz, Box::new(link)))
@@ -341,7 +343,7 @@ pub fn summary(setup: &MachineSetup) -> String {
                         Some(baud) => format!(", {} at {baud} baud", path.written),
                         None => format!(", {}", path.written),
                     },
-                    DeviceKind::Via => String::new(),
+                    DeviceKind::Via | DeviceKind::PortIn | DeviceKind::PortOut => String::new(),
                 };
                 lines.push((
                     range.start(),

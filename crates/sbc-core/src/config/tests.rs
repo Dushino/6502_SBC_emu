@@ -212,8 +212,8 @@ fn error_messages_name_the_file_and_line() {
             "/machines/g3.cfg:2: unknown type `RAMM`; types: RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, VGA_TEXT, VGA_FG, VGA_BG, VGA_FONT",
         ),
         (
-            "CPU 6502\n$8000-$80FF PORT_IN",
-            "/machines/g3.cfg:2: PORT_IN is not implemented yet (plan step 22)",
+            "CPU 6502\n$8000-$80FF PIA",
+            "/machines/g3.cfg:2: PIA is not implemented yet (plan step 23)",
         ),
         (
             "CPU 6502\n$6800-$6FFF VGA_TEXT font.bin",
@@ -598,6 +598,27 @@ fn via_is_built_and_described() {
             .is_some()
     );
     assert!(summary(&setup).contains("  $8000-$80FF  6522 VIA\n"));
+}
+
+#[test]
+fn ports_are_built_and_described() {
+    let mut files = g3_files();
+    files.add(
+        CONFIG_FILE,
+        "CPU 65C02\n$0000-$7FFF RAM\n$8300-$8300 PORT_IN\n$8301-$8301 port_out ; LEDs\n\
+         $8400-$FFFF ROM ../bios/bios.0 OFFSET $400\n",
+    );
+    let setup = power_on(&options(), &files, &NoSerialPorts).unwrap();
+    let names: Vec<&str> = setup
+        .machine
+        .bus()
+        .devices()
+        .map(|entry| entry.device.name())
+        .collect();
+    assert_eq!(names, ["PORT_IN", "PORT_OUT"]);
+    let text = summary(&setup);
+    assert!(text.contains("  $8300-$8300  PORT_IN\n"), "{text}");
+    assert!(text.contains("  $8301-$8301  PORT_OUT\n"), "{text}");
 }
 
 #[test]

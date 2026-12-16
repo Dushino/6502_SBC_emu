@@ -1,12 +1,14 @@
 //! The windows of the peripherals (specification, section 7.1): one for
-//! every ACIA and VIA of the machine, the VGA display and the bank switch.
+//! every ACIA, VIA and port of the machine, the VGA display and the bank
+//! switch.
 
 use dear_imgui_rs::{Ui, WindowKey};
 use sbc_core::config::MapItem;
-use sbc_core::devices::{Acia, Via};
+use sbc_core::devices::{Acia, PortIn, PortOut, Via};
 
 use crate::acia_window::AciaWindow;
 use crate::mbank_window::MbankWindow;
+use crate::port_window::{PortInWindow, PortOutWindow};
 use crate::session::Session;
 use crate::vga_window::VgaWindow;
 use crate::via_window::ViaWindow;
@@ -16,6 +18,8 @@ pub struct Peripherals {
     vga: Option<VgaWindow>,
     acias: Vec<AciaWindow>,
     vias: Vec<ViaWindow>,
+    ports_in: Vec<PortInWindow>,
+    ports_out: Vec<PortOutWindow>,
     mbank: Option<MbankWindow>,
 }
 
@@ -25,12 +29,18 @@ impl Peripherals {
         let bus = session.machine().bus();
         let mut acias = Vec::new();
         let mut vias = Vec::new();
+        let mut ports_in = Vec::new();
+        let mut ports_out = Vec::new();
         for entry in bus.devices() {
             let device = entry.device.as_any();
             if let Some(acia) = device.downcast_ref::<Acia>() {
                 acias.push(AciaWindow::new(entry.item, entry.range, acia));
             } else if device.is::<Via>() {
                 vias.push(ViaWindow::new(entry.item, entry.range));
+            } else if let Some(port) = device.downcast_ref::<PortIn>() {
+                ports_in.push(PortInWindow::new(entry.item, entry.range, port));
+            } else if device.is::<PortOut>() {
+                ports_out.push(PortOutWindow::new(entry.item, entry.range));
             }
         }
         let mbank = session
@@ -47,6 +57,8 @@ impl Peripherals {
                 .map(|_| VgaWindow::new(session.config().vga_scale)),
             acias,
             vias,
+            ports_in,
+            ports_out,
             mbank,
         }
     }
@@ -62,6 +74,8 @@ impl Peripherals {
             .iter()
             .map(AciaWindow::key)
             .chain(self.vias.iter().map(ViaWindow::key))
+            .chain(self.ports_in.iter().map(PortInWindow::key))
+            .chain(self.ports_out.iter().map(PortOutWindow::key))
             .chain(self.mbank.iter().map(MbankWindow::key))
             .collect()
     }
@@ -76,6 +90,12 @@ impl Peripherals {
             items.push((window.key().default_title().to_string(), &mut window.open));
         }
         for window in &mut self.vias {
+            items.push((window.key().default_title().to_string(), &mut window.open));
+        }
+        for window in &mut self.ports_in {
+            items.push((window.key().default_title().to_string(), &mut window.open));
+        }
+        for window in &mut self.ports_out {
             items.push((window.key().default_title().to_string(), &mut window.open));
         }
         if let Some(window) = &mut self.mbank {
@@ -109,6 +129,16 @@ impl Peripherals {
         }
         for window in &mut new.vias {
             if let Some(old) = self.vias.iter().find(|old| old.key() == window.key()) {
+                window.open = old.open;
+            }
+        }
+        for window in &mut new.ports_in {
+            if let Some(old) = self.ports_in.iter().find(|old| old.key() == window.key()) {
+                window.keep_from(old);
+            }
+        }
+        for window in &mut new.ports_out {
+            if let Some(old) = self.ports_out.iter().find(|old| old.key() == window.key()) {
                 window.open = old.open;
             }
         }
@@ -148,6 +178,12 @@ impl Peripherals {
             window.draw(ui, session);
         }
         for window in &mut self.vias {
+            window.draw(ui, session);
+        }
+        for window in &mut self.ports_in {
+            window.draw(ui, session);
+        }
+        for window in &mut self.ports_out {
             window.draw(ui, session);
         }
         if let Some(window) = &mut self.mbank {

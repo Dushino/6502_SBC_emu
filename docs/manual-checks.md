@@ -13,6 +13,7 @@ and all of them before a release.
 | [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | not run yet |
 | [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | not run yet |
 | [UI-6](#ui-6-via-control-lines-plan-step-21) | VIA control lines | not run yet |
+| [UI-7](#ui-7-input-and-output-ports-plan-step-22) | Input and output ports | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -208,6 +209,35 @@ latching, shift register) is checked by the automated tests.
 | 4 | Click it again | Green again; `IFR` stays `$02` (the rising edge is not active) |
 | 5 | Click the dot of `CB2` | `IFR $0A` (CA1 and CB2) |
 | 6 | Press *Reset* | `IFR $00`; the dots keep their levels (they are outside the VIA) |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-7: Input and output ports (plan step 22)
+
+The test machine with a `PORT_IN` at `$8300` and a `PORT_OUT` at `$8301`
+(the test program uses neither):
+
+```bash
+cargo run -p sbc-emu -- crates/sbc-emu/tests/data/ports/ports.cfg
+```
+
+Choose *View → Reset layout*, then open the tabs *PORT_IN ($8300-$8300)* and
+*PORT_OUT ($8301-$8301)*.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Look at *PORT_IN* | `$00  %00000000`; eight switches D7-D0, all off (grey, knob left), each with `SW` and `0` |
+| 2 | Click the switch of D7, then of D0 | They turn blue (knob right), `1`; `$81  %10000001` |
+| 3 | *Memory*: go to `$8300` | `81` (the memory view shows the port) |
+| 4 | Click `SW` under D1 (it becomes `PUSH`), then hold the mouse button on the switch of D1 | While held: D1 `1`, `$83`; released: `$81` again |
+| 5 | Make D0 a push-button too (click `SW` under D0), hold its switch | While held: D0 `0`, `$80` (it inverts the switch's level) |
+| 6 | *Memory*: look at `$8301` | `FF`, grey (the output port cannot be read) |
+| 7 | Look at *PORT_OUT* | `$00  %00000000`, eight dark LEDs |
+| 8 | *File → Power cycle* | *PORT_IN* keeps its switches and modes (`$81`) |
 
 Results of the last run:
 

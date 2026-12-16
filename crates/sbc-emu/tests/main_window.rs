@@ -111,6 +111,31 @@ fn the_machine_runs_in_the_window_and_the_layout_is_saved() {
 }
 
 #[test]
+fn the_windows_of_the_ports_are_shown() {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-ports-{}", std::process::id())));
+    let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
+        .args([
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ports/ports.cfg"),
+            "--frames",
+            "10",
+        ])
+        .env("SDL_VIDEO_DRIVER", "offscreen")
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .output()
+        .expect("sbc-emu must start");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && stderr.is_empty(), "{stderr}");
+    let layout = std::fs::read_to_string(&saved_files(&settings, "ini")[0]).unwrap();
+    for window in ["port_in 8300", "port_out 8301"] {
+        assert!(
+            layout.contains(&format!("[Window][{window}]")),
+            "{window} is in the layout:\n{layout}"
+        );
+    }
+}
+
+#[test]
 fn configuration_errors_are_reported_before_a_window_opens() {
     let output = Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
         .arg(concat!(

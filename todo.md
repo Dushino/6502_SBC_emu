@@ -8,7 +8,8 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-4 (peripheral windows) by the author
 - [ ] Manual check UI-5 (loading a program, power cycle) and SER-1 steps 5-7 by the author
 - [ ] Manual check UI-6 (VIA control lines) by the author
-- [ ] Step 22 of the plan: `PORT_IN` and `PORT_OUT`
+- [ ] Manual check UI-7 (input and output ports) by the author
+- [ ] Step 23 of the plan: 6520 PIA
 
 ## Requirements
 
@@ -46,6 +47,11 @@ _Nothing pending._
       layout (e.g. in the `.window` file).
 
 ## Done
+
+- [x] Plan step 22: `PORT_IN` (switches and push-buttons; a held push-button inverts its
+      switch, so buttons active at 0 and at 1 both work) and `PORT_OUT` (LEDs; reads like an
+      unmapped address through the new `Device::readable`); their windows; configuration;
+      smoke test with `crates/sbc-emu/tests/data/ports/ports.cfg`
 
 - [x] Plan step 21: 6522 VIA part 2 after the WDC W65C22 data sheet: control lines CA1, CA2,
       CB1, CB2 (edges, interrupts, independent mode, handshake and pulse outputs, manual

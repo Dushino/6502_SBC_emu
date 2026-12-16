@@ -42,6 +42,13 @@ pub trait Device {
     /// Number of registers; must be a power of two.
     fn register_count(&self) -> u16;
 
+    /// Whether the CPU can read `register`. Reading one that cannot (e.g.
+    /// a write-only output port) behaves like reading an unmapped address:
+    /// `$FF` and a warning; [`Device::read`] is not called.
+    fn readable(&self, _register: u16) -> bool {
+        true
+    }
+
     /// Reads a register as the CPU does. May have side effects, such as
     /// clearing a status flag.
     fn read(&mut self, register: u16) -> u8;

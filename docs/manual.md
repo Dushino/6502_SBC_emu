@@ -6,11 +6,11 @@ it describes what works now. What is planned is described in the
 
 **Current state:** the emulator runs the reference machine Ex65C02SBC_G3
 with VGA4 and its real BIOS: the CPUs 6502 and 65C02, memory with bank
-switching, the 6522 VIA (without handshake and shift register), the 6551
-ACIA on the terminal or a real serial device, VGA4; the debugger (section 3),
-the peripheral windows (section 3.6), loading programs and the power cycle
+switching, the 6522 VIA, the 6551 ACIA on the terminal or a real serial
+device, VGA4, simple input and output ports; the debugger (section 3), the
+peripheral windows (section 3.6), loading programs and the power cycle
 (section 3.7). Section 4 shows the typical work on the BIOS. Not yet
-implemented: `PORT_IN`, `PORT_OUT`, `PIA`, `CIA` (section 2.3).
+implemented: `PIA`, `CIA` (section 2.3).
 
 ## 1. Starting the emulator
 
@@ -139,6 +139,8 @@ Each of `CPU`, `CLOCK` and `VGA_SCALE` may appear only once.
 | `MBANK` | `<mask> <from> - <to>` | Bank switch: a write-only register at the item's range; the low bits selected by `<mask>` choose the bank shown in the window `<from> - <to>`. There are mask + 1 banks; the mask must be `$00`, `$01`, `$03`, `$07`, … `$FF`. Bank 0 after power-on and reset. |
 | `VIA` | — | 6522 VIA as described by the WDC W65C22 data sheet, 16 registers. Ports A and B with input latching, the control lines CA1, CA2, CB1, CB2 with interrupts, handshake and pulse outputs, timers 1 and 2, the shift register, interrupts. Input pins and control lines read as 1 until they are switched in the VIA window (section 3.6). |
 | `ACIA` | `[<serial-device>] [BAUD <n>]` | 6551 ACIA as made by WDC (W65C51N), 4 registers. With a serial device (e.g. `/dev/serial/by-id/usb-…-port0`) it is connected to it, see below; without one it is connected to the terminal (its window, section 3.6). `BAUD <n>` fixes the speed of the serial device: 50, 75, 150, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600 or 115200. |
+| `PORT_IN` | — | Input port: 8 bits set by the switches and push-buttons of its window (section 3.6); a read returns them, a write is ignored. One register, repeated over the range (e.g. `$8300 - $8300 PORT_IN`). `$00` at power-on; RES does not change it. |
+| `PORT_OUT` | — | Output port: a write latches 8 bits, shown as LEDs in its window. It cannot be read: a read gives `$FF` and the warning of an unmapped address. One register, repeated over the range. `$00` at power-on; RES does not change it. |
 | `VGA_TEXT` | — | VGA4 character codes, 40 × 30, row by row (`$000-$4AF` of the area). `$00` at power-on. |
 | `VGA_FG` | — | VGA4 foreground colour of every character, `BBGGGRRR`. `$FF` (white) at power-on. |
 | `VGA_BG` | — | VGA4 background colour of every character, `BBGGGRRR`. `$00` (black) at power-on. |
@@ -185,8 +187,8 @@ its power-on content. Reset does not change the video RAM. The picture is
 described in section 3.6. VGA4's internal registers (`$8304-$8306`) are not
 emulated.
 
-Not implemented yet (the configuration reports them): `PORT_IN`, `PORT_OUT`
-(step 22), `PIA` (step 23), `CIA` (step 24), `RIOT` (deferred).
+Not implemented yet (the configuration reports them): `PIA` (step 23),
+`CIA` (step 24), `RIOT` (deferred).
 
 ### 2.4 Example: Ex65C02SBC_G3
 
@@ -428,6 +430,18 @@ latched on CA1`; while the shift register works, CB1 and CB2 belong to it
 mode and the bits shifted so far (`SR out, timer 2: 3 of 8`). Below: the
 registers (ORB, ORA, DDRB, DDRA, timer 1 counter and latch, timer 2 counter,
 SR, ACR, PCR, IFR, IER).
+
+**PORT_IN.** The value in hexadecimal and binary, and for every bit (D7
+first) a switch, its mode and its level. In mode *SW* (switch) a click
+switches the bit. In mode *PUSH* (push-button) the bit is inverted while the
+mouse button is held on the switch and goes back when released; so a button
+active at 1 is set up with the switch at 0, a button active at 0 (as with a
+pull-up resistor) with the switch at 1 (set it in mode *SW*, then change the
+mode). The click on *SW* / *PUSH* changes the mode. The switches stay through
+a power cycle, as they are outside the computer.
+
+**PORT_OUT.** The value in hexadecimal and binary, and for every bit an LED
+(green when 1) and its level.
 
 **MBANK.** The selected bank and the number of banks, the address of the
 register and of the window, and the banks in a row with the selected one in

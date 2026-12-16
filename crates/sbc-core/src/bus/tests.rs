@@ -54,6 +54,36 @@ fn empty_bus_reads_ff_and_records_events() {
 }
 
 #[test]
+fn a_register_that_cannot_be_read_reads_like_an_unmapped_address() {
+    let mut builder = BusBuilder::new();
+    builder.add_device(
+        range(0x8300, 0x8303),
+        Box::new(crate::devices::PortOut::new()),
+    );
+    let mut bus = builder.build().unwrap();
+    bus.write(0x8302, 0x5A);
+    assert!(bus.take_events().is_empty(), "the write reaches the port");
+    assert_eq!(bus.read(0x8301), 0xFF);
+    assert_eq!(bus.peek(0x8301), 0xFF);
+    assert_eq!(
+        bus.take_events(),
+        vec![BusEvent {
+            kind: BusEventKind::UnmappedRead,
+            address: 0x8301,
+            value: 0xFF
+        }]
+    );
+    let port = bus.devices().next().unwrap().device.as_any();
+    assert_eq!(
+        port.downcast_ref::<crate::devices::PortOut>()
+            .unwrap()
+            .value(),
+        0x5A,
+        "one register repeated over the range"
+    );
+}
+
+#[test]
 fn peek_of_unmapped_address_records_no_event() {
     let bus = BusBuilder::new().build().unwrap();
     assert_eq!(bus.peek(0x0000), 0xFF);

@@ -60,7 +60,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 19 | *Load program* dialog and power cycle | A9 | done (manual check UI-5 not run yet) |
 | 20 | First run with the real BIOS and ESP32 | all | done (manual check BIOS-1 by the author) |
 | 21 | 6522 VIA, part 2: handshake, shift register | A5, A9 | done (manual check UI-6 not run yet) |
-| 22 | `PORT_IN` and `PORT_OUT` | A5, A9 | planned |
+| 22 | `PORT_IN` and `PORT_OUT` | A5, A9 | done (manual check UI-7 not run yet) |
 | 23 | 6520 PIA | A5, A9 | planned |
 | 24 | 6526 CIA | A5, A9 | planned |
 
