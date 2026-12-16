@@ -1,6 +1,18 @@
 //! The control lines of the parallel interface chips (6520 PIA, 6522 VIA):
 //! CA1, CA2, CB1, CB2.
 
+/// The pins of ports A and B in the order of `Device::pin_names` of the
+/// PIA, the VIA and the CIA: `PA0`-`PA7` are bits 0-7, `PB0`-`PB7` bits 8-15.
+pub const PORT_PIN_NAMES: [&str; 16] = [
+    "PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1", "PB2", "PB3", "PB4",
+    "PB5", "PB6", "PB7",
+];
+
+/// The levels of ports A and B as bits 0-15 of `Device::pin_levels`.
+pub fn port_pin_levels(port_a: u8, port_b: u8) -> u64 {
+    u64::from(port_a) | u64::from(port_b) << 8
+}
+
 /// A control line of a VIA or a PIA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ControlLine {

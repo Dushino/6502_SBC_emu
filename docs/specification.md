@@ -472,7 +472,7 @@ decided much later (section 14).
 - **Reset**, **NMI**, **IRQ** buttons (section 7.1). NMI generates one edge;
   IRQ is active while the button is held.
 
-### 9.2 Breakpoints and watchpoints
+### 9.2 Breakpoints, watchpoints and pin points
 
 - **Breakpoint:** stops before the instruction at a given address or label is
   executed. A breakpoint in the `MBANK` window may be limited to one bank
@@ -486,6 +486,22 @@ decided much later (section 14).
   operand) does not. Like a breakpoint, a watchpoint may be limited to one
   bank of the `MBANK` window and finds its addresses again after a power
   cycle.
+- **Pin point:** stops when a pin of a device changes: on a rising edge, a
+  falling edge or any change. Pins are the port pins and control lines of
+  the VIA, PIA and CIA, the bits of `PORT_IN` and `PORT_OUT` and the IRQ
+  outputs of the VIA, PIA (IRQA, IRQB), CIA and ACIA; an IRQ output is
+  active low, as on the chip (a falling edge: the device starts requesting
+  an interrupt). A change made by the program or by the device itself (a
+  timer, a handshake pulse) stops after the instruction during which it
+  happened; the watched device is checked after every cycle, so even a
+  pulse of one cycle is caught. Only the devices with a pin point are
+  checked so often; the others, and the whole machine without pin points,
+  run as fast as before. A change from outside (a switch in the device's
+  window) stops before the next instruction; changes made while the
+  program is paused do not stop it. A pin point is set from the device's
+  window (right click on the pin) or in the breakpoints panel. After a
+  power cycle it stays if the device is at the same place; otherwise it is
+  kept but does not stop.
 - Each can be enabled, disabled and deleted; all are listed in one panel.
 
 ### 9.3 Automatic stops and warnings

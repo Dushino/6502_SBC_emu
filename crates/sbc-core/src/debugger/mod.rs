@@ -22,6 +22,7 @@ pub mod breakpoints;
 pub mod disasm;
 pub mod events;
 pub mod location;
+pub mod pins;
 pub mod stopwatch;
 pub mod trace;
 pub mod watchpoints;
@@ -35,6 +36,7 @@ pub use breakpoints::{Breakpoint, BreakpointId, Breakpoints, PointError};
 pub use disasm::{Instruction, disassemble, disassemble_around, disassemble_from};
 pub use events::{Detail, Event, EventSetting, EventSettings, Message, Messages};
 pub use location::{Location, parse_location};
+pub use pins::{Edge, PinPoint, PinPointError, PinPointId, PinPoints};
 pub use stopwatch::Stopwatch;
 pub use trace::{Trace, TraceEntry, TraceKind};
 pub use watchpoints::{WatchKind, Watchpoint, WatchpointId, Watchpoints};
@@ -42,7 +44,7 @@ pub use watchpoints::{WatchKind, Watchpoint, WatchpointId, Watchpoints};
 use crate::bus::{Access, AccessKind, Bus, BusEvent, BusEventKind, DeviceWarningKind, ItemId};
 use crate::cpu::{Halt, Mnemonic, NextStep, Step};
 use crate::formats::Labels;
-use crate::machine::{EventKind, Machine};
+use crate::machine::{EventKind, Machine, PinEdge};
 
 /// What the user asks the debugger to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +108,14 @@ pub enum Stop {
     /// An event set to stop happened (its message is the newest one); the
     /// instruction is executed.
     Event(Event),
+    /// A watched pin changed: during the instruction (or interrupt) just
+    /// executed, or from outside before the next one.
+    Pin {
+        /// The pin point.
+        id: PinPointId,
+        /// The change.
+        edge: PinEdge,
+    },
 }
 
 /// Result of [`Debugger::run`].
@@ -175,13 +185,16 @@ struct Running {
     resume: Option<(u16, Frame)>,
 }
 
-/// Breakpoints and watchpoints whose labels were lost by a power cycle.
+/// Breakpoints, watchpoints and pin points lost by a power cycle (a label
+/// or a device pin is gone).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lost {
     /// Breakpoints without an address now.
     pub breakpoints: Vec<BreakpointId>,
     /// Watchpoints without a range now.
     pub watchpoints: Vec<WatchpointId>,
+    /// Pin points without their pin now.
+    pub pins: Vec<PinPointId>,
 }
 
 /// The debugger: execution control, breakpoints, watchpoints, events and
@@ -190,6 +203,10 @@ pub struct Lost {
 pub struct Debugger {
     breakpoints: Breakpoints,
     watchpoints: Watchpoints,
+    pin_points: PinPoints,
+    /// The next run takes the pin levels as they are (the program starts
+    /// again: changes made while it was paused do not stop it).
+    pins_sync: bool,
     settings: EventSettings,
     messages: Messages,
     trace: Trace,
@@ -212,6 +229,16 @@ impl Debugger {
     /// The breakpoints, for adding and changing them.
     pub fn breakpoints_mut(&mut self) -> &mut Breakpoints {
         &mut self.breakpoints
+    }
+
+    /// The pin points.
+    pub fn pin_points(&self) -> &PinPoints {
+        &self.pin_points
+    }
+
+    /// The pin points, for adding and changing them.
+    pub fn pin_points_mut(&mut self) -> &mut PinPoints {
+        &mut self.pin_points
     }
 
     /// The watchpoints.
@@ -269,13 +296,14 @@ impl Debugger {
     /// empties the trace and starts the stopwatch at cycle 0. Messages,
     /// settings, breakpoints and watchpoints stay. Returns those whose
     /// label is gone.
-    pub fn power_cycled(&mut self, labels: &Labels) -> Lost {
+    pub fn power_cycled(&mut self, labels: &Labels, bus: &Bus) -> Lost {
         self.running = None;
         self.trace.clear();
         self.stopwatch.reset(0);
         Lost {
             breakpoints: self.breakpoints.resolve(labels),
             watchpoints: self.watchpoints.resolve(labels),
+            pins: self.pin_points.resolve(bus),
         }
     }
 
@@ -326,6 +354,7 @@ impl Debugger {
             },
             Command::RunTo { address, bank } => Goal::Address { address, bank },
         };
+        self.pins_sync = true;
         self.running = Some(Running {
             command,
             goal,
@@ -353,8 +382,16 @@ impl Debugger {
         machine
             .bus_mut()
             .set_access_log(self.watchpoints.any_active());
-        let mut stop = None;
-        while machine.cycles() - start < budget {
+        machine.set_pin_watches(&self.pin_points.watches());
+        if std::mem::take(&mut self.pins_sync) {
+            machine.sync_pins();
+        } else {
+            machine.poll_pins();
+        }
+        // A pin changed from outside (e.g. in a window): stop before the
+        // next instruction.
+        let mut stop = self.pin_stop(machine);
+        while stop.is_none() && machine.cycles() - start < budget {
             stop = self.step(&mut running, machine);
             if stop.is_some() {
                 break;
@@ -416,13 +453,23 @@ impl Debugger {
                 })
         });
         machine.bus_mut().clear_accesses();
+        let pin = self.pin_stop(machine);
         let event = self.report_machine_events(machine);
         let event = self.report_step(step, cycle, machine).or(event);
         let goal = check_after(&mut running.goal, step, frame, machine);
         match goal {
             Some(Stop::InvalidOpcode { .. }) => goal,
-            _ => watched.or(event.map(Stop::Event)).or(goal),
+            _ => watched.or(pin).or(event.map(Stop::Event)).or(goal),
         }
+    }
+
+    /// The stop for the first change of a watched pin that a pin point
+    /// waits for, if any.
+    fn pin_stop(&self, machine: &mut Machine) -> Option<Stop> {
+        machine
+            .take_pin_edges()
+            .into_iter()
+            .find_map(|edge| self.pin_points.hit(&edge).map(|id| Stop::Pin { id, edge }))
     }
 
     /// Reports that the user interface could not load a file (*Load

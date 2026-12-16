@@ -26,7 +26,15 @@ use std::any::Any;
 
 use crate::bus::Device;
 
+use super::lines::port_pin_levels;
 pub use super::lines::{ControlLine, LineState};
+
+/// The pins the debugger can watch (`Device::pin_names`): the ports, the
+/// control lines and the IRQ output.
+pub const PIN_NAMES: [&str; 21] = [
+    "PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1", "PB2", "PB3", "PB4",
+    "PB5", "PB6", "PB7", "CA1", "CA2", "CB1", "CB2", "IRQ",
+];
 
 /// Register numbers.
 pub mod reg {
@@ -859,6 +867,21 @@ impl Device for Via {
 
     fn irq(&self) -> bool {
         self.ifr & self.ier != 0
+    }
+
+    fn pin_names(&self) -> &'static [&'static str] {
+        &PIN_NAMES
+    }
+
+    fn pin_levels(&self) -> u64 {
+        let lines = ControlLine::ALL
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| self.control_line(**line).high)
+            .fold(0, |levels, (bit, _)| levels | 1 << bit);
+        port_pin_levels(self.port_a_pins(), self.port_b_pins())
+            | lines << 16
+            | u64::from(!self.irq()) << 20
     }
 
     /// RES clears all registers except the timer counters and latches and

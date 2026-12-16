@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::*;
-use crate::bus::{BusBuilder, BusEventKind};
+use crate::bus::{BusBuilder, BusEventKind, ItemId};
 use crate::cpu::{Halt, InterruptKind, flags};
 use crate::test_support::{FakeDevice, FakeState, range};
 
@@ -266,4 +266,149 @@ fn bus_events_carry_pc_and_cycle() {
 fn machine_runs_the_nmos_cpu_too() {
     let (machine, _) = machine_with(CpuKind::Nmos6502, &[]);
     assert_eq!(machine.cpu().kind(), CpuKind::Nmos6502);
+}
+
+// ---------------------------------------------------------------------------
+// Watched pins
+
+/// A machine with a VIA at `$8000` and `program` in ROM at `$C000`; returns
+/// it with the item of the VIA.
+fn machine_with_via(program: &[u8]) -> (Machine, ItemId) {
+    let mut rom = vec![0xEA; 0x4000];
+    rom[..program.len()].copy_from_slice(program);
+    rom[0x3FFC..0x3FFE].copy_from_slice(&[0x00, 0xC0]);
+    let mut builder = BusBuilder::new();
+    builder.add_ram(range(0x0000, 0x7FFF));
+    let via = builder.add_device(range(0x8000, 0x800F), Box::new(crate::devices::Via::new()));
+    builder.add_rom(range(0xC000, 0xFFFF), rom);
+    (
+        Machine::new(CpuKind::Wdc65c02, builder.build().unwrap()),
+        via,
+    )
+}
+
+/// Bits of `Via::pin_names`.
+const PA0: usize = 0;
+const CA1: usize = 16;
+const CA2: usize = 17;
+
+#[test]
+fn a_pin_changed_by_the_program() {
+    // LDA #$01; STA $8003 (DDRA: PA0 output, ORA 0: low); STA $8001 (high)
+    let (mut machine, via) = machine_with_via(&[0xA9, 0x01, 0x8D, 0x03, 0x80, 0x8D, 0x01, 0x80]);
+    machine.set_pin_watches(&[(via, 1 << PA0)]);
+    machine.step(); // LDA
+    assert!(machine.take_pin_edges().is_empty());
+    let start = machine.cycles();
+    machine.step(); // STA DDRA
+    assert_eq!(
+        machine.take_pin_edges(),
+        [PinEdge {
+            item: via,
+            pin: PA0,
+            high: false,
+            cycle: start,
+            outside: false
+        }]
+    );
+    machine.step(); // STA ORA
+    let edges = machine.take_pin_edges();
+    assert_eq!(edges.len(), 1);
+    assert!(edges[0].high);
+}
+
+#[test]
+fn pins_changed_together_are_all_recorded_in_order() {
+    // LDA #$C1; STA $8003: PA7, PA6 and PA0 become low outputs at once.
+    let (mut machine, via) = machine_with_via(&[0xA9, 0xC1, 0x8D, 0x03, 0x80]);
+    machine.set_pin_watches(&[(via, 0xC3 | 1 << CA1)]);
+    machine.step();
+    machine.step();
+    let pins: Vec<(usize, bool)> = machine
+        .take_pin_edges()
+        .iter()
+        .map(|edge| (edge.pin, edge.high))
+        .collect();
+    assert_eq!(
+        pins,
+        [(0, false), (6, false), (7, false)],
+        "not PA1, not CA1"
+    );
+}
+
+#[test]
+fn a_pulse_of_one_cycle_is_caught() {
+    // LDA #$0A; STA $800C (PCR: CA2 pulse output); LDA $8001 (pulse)
+    let (mut machine, via) = machine_with_via(&[0xA9, 0x0A, 0x8D, 0x0C, 0x80, 0xAD, 0x01, 0x80]);
+    machine.set_pin_watches(&[(via, 1 << CA2)]);
+    machine.step();
+    machine.step();
+    assert!(
+        machine.take_pin_edges().is_empty(),
+        "CA2 becomes a high output"
+    );
+    let start = machine.cycles();
+    machine.step(); // LDA ORA
+    let edges = machine.take_pin_edges();
+    let seen: Vec<(bool, u64)> = edges.iter().map(|edge| (edge.high, edge.cycle)).collect();
+    assert_eq!(
+        seen,
+        [(false, start), (true, start + 1)],
+        "low for one cycle"
+    );
+}
+
+#[test]
+fn a_change_from_outside_is_found_by_polling() {
+    let (mut machine, via) = machine_with_via(&[]);
+    machine.set_pin_watches(&[(via, 1 << CA1)]);
+    let device = machine.bus_mut().device_mut(via).unwrap();
+    let via_chip = device
+        .as_any_mut()
+        .downcast_mut::<crate::devices::Via>()
+        .unwrap();
+    via_chip.set_control_input(crate::devices::ControlLine::Ca1, false);
+    machine.poll_pins();
+    let edges = machine.take_pin_edges();
+    assert_eq!(edges.len(), 1);
+    assert!(edges[0].outside && !edges[0].high);
+    assert_eq!(edges[0].cycle, machine.cycles());
+
+    // Watched again: the level of the last look stays.
+    machine.set_pin_watches(&[(via, 1 << CA1 | 1 << CA2)]);
+    machine.poll_pins();
+    assert!(machine.take_pin_edges().is_empty());
+}
+
+#[test]
+fn reset_and_sync_report_nothing() {
+    // LDA #$01; STA $8003 (PA0 output, low)
+    let (mut machine, via) = machine_with_via(&[0xA9, 0x01, 0x8D, 0x03, 0x80]);
+    machine.step();
+    machine.step();
+    machine.set_pin_watches(&[(via, 1 << PA0)]);
+    machine.reset(); // PA0 an input again: high
+    machine.poll_pins();
+    assert!(machine.take_pin_edges().is_empty(), "RES is not reported");
+
+    let device = machine.bus_mut().device_mut(via).unwrap();
+    let via_chip = device
+        .as_any_mut()
+        .downcast_mut::<crate::devices::Via>()
+        .unwrap();
+    via_chip.set_port_a_input(0xFE);
+    machine.sync_pins();
+    machine.poll_pins();
+    assert!(
+        machine.take_pin_edges().is_empty(),
+        "taken as the last look"
+    );
+}
+
+#[test]
+fn without_watches_nothing_is_recorded() {
+    let (mut machine, _) = machine_with_via(&[0xA9, 0x01, 0x8D, 0x03, 0x80]);
+    machine.step();
+    machine.step();
+    assert!(machine.take_pin_edges().is_empty());
 }

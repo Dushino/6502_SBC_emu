@@ -638,3 +638,50 @@ fn programs_are_loaded_only_while_paused() {
     let message = session.debugger().messages().last().unwrap();
     assert_eq!((message.event, message.text()), (Event::LoadFailed, error));
 }
+
+#[test]
+fn a_pin_point_set_from_a_window_stops_the_program() {
+    use sbc_core::debugger::Edge;
+
+    let setup = setup_with_items(Some("1MHz"), &LOOP, "$8000-$800F VIA\n");
+    let mut session = Session::new(setup, Duration::ZERO);
+    let devices = session.devices_with_pins();
+    assert_eq!(devices.len(), 1, "only the VIA has pins");
+    let (item, name, pins) = devices[0].clone();
+    assert_eq!(name, "6522 VIA ($8000-$800F)");
+    assert_eq!(pins.len(), 21);
+    assert_eq!(
+        session.set_pin_point(item, "PA9", Some(Edge::Any)),
+        Err(PinPointError::NoPin("PA9".to_string()))
+    );
+    let id = session
+        .set_pin_point(item, "PA0", Some(Edge::Rising))
+        .unwrap()
+        .expect("a point");
+    let again = session.set_pin_point(item, "PA0", Some(Edge::Falling));
+    assert_eq!(again, Ok(Some(id)), "the same point, another edge");
+    frame_at(&mut session, ms(1));
+    assert!(session.is_running());
+
+    // PA0 switched low in the window while the program runs.
+    session
+        .device_mut(item)
+        .and_then(|device| device.as_any_mut().downcast_mut::<Via>())
+        .expect("the VIA")
+        .set_port_a_input(0xFE);
+    frame_at(&mut session, ms(2));
+    assert!(!session.is_running());
+    let state = session.status().state;
+    assert!(
+        state.contains("pin PA0 of 6522 VIA ($8000-$800F) went low (changed from outside)"),
+        "{state}"
+    );
+
+    assert_eq!(session.set_pin_point(item, "PA0", None), Ok(None));
+    assert!(session.debugger().pin_points().is_empty());
+    assert_eq!(
+        session.set_pin_point(item, "PA0", None),
+        Ok(None),
+        "nothing to remove"
+    );
+}

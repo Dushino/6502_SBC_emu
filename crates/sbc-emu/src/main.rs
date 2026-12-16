@@ -18,6 +18,7 @@ mod messages_panel;
 mod panel;
 mod peripherals;
 mod pia_window;
+mod pin_watch;
 mod platform;
 mod points_panel;
 mod port_view;

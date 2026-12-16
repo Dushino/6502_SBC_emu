@@ -67,6 +67,19 @@ pub trait Device {
         false
     }
 
+    /// The pins the debugger can watch, in a fixed order, e.g. `PA0` or
+    /// `IRQ`; bit n of [`Device::pin_levels`] is pin n (at most 64).
+    fn pin_names(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The levels of the pins of [`Device::pin_names`]: bit n is pin n,
+    /// 1 when it is high. An `IRQ` pin is active low as on the chip: 0
+    /// while the device requests an interrupt.
+    fn pin_levels(&self) -> u64 {
+        0
+    }
+
     /// Hardware reset, as by the RES line of the computer.
     fn reset(&mut self) {}
 

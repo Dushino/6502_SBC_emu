@@ -18,6 +18,7 @@ and all of them before a release.
 | [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | not run yet |
 | [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
 | [UI-10](#ui-10-font) | Font and its size | not run yet |
+| [UI-11](#ui-11-pin-points) | Pin points | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -336,6 +337,34 @@ Start the test machine as for UI-2.
 | 4 | Close the emulator, start it again | DejaVu Sans Mono at 18 px; `~/.config/sbc-emu/settings` holds `font=…DejaVuSansMono.ttf` and `font_size=18` |
 | 5 | Start another configuration (e.g. `crates/sbc-emu/tests/data/ports/ports.cfg`) | The same font: it holds for the whole program |
 | 6 | *View → Font...*, *Default* | Back to the built-in font at 13 px |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-11: Pin points
+
+Start the test machine of UI-7 (`crates/sbc-emu/tests/data/ports/ports.cfg`),
+choose *View → Reset layout* and open the tab *6522 VIA ($8000-$80FF)*. The
+test program runs the 100 Hz timer of the VIA with its interrupt.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Right-click the dot of `PA0` | A menu: `Pin PA0`, *Stop on rising edge*, *Stop on falling edge*, *Stop on any change*, *Do not stop* (grey) |
+| 2 | Choose *Stop on falling edge*; hover over the dot | A red ring around the dot; the tooltip `PA0: input, 1; click to switch` and `Stops the program on a falling edge` |
+| 3 | Click the dot (the program runs) | The program pauses: `Paused: pin PA0 of 6522 VIA ($8000-$80FF) went low (changed from outside)` |
+| 4 | F5, click the dot again (rising edge) | The program keeps running |
+| 5 | F6, click the dot (falling edge while paused), F5 | The program keeps running (changes made while paused do not stop) |
+| 6 | Right-click `IRQ: …` at the top, choose *Stop on falling edge (becomes active)* | A red frame around the IRQ text; the program pauses: `Paused: pin IRQ of 6522 VIA ($8000-$80FF) went low (active)` |
+| 7 | *Registers*: *Reset* of the stopwatch; F5 | It stops again after about 61 250 cycles (one tick of the 100 Hz timer) |
+| 8 | *Breakpoints*, section *Pins* | Both points: `6522 VIA ($8000-$80FF)`, `PA0`, `falling` and `IRQ`, `falling` |
+| 9 | Uncheck *On* of the IRQ point; F5 | The frame turns grey; the program runs |
+| 10 | In *Pins* choose `PORT_IN ($8300-$8300)`, `D0`, `any change`, *Add*; open the *PORT_IN* tab | A red frame around the switch of D0; click the switch: `Paused: pin D0 of PORT_IN ($8300-$8300) went high (changed from outside)` |
+| 11 | *File → Power cycle* | The three points stay in *Pins*; the rings and frames are back in the windows |
+| 12 | Right-click the dot of `PA0`, *Do not stop*; *Delete* the other two in *Pins* | The ring is gone, the list is empty |
+| 13 | Set *Stop on any change* on `CB2` (never changes), F5 | The status bar shows the speed at 100 % as without the point |
 
 Results of the last run:
 

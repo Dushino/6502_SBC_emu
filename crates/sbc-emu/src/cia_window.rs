@@ -11,6 +11,7 @@ use sbc_core::devices::Cia;
 use sbc_core::devices::cia::{CiaLine, TimerBInput, ctrl};
 
 use crate::panel;
+use crate::pin_watch;
 use crate::port_view::{self, PortView, line_pin, pins};
 use crate::session::Session;
 
@@ -166,7 +167,7 @@ impl CiaWindow {
             return;
         }
         let Self { open, key, item } = self;
-        let Some((ports, registers, irq)) = session
+        let Some((mut ports, registers, irq)) = session
             .machine()
             .bus()
             .devices()
@@ -179,8 +180,15 @@ impl CiaWindow {
         else {
             return;
         };
+        let points = session.debugger().pin_points();
+        for port in &mut ports {
+            port.mark_watches(points, *item);
+        }
+        let irq_watch = pin_watch::watch_at(points, *item, "IRQ");
         panel::window(ui, key, open).build(|| {
-            port_view::draw_irq(ui, "IRQ", irq);
+            if let Some(request) = port_view::draw_irq(ui, "IRQ", irq, irq_watch) {
+                pin_watch::apply(session, *item, &request);
+            }
             if let Some(click) = port_view::draw_ports(ui, &ports) {
                 port_view::apply::<Cia>(session, *item, click);
             }
@@ -216,6 +224,18 @@ mod tests {
     use sbc_core::devices::cia::reg;
 
     use super::*;
+
+    #[test]
+    fn the_window_names_the_pins_as_the_chip() {
+        let cia = Cia::new(1_000_000);
+        let names = cia.pin_names();
+        let ports = [port_view(&cia, 'A'), port_view(&cia, 'B')];
+        assert_eq!(
+            port_view::unknown_names(&ports, names),
+            Vec::<String>::new()
+        );
+        assert!(names.contains(&"IRQ"));
+    }
 
     #[test]
     fn times_of_day() {

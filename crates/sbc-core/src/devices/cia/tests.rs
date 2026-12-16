@@ -307,3 +307,21 @@ fn peek_has_no_side_effects() {
     assert_eq!(cia.registers().icr, icr::FLAG);
     assert!(cia.line(CiaLine::Pc).high);
 }
+
+#[test]
+fn pin_levels_follow_the_ports_lines_and_irq() {
+    let mut cia = Cia::new(CLOCK_HZ);
+    let pin = |cia: &Cia, name: &str| {
+        let index = PIN_NAMES.iter().position(|pin| *pin == name).unwrap();
+        cia.pin_levels() & 1 << index != 0
+    };
+    assert_eq!(cia.pin_names().len(), 21);
+    cia.set_port_b_input(0xFE);
+    assert!(!pin(&cia, "PB0") && pin(&cia, "PB1"));
+    assert!(pin(&cia, "IRQ"));
+    write(&mut cia, reg::ICR, icr::IR | icr::FLAG);
+    cia.set_line_input(CiaLine::Flag, false);
+    assert!(!pin(&cia, "FLAG"));
+    assert!(cia.irq());
+    assert!(!pin(&cia, "IRQ"), "active low");
+}

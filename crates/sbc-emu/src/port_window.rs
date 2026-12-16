@@ -1,7 +1,7 @@
 //! The windows of the simple ports (specification, sections 7.7 and 7.8;
 //! the mockup `work/image_68132ea7.jpg`): `PORT_IN` with a switch for every
 //! bit, each one a switch or a push-button, and `PORT_OUT` with an LED for
-//! every bit.
+//! every bit. A right click on a switch or an LED sets a pin point.
 
 use dear_imgui_rs::{TableColumnFlags, TableFlags, TableOptions, TableSizingPolicy, Ui, WindowKey};
 use sbc_core::address::AddressRange;
@@ -9,6 +9,7 @@ use sbc_core::bus::ItemId;
 use sbc_core::devices::{PortIn, PortOut};
 
 use crate::panel;
+use crate::pin_watch::{self, Watch, WatchRequest};
 use crate::session::Session;
 
 /// Width of the column of one bit.
@@ -27,6 +28,12 @@ pub fn bit_names() -> [String; 8] {
 /// The mask of the bit in column `column` (bit 7 first).
 fn column_mask(column: usize) -> u8 {
     0x80 >> column
+}
+
+/// The pin points at the bits of the port added as `item`, bit 7 first.
+fn bit_watches(session: &Session, item: ItemId) -> [Option<Watch>; 8] {
+    let points = session.debugger().pin_points();
+    bit_names().map(|name| pin_watch::watch_at(points, item, &name))
 }
 
 /// A value in hexadecimal and binary, e.g. `$5A  %01011010`.
@@ -115,6 +122,8 @@ impl PortInWindow {
         self.held = 0;
         if self.open {
             let value = input_value(self.switches, self.push, self.held);
+            let watches = bit_watches(session, self.item);
+            let mut request: Option<WatchRequest> = None;
             let Self {
                 open,
                 key,
@@ -129,7 +138,7 @@ impl PortInWindow {
                     return;
                 };
                 ui.table_next_row();
-                for column in 0..8 {
+                for (column, &watch) in watches.iter().enumerate() {
                     ui.table_next_column();
                     let mask = column_mask(column);
                     let size = [panel::px(ui, BIT_WIDTH - 8.0), ui.frame_height()];
@@ -142,12 +151,18 @@ impl PortInWindow {
                     }
                     let on = input_value(*switches, *push, *held) & mask != 0;
                     draw_switch(ui, on);
+                    pin_watch::draw_frame(ui, watch);
                     if ui.is_item_hovered() {
-                        ui.tooltip_text(if is_push {
+                        let what = if is_push {
                             "Push-button: hold to invert the bit"
                         } else {
                             "Switch: click to switch the bit"
-                        });
+                        };
+                        ui.tooltip_text(format!("{what}\n{}", pin_watch::tooltip_line(watch)));
+                    }
+                    let name = &bit_names()[column];
+                    if let Some(choice) = pin_watch::context_menu(ui, name, watch) {
+                        request = Some(choice);
                     }
                 }
                 ui.table_next_row();
@@ -171,6 +186,9 @@ impl PortInWindow {
                     );
                 }
             });
+            if let Some(request) = request {
+                pin_watch::apply(session, self.item, &request);
+            }
         }
         let value = input_value(self.switches, self.push, self.held);
         if let Some(port) = session
@@ -236,7 +254,7 @@ impl PortOutWindow {
     }
 
     /// Draws the window: an LED for every bit.
-    pub fn draw(&mut self, ui: &Ui, session: &Session) {
+    pub fn draw(&mut self, ui: &Ui, session: &mut Session) {
         if !self.open {
             return;
         }
@@ -250,6 +268,8 @@ impl PortOutWindow {
         else {
             return;
         };
+        let watches = bit_watches(session, self.item);
+        let mut request: Option<WatchRequest> = None;
         let Self { open, key, .. } = self;
         panel::window(ui, key, open).build(|| {
             ui.text(value_text(value));
@@ -258,11 +278,11 @@ impl PortOutWindow {
             };
             ui.table_next_row();
             let height = ui.frame_height();
-            for column in 0..8 {
+            for (column, &watch) in watches.iter().enumerate() {
                 ui.table_next_column();
                 let on = value & column_mask(column) != 0;
                 let width = panel::px(ui, BIT_WIDTH - 8.0);
-                ui.dummy([width, height]);
+                ui.invisible_button(format!("##led{column}"), [width, height]);
                 let [left, top] = ui.item_rect_min();
                 let center = [left + width / 2.0, top + height / 2.0];
                 let radius = height * 0.35;
@@ -272,6 +292,18 @@ impl PortOutWindow {
                     draw.add_circle(center, radius, [0.5, 0.5, 0.55, 1.0])
                         .build();
                 });
+                pin_watch::draw_ring(ui, center, height * 0.5, watch);
+                let name = &bit_names()[column];
+                if ui.is_item_hovered() {
+                    let level = u8::from(on);
+                    ui.tooltip_text(format!(
+                        "{name}: output, {level}\n{}",
+                        pin_watch::tooltip_line(watch)
+                    ));
+                }
+                if let Some(choice) = pin_watch::context_menu(ui, name, watch) {
+                    request = Some(choice);
+                }
             }
             ui.table_next_row();
             for column in 0..8 {
@@ -279,12 +311,27 @@ impl PortOutWindow {
                 level_text(ui, value & column_mask(column) != 0);
             }
         });
+        if let Some(request) = request {
+            pin_watch::apply(session, self.item, &request);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use sbc_core::bus::Device;
+
     use super::*;
+
+    #[test]
+    fn the_bits_are_named_as_the_pins_of_the_ports() {
+        let names = bit_names();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut pins = PortIn::new().pin_names().to_vec();
+        pins.reverse();
+        assert_eq!(names, pins, "bit 7 first");
+        assert_eq!(PortOut::new().pin_names(), PortIn::new().pin_names());
+    }
 
     #[test]
     fn bits_from_7_down() {

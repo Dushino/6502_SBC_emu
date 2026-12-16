@@ -1184,12 +1184,13 @@ fn power_cycle_keeps_points_and_finds_labels_again() {
 
     let mut rebuilt = Labels::new();
     rebuilt.add("sub2", 0x0221);
-    let lost = debugger.power_cycled(&rebuilt);
+    let lost = debugger.power_cycled(&rebuilt, machine.bus());
     assert_eq!(
         lost,
         Lost {
             breakpoints: vec![],
-            watchpoints: vec![watchpoint]
+            watchpoints: vec![watchpoint],
+            pins: vec![],
         }
     );
     assert!(!debugger.is_running());
@@ -1222,4 +1223,145 @@ fn a_load_failure_is_a_message_without_a_stop() {
     );
     debugger.report_load_failure(&machine, "another".to_string());
     assert_eq!(debugger.messages().len(), 1, "switched off");
+}
+
+// ---------------------------------------------------------------------------
+// Pin points
+
+/// A machine with a VIA at `$8000`, RAM below and above, `program` at
+/// `$0200` (the reset vector); returns it with the item of the VIA.
+fn machine_with_via(program: &[u8]) -> (Machine, ItemId) {
+    let mut builder = BusBuilder::new();
+    builder.add_ram(range(0x0000, 0x7FFF));
+    let via = builder.add_device(range(0x8000, 0x800F), Box::new(crate::devices::Via::new()));
+    builder.add_ram(range(0x8010, 0xFFFF));
+    let mut bus = builder.build().unwrap();
+    bus.load(
+        &[
+            Segment {
+                start: 0x0200,
+                data: program.to_vec(),
+            },
+            Segment {
+                start: 0xFFFA,
+                data: vec![0x00, 0x03, 0x00, 0x02, 0x00, 0x03],
+            },
+        ],
+        None,
+    )
+    .unwrap();
+    (Machine::new(CpuKind::Wdc65c02, bus), via)
+}
+
+/// `LDA #$01; STA $8003` (PA0 output, low); `STA $8001` (PA0 high); then
+/// `BRA *`.
+const PA0_PROGRAM: [u8; 10] = [0xA9, 0x01, 0x8D, 0x03, 0x80, 0x8D, 0x01, 0x80, 0x80, 0xFE];
+
+#[test]
+fn a_pin_point_stops_after_the_instruction_that_changed_the_pin() {
+    let (mut machine, via) = machine_with_via(&PA0_PROGRAM);
+    let mut debugger = Debugger::new();
+    let id = debugger
+        .pin_points_mut()
+        .add(machine.bus(), via, "PA0", Edge::Rising)
+        .unwrap();
+    let report = finish(&mut debugger, &mut machine, Command::Run);
+    let Some(Stop::Pin { id: hit, edge }) = report.stop else {
+        panic!("{report:?}");
+    };
+    assert_eq!(hit, id);
+    assert!(edge.high && !edge.outside);
+    assert_eq!(
+        pc(&machine),
+        0x0208,
+        "after STA $8001, not after STA $8003 (falling)"
+    );
+}
+
+#[test]
+fn any_edge_and_disabled_points() {
+    let (mut machine, via) = machine_with_via(&PA0_PROGRAM);
+    let mut debugger = Debugger::new();
+    let id = debugger
+        .pin_points_mut()
+        .add(machine.bus(), via, "PA0", Edge::Any)
+        .unwrap();
+    finish(&mut debugger, &mut machine, Command::Run);
+    assert_eq!(pc(&machine), 0x0205, "the falling edge of STA $8003");
+    debugger.pin_points_mut().set_enabled(id, false);
+    let report = finish(&mut debugger, &mut machine, Command::Run);
+    assert_eq!(report.stop, None, "runs on without the point");
+}
+
+#[test]
+fn a_pin_changed_from_outside_stops_before_the_next_instruction() {
+    // BRA *
+    let (mut machine, via) = machine_with_via(&[0x80, 0xFE]);
+    let mut debugger = Debugger::new();
+    debugger
+        .pin_points_mut()
+        .add(machine.bus(), via, "CA1", Edge::Falling)
+        .unwrap();
+    debugger.start(Command::Run, &machine);
+    assert_eq!(debugger.run(&mut machine, 100).stop, None);
+    // A click in the VIA window while running.
+    let chip = machine.bus_mut().device_mut(via).unwrap();
+    let chip = chip
+        .as_any_mut()
+        .downcast_mut::<crate::devices::Via>()
+        .unwrap();
+    chip.set_control_input(crate::devices::ControlLine::Ca1, false);
+    let report = debugger.run(&mut machine, 100);
+    assert_eq!(report.cycles, 0, "nothing executed");
+    let Some(Stop::Pin { edge, .. }) = report.stop else {
+        panic!("{report:?}");
+    };
+    assert!(edge.outside);
+    assert!(!debugger.is_running());
+}
+
+#[test]
+fn a_change_made_while_paused_does_not_stop() {
+    let (mut machine, via) = machine_with_via(&[0x80, 0xFE]);
+    let mut debugger = Debugger::new();
+    debugger
+        .pin_points_mut()
+        .add(machine.bus(), via, "CA1", Edge::Any)
+        .unwrap();
+    debugger.start(Command::Run, &machine);
+    debugger.run(&mut machine, 100);
+    debugger.pause();
+    let chip = machine.bus_mut().device_mut(via).unwrap();
+    let chip = chip
+        .as_any_mut()
+        .downcast_mut::<crate::devices::Via>()
+        .unwrap();
+    chip.set_control_input(crate::devices::ControlLine::Ca1, false);
+    debugger.start(Command::Run, &machine);
+    assert_eq!(debugger.run(&mut machine, 100).stop, None);
+}
+
+#[test]
+fn pin_points_are_checked_when_added_and_after_a_power_cycle() {
+    let (machine, via) = machine_with_via(&[0x80, 0xFE]);
+    let mut points = PinPoints::new();
+    assert_eq!(
+        points.add(machine.bus(), via, "PZ9", Edge::Any),
+        Err(PinPointError::NoPin("PZ9".to_string()))
+    );
+    let id = points.add(machine.bus(), via, "IRQ", Edge::Rising).unwrap();
+    assert_eq!(points.get(id).unwrap().device, "6522 VIA ($8000-$800F)");
+    let again = points
+        .add(machine.bus(), via, "IRQ", Edge::Falling)
+        .unwrap();
+    assert_eq!((again, points.len()), (id, 1), "the same point, a new edge");
+    assert_eq!(points.get(id).unwrap().edge, Edge::Falling);
+    assert_eq!(points.watches(), [(via, 1 << 20)]);
+
+    // The new machine has RAM where the VIA was.
+    let other = machine_with(CpuKind::Wdc65c02, &[]);
+    assert_eq!(points.resolve(other.bus()), [id]);
+    assert_eq!(points.get(id).unwrap().index, None);
+    assert!(points.watches().is_empty());
+    assert_eq!(points.resolve(machine.bus()), Vec::<PinPointId>::new());
 }

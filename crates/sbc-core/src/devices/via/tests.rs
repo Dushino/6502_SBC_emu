@@ -726,3 +726,31 @@ fn reset_returns_the_control_lines_to_inputs() {
     assert!(!level(&via, ControlLine::Ca1), "the outside level stays");
     assert_eq!(via.shift_count(), 0);
 }
+
+// ---------------------------------------------------------------------------
+// Pins for the debugger
+
+/// The level of the pin called `name` in `Device::pin_levels`.
+fn pin(via: &Via, name: &str) -> bool {
+    let index = PIN_NAMES.iter().position(|pin| *pin == name).unwrap();
+    via.pin_levels() & 1 << index != 0
+}
+
+#[test]
+fn pin_levels_follow_the_ports_lines_and_irq() {
+    let mut via = Via::new();
+    assert_eq!(via.pin_names().len(), 21);
+    assert_eq!(via.pin_levels(), (1 << 21) - 1, "all high at power on");
+    write(&mut via, reg::DDRA, 0x01);
+    assert!(!pin(&via, "PA0"), "an output of ORA = 0");
+    via.set_port_b_input(0x7F);
+    assert!(!pin(&via, "PB7") && pin(&via, "PB6"));
+    via.set_control_input(ControlLine::Cb1, false);
+    assert!(!pin(&via, "CB1"));
+    assert!(pin(&via, "IRQ"), "not requesting: high");
+    start_t1(&mut via, 0);
+    write(&mut via, reg::IER, 0x80 | irq::T1);
+    via.tick(1);
+    assert!(via.irq());
+    assert!(!pin(&via, "IRQ"), "active low");
+}

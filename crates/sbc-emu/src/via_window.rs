@@ -10,6 +10,7 @@ use sbc_core::devices::Via;
 use sbc_core::devices::via::{ControlLine, LineMode, ShiftMode};
 
 use crate::panel;
+use crate::pin_watch;
 use crate::port_view::{self, PortView, edge_text, line_pin, pins, port_lines};
 use crate::session::Session;
 
@@ -137,7 +138,7 @@ impl ViaWindow {
             return;
         }
         let Self { open, key, item } = self;
-        let Some((ports, registers, irq)) = session
+        let Some((mut ports, registers, irq)) = session
             .machine()
             .bus()
             .devices()
@@ -150,8 +151,15 @@ impl ViaWindow {
         else {
             return;
         };
+        let points = session.debugger().pin_points();
+        for port in &mut ports {
+            port.mark_watches(points, *item);
+        }
+        let irq_watch = pin_watch::watch_at(points, *item, "IRQ");
         panel::window(ui, key, open).build(|| {
-            port_view::draw_irq(ui, "IRQ", irq);
+            if let Some(request) = port_view::draw_irq(ui, "IRQ", irq, irq_watch) {
+                pin_watch::apply(session, *item, &request);
+            }
             if let Some(click) = port_view::draw_ports(ui, &ports) {
                 port_view::apply::<Via>(session, *item, click);
             }
@@ -237,6 +245,18 @@ mod tests {
         );
         write(&mut via, 11, 0b0000_1100);
         assert_eq!(line_texts(&via, 'B')[0], "CB1: shift clock in");
+    }
+
+    #[test]
+    fn the_window_names_the_pins_as_the_chip() {
+        let via = Via::new();
+        let names = via.pin_names();
+        let ports = [port_view(&via, 'A'), port_view(&via, 'B')];
+        assert_eq!(
+            port_view::unknown_names(&ports, names),
+            Vec::<String>::new()
+        );
+        assert!(names.contains(&"IRQ"));
     }
 
     #[test]

@@ -11,13 +11,11 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-7 (input and output ports) by the author
 - [ ] Manual check UI-8 (PIA window) by the author
 - [ ] Manual check UI-9 (CIA window) by the author
+- [ ] Manual check UI-11 (pin points) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
 
-- [ ] Propose how to stop the program when a chosen pin of a chosen device changes, e.g. to debug
-      how the VIA reacts to a change of an input; also for output ports. (Author, 2026-12-16;
-      a proposal first, then the decision.)
 - [ ] Propose how to simulate fast and more complex waveforms for the peripherals: something like
       a multi-channel digital logic analyser and a multi-channel digital pattern generator?
       (Author, 2026-12-16; a proposal first, then the decision.)
@@ -41,6 +39,18 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Requirement (author, 2026-12-16): stop the program when a chosen pin of a chosen device
+      changes (pin points). Decided after the proposal: the pins of the ports, the control lines
+      and the IRQ outputs (VIA, PIA, CIA, ACIA; `D0`-`D7` of `PORT_IN` and `PORT_OUT`); rising,
+      falling or any edge; checked after every cycle, but only for a device with a watched pin
+      (one-cycle pulses are caught, nothing slows down otherwise); a change made in a window
+      while the program runs stops it before the next instruction; set from the device windows
+      (right-click menu, a red ring or frame) and in the Breakpoints panel (section *Pins*). The
+      IRQ outputs are active low as on the chip (a falling edge: the device starts requesting),
+      the menu and the stop message say so. Tests: devices' pin levels, the machine's watching
+      per cycle, the debugger's stops, the session, the menu in headless Dear ImGui frames, and
+      that the windows name the pins as the devices do. Manual check UI-11
 
 - [x] Requirement (author, 2026-12-16): the font and its size (*View → Font...*). The author's
       choices: the monospaced fonts of the system found by fontconfig plus the built-in one, one

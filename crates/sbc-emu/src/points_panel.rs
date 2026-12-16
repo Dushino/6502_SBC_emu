@@ -1,10 +1,13 @@
-//! The breakpoints and watchpoints panel (specification, section 9.2):
-//! both lists, each entry can be enabled, disabled and deleted; new ones
-//! are entered by address or label, with an optional bank.
+//! The breakpoints panel (specification, section 9.2): the lists of
+//! breakpoints, watchpoints and pin points, each entry can be enabled,
+//! disabled and deleted; new breakpoints and watchpoints are entered by
+//! address or label, with an optional bank, new pin points by choosing the
+//! device, the pin and the edge.
 
 use dear_imgui_rs::{TableColumnFlags, TableFlags, TreeNodeFlags, Ui, WindowKey};
 use sbc_core::debugger::{
-    Breakpoint, BreakpointId, WatchKind, Watchpoint, WatchpointId, parse_location,
+    Breakpoint, BreakpointId, Edge, PinPoint, PinPointId, WatchKind, Watchpoint, WatchpointId,
+    parse_location,
 };
 
 use crate::label_field::LabelField;
@@ -67,6 +70,17 @@ pub fn watchpoint_cells(watchpoint: &Watchpoint) -> [String; 4] {
     ]
 }
 
+/// A pin point for the list: device, pin, edge. A point whose device is
+/// gone after a power cycle is marked.
+pub fn pin_point_cells(point: &PinPoint) -> [String; 3] {
+    let device = if point.index.is_some() {
+        point.device.clone()
+    } else {
+        format!("{} - not found", point.device)
+    };
+    [device, point.pin.clone(), point.edge.name().to_string()]
+}
+
 /// The panel and its entry fields.
 pub struct PointsPanel {
     /// Whether the panel is shown.
@@ -78,7 +92,17 @@ pub struct PointsPanel {
     watch_to: LabelField,
     watch_kind: usize,
     watch_bank: usize,
+    pin: PinChoice,
     error: Option<String>,
+}
+
+/// The fields of a new pin point: positions in the lists of devices, of
+/// their pins and of [`Edge::ALL`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct PinChoice {
+    device: usize,
+    pin: usize,
+    edge: usize,
 }
 
 impl Default for PointsPanel {
@@ -92,6 +116,7 @@ impl Default for PointsPanel {
             watch_to: LabelField::default(),
             watch_kind: 0,
             watch_bank: 0,
+            pin: PinChoice::default(),
             error: None,
         }
     }
@@ -117,10 +142,19 @@ impl PointsPanel {
             &mut self.watch_to,
             &mut self.watch_kind,
             &mut self.watch_bank,
+            &mut self.pin,
             &mut self.error,
         );
-        let (breakpoint_at, breakpoint_bank, watch_from, watch_to, watch_kind, watch_bank, error) =
-            fields;
+        let (
+            breakpoint_at,
+            breakpoint_bank,
+            watch_from,
+            watch_to,
+            watch_kind,
+            watch_bank,
+            pin,
+            error,
+        ) = fields;
         window.build(|| {
             if let Some(message) = error.as_ref() {
                 ui.text_colored([1.0, 0.4, 0.4, 1.0], message.as_str());
@@ -209,7 +243,91 @@ impl PointsPanel {
                 }
                 draw_watchpoints(ui, session);
             }
+            if ui.collapsing_header("Pins", TreeNodeFlags::DEFAULT_OPEN) {
+                if let Some(message) = draw_pin_fields(ui, session, pin) {
+                    *error = message;
+                }
+                draw_pin_points(ui, session);
+            }
         });
+    }
+}
+
+/// The fields of a new pin point and its Add button; returns the new
+/// error message after a click on Add.
+fn draw_pin_fields(
+    ui: &Ui,
+    session: &mut Session,
+    choice: &mut PinChoice,
+) -> Option<Option<String>> {
+    let devices = session.devices_with_pins();
+    if devices.is_empty() {
+        ui.text_disabled("No device with pins");
+        return None;
+    }
+    let names: Vec<&str> = devices.iter().map(|(_, name, _)| name.as_str()).collect();
+    choice.device = choice.device.min(devices.len() - 1);
+    ui.set_next_item_width(panel::px(ui, 200.0));
+    if ui.combo_simple_string("##pin device", &mut choice.device, &names) {
+        choice.pin = 0;
+    }
+    let (item, _, pins) = devices[choice.device].clone();
+    choice.pin = choice.pin.min(pins.len() - 1);
+    ui.same_line();
+    ui.set_next_item_width(panel::px(ui, 70.0));
+    ui.combo_simple_string("##pin", &mut choice.pin, pins);
+    ui.same_line();
+    ui.set_next_item_width(panel::px(ui, 100.0));
+    let edges = Edge::ALL.map(Edge::name);
+    ui.combo_simple_string("##pin edge", &mut choice.edge, &edges);
+    ui.same_line();
+    if !ui.button("Add##pin point") {
+        return None;
+    }
+    let edge = Edge::ALL[choice.edge.min(Edge::ALL.len() - 1)];
+    Some(
+        session
+            .set_pin_point(item, pins[choice.pin], Some(edge))
+            .err()
+            .map(|error| error.to_string()),
+    )
+}
+
+fn draw_pin_points(ui: &Ui, session: &mut Session) {
+    let list: Vec<(PinPointId, bool, [String; 3])> = session
+        .debugger()
+        .pin_points()
+        .iter()
+        .map(|point| (point.id, point.enabled, pin_point_cells(point)))
+        .collect();
+    let Some(_table) =
+        ui.begin_table_with_flags("pin points", 5, TableFlags::ROW_BG | TableFlags::BORDERS)
+    else {
+        return;
+    };
+    ui.table_setup_column_fixed_width("On", TableColumnFlags::NONE, panel::px(ui, 30.0));
+    ui.table_setup_column("Device", TableColumnFlags::NONE, None);
+    ui.table_setup_column_fixed_width("Pin", TableColumnFlags::NONE, panel::px(ui, 60.0));
+    ui.table_setup_column_fixed_width("Edge", TableColumnFlags::NONE, panel::px(ui, 80.0));
+    ui.table_setup_column_fixed_width("", TableColumnFlags::NONE, panel::px(ui, 60.0));
+    ui.table_headers_row();
+    for (index, (id, mut enabled, cells)) in list.into_iter().enumerate() {
+        ui.table_next_row();
+        ui.table_next_column();
+        if ui.checkbox(format!("##pin point on {index}"), &mut enabled) {
+            session
+                .debugger_mut()
+                .pin_points_mut()
+                .set_enabled(id, enabled);
+        }
+        for cell in &cells {
+            ui.table_next_column();
+            ui.text(cell);
+        }
+        ui.table_next_column();
+        if ui.small_button(format!("Delete##pin point {index}")) {
+            session.debugger_mut().pin_points_mut().remove(id);
+        }
     }
 }
 
@@ -360,5 +478,26 @@ mod tests {
             cells,
             ["_ACIA_BUF - _ACIA_BUF+255", "access", "any", "$4301-$4400"]
         );
+    }
+
+    #[test]
+    fn pin_point_cells_and_lost_devices() {
+        use sbc_core::devices::{Pia, Via};
+
+        let range = |start, end| AddressRange::new(start, end).unwrap();
+        let mut builder = BusBuilder::new();
+        let via = builder.add_device(range(0x8000, 0x800F), Box::new(Via::new()));
+        let bus = builder.build().unwrap();
+        let mut points = sbc_core::debugger::PinPoints::new();
+        points.add(&bus, via, "CB2", Edge::Any).unwrap();
+        let cells = pin_point_cells(points.iter().next().unwrap());
+        assert_eq!(cells, ["6522 VIA ($8000-$800F)", "CB2", "any change"]);
+
+        // After a power cycle a PIA is there instead.
+        let mut builder = BusBuilder::new();
+        builder.add_device(range(0x8000, 0x800F), Box::new(Pia::new()));
+        points.resolve(&builder.build().unwrap());
+        let cells = pin_point_cells(points.iter().next().unwrap());
+        assert_eq!(cells[0], "6522 VIA ($8000-$800F) - not found");
     }
 }

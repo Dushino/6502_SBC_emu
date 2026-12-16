@@ -275,7 +275,7 @@ maximum speed without it.
 
 | Control | Shortcut | What it does |
 | --- | --- | --- |
-| Run | F5 | Runs until a breakpoint, a watchpoint, an event set to stop, or a pause. |
+| Run | F5 | Runs until a breakpoint, a watchpoint, a pin point, an event set to stop, or a pause. |
 | Pause | F6 | Pauses after the current instruction. |
 | Step into | F11 | Executes one instruction; an interrupt that comes first is entered. |
 | Step over | F10 | Like step into, but `JSR` and `BRK` are executed as a whole, and so are interrupts. |
@@ -382,6 +382,22 @@ or access). A breakpoint or watchpoint at a label finds its address again
 after a power cycle; one whose label is gone shows *label unknown* and does
 not stop.
 
+The section *Pins* lists the **pin points**: the program stops when a pin of
+a device changes (section 3.6 says how to set one in the device's window).
+A new one is chosen here by the device, the pin (e.g. `PA3`, `CB2`, `IRQ`,
+`D0`) and the edge: *rising*, *falling* or *any change*; *Add* on a pin with
+a point already changes its edge. A change the program makes (or the device
+itself, e.g. a timer on PB7 or a handshake pulse on CA2) stops after the
+instruction during which it happened, even a pulse of one cycle; a change
+from outside (a switch clicked in the window while the program runs) stops
+before the next instruction; switching while paused does not stop. The status bar says which pin changed and how, e.g. `Paused:
+pin PA0 of 6522 VIA ($8000-$80FF) went low (changed from outside)`. The IRQ
+outputs are active low as on the chip: *falling* means the device starts
+requesting an interrupt (`went low (active)`). Only the devices with an
+enabled pin point are watched after every cycle; this costs some time, but
+the reference machine still runs in real time. After a power cycle a pin point whose device
+is no longer at the same place shows *not found* and does not stop.
+
 **Trace.** The last 1000 executed instructions and interrupts, newest at the
 bottom: cycle, bank, PC with label, A X Y S and the flags before the step,
 and the instruction as it was executed. *Clear* empties it.
@@ -427,6 +443,15 @@ docks it.
 Every peripheral of the configuration has its own window (*View* menu),
 titled with its type and address range, e.g. `6522 VIA ($8000-$80FF)`.
 
+**Pin points from the windows.** A right click on a pin (the level dot of a
+VIA, PIA or CIA pin or control line, a switch of `PORT_IN`, an LED of
+`PORT_OUT`) or on an IRQ output (the text `IRQ: active` / `inactive`) opens
+its menu: *Stop on rising edge*, *Stop on falling edge*, *Stop on any
+change* and *Do not stop* (section 3.4, *Breakpoints*). A pin with a pin
+point has a red ring (the IRQ text a red frame); grey while the point is
+disabled in the *Breakpoints* panel. Hovering over the pin tells what stops
+the program.
+
 **VGA4 (320 x 240).** The picture of the VGA adapter, drawn from its video
 RAM, at most once per frame and only when the program changed the video RAM
 (text, colours or font). *Scale* enlarges it by a whole factor (1 to 8);
@@ -437,8 +462,8 @@ the window can be scrolled, or drag the window out of the main window and
 enlarge it.
 
 **6551 ACIA.** The registers (status, command, control, the receiver data
-register), the line settings the program chose (e.g. `19200 baud, 8N1`) and
-the device:
+register), the line settings the program chose (e.g. `19200 baud, 8N1`), the
+IRQ output and the device:
 
 - With a serial device: its name and whether it is connected (after an error
   it stays disconnected until a power cycle).
@@ -536,9 +561,9 @@ after rebuilding the BIOS:
   line name (ROM, fonts, labels, programs); the serial devices are opened
   again. RAM and video RAM are as at power-on, the CPU is reset, and the
   machine runs.
-- Breakpoints, watchpoints, the settings of the stops and warnings and the
-  messages stay; breakpoints and watchpoints set at labels take the new
-  addresses of the labels. The trace is emptied, the stopwatch starts at 0.
+- Breakpoints, watchpoints, pin points, the settings of the stops and
+  warnings and the messages stay; breakpoints and watchpoints set at labels
+  take the new addresses of the labels. The trace is emptied, the stopwatch starts at 0.
   Programs loaded through the dialog are gone.
 - The peripheral windows follow the new machine; whether they are shown, the
   VGA scale and the terminal text stay.
@@ -590,7 +615,10 @@ the ESP32 peripheral on the USB serial adapter:
    *Stack*, *Memory* (with labels in *Go to*) and *Trace* show the state;
    registers and RAM can be changed while paused.
 5. Watch data: a watchpoint at a variable (`_SYS_TMR`, `_ACIA_WPOS`) stops
-   after the instruction that wrote (or read) it.
+   after the instruction that wrote (or read) it. Watch hardware: a pin point
+   (right click on a pin in the VIA window) stops when the pin changes, e.g.
+   at the falling edge of the VIA's IRQ or when a switched input reaches
+   the program.
 6. Measure: press *Reset* of the stopwatch at one stop; at the next one it
    shows the cycles and microseconds between them (e.g. 61 250 cycles =
    10 000 µs between two system timer interrupts).

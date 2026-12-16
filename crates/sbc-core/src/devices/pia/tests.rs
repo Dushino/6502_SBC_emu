@@ -268,3 +268,21 @@ fn peek_has_no_side_effects() {
     assert_eq!(pia.registers().cra & cr::IRQ1, cr::IRQ1);
     assert!(level(&pia, ControlLine::Ca2), "no strobe");
 }
+
+#[test]
+fn pin_levels_follow_the_ports_lines_and_irqs() {
+    let mut pia = Pia::new();
+    let pin = |pia: &Pia, name: &str| {
+        let index = PIN_NAMES.iter().position(|pin| *pin == name).unwrap();
+        pia.pin_levels() & 1 << index != 0
+    };
+    assert_eq!(pia.pin_names().len(), 22);
+    assert_eq!(pia.pin_levels(), (1 << 22) - 1, "all high at power on");
+    pia.set_port_a_input(0xFE);
+    assert!(!pin(&pia, "PA0") && pin(&pia, "PA1"));
+    select_ports(&mut pia, cr::C1_ENABLE, cr::C1_ENABLE);
+    pia.set_control_input(ControlLine::Cb1, false);
+    assert!(!pin(&pia, "CB1"));
+    assert!(!pin(&pia, "IRQB"), "active low");
+    assert!(pin(&pia, "IRQA"));
+}

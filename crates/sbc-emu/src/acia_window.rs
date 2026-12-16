@@ -1,6 +1,7 @@
 //! The window of a 6551 ACIA (specification, sections 7.1 and 7.6): its
-//! registers, line settings and connection; on the terminal also the
-//! terminal: the bytes the ACIA sent as text, and keys typed to it.
+//! registers, line settings, IRQ output (a right click sets a pin point) and
+//! connection; on the terminal also the terminal: the bytes the ACIA sent as
+//! text, and keys typed to it.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -8,12 +9,14 @@ use std::rc::Rc;
 
 use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, Key, Ui, WindowKey};
 use sbc_core::address::AddressRange;
-use sbc_core::bus::ItemId;
+use sbc_core::bus::{Device, ItemId};
 use sbc_core::devices::Acia;
 use sbc_core::serial::{OfflineLink, TerminalBuffer, TerminalLink};
 use sbc_host::PortLink;
 
 use crate::panel;
+use crate::pin_watch::{self, WatchRequest};
+use crate::port_view;
 use crate::session::Session;
 
 /// Lines kept by the terminal.
@@ -185,6 +188,8 @@ impl AciaWindow {
         else {
             return;
         };
+        let irq_watch = pin_watch::watch_at(session.debugger().pin_points(), *item, "IRQ");
+        let mut request: Option<WatchRequest> = None;
         panel::window(ui, key, open).build(|| {
             let registers = acia.registers();
             ui.text(format!(
@@ -192,6 +197,8 @@ impl AciaWindow {
                 registers.status, registers.command, registers.control, registers.data
             ));
             ui.text(format!("Line   {}", acia.settings()));
+            ui.same_line_with_spacing(0.0, panel::px(ui, 24.0));
+            request = port_view::draw_irq(ui, "IRQ", Device::irq(acia), irq_watch);
             let link = acia.link().as_any();
             if let Some(port) = link.downcast_ref::<PortLink>() {
                 let state = if port.is_connected() {
@@ -213,6 +220,9 @@ impl AciaWindow {
                 draw_terminal(ui, terminal);
             }
         });
+        if let Some(request) = request {
+            pin_watch::apply(session, *item, &request);
+        }
     }
 }
 
@@ -289,6 +299,13 @@ mod tests {
         let entry = bus.devices().next().unwrap();
         let acia = entry.device.as_any().downcast_ref::<Acia>().unwrap();
         AciaWindow::new(item, range, acia)
+    }
+
+    #[test]
+    fn the_irq_output_is_a_pin_of_the_acia() {
+        let (link, _buffer) = TerminalLink::new();
+        let acia = Acia::new(1_000_000, Box::new(link));
+        assert_eq!(acia.pin_names(), ["IRQ"]);
     }
 
     #[test]

@@ -9,6 +9,9 @@ use std::any::Any;
 
 use crate::bus::Device;
 
+/// The pins the debugger can watch (`Device::pin_names`): `D0`-`D7`.
+pub const PIN_NAMES: [&str; 8] = ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7"];
+
 /// Value of a read that finds nothing (as at an unmapped address).
 const NOTHING: u8 = 0xFF;
 
@@ -36,6 +39,14 @@ impl PortIn {
 }
 
 impl Device for PortIn {
+    fn pin_names(&self) -> &'static [&'static str] {
+        &PIN_NAMES
+    }
+
+    fn pin_levels(&self) -> u64 {
+        u64::from(self.value)
+    }
+
     fn name(&self) -> &str {
         "PORT_IN"
     }
@@ -83,6 +94,14 @@ impl PortOut {
 }
 
 impl Device for PortOut {
+    fn pin_names(&self) -> &'static [&'static str] {
+        &PIN_NAMES
+    }
+
+    fn pin_levels(&self) -> u64 {
+        u64::from(self.value)
+    }
+
     fn name(&self) -> &str {
         "PORT_OUT"
     }
@@ -146,5 +165,18 @@ mod tests {
         assert_eq!(port.peek(0), 0xFF);
         port.reset();
         assert_eq!(port.value(), 0xA5, "the latch has no reset");
+    }
+
+    #[test]
+    fn the_pins_are_the_bits() {
+        let mut input = PortIn::new();
+        input.set_value(0x81);
+        assert_eq!(input.pin_names(), PIN_NAMES);
+        assert_eq!(PIN_NAMES[0], "D0");
+        assert_eq!(input.pin_levels(), 0x81);
+        let mut output = PortOut::new();
+        output.write(0, 0x42);
+        assert_eq!(output.pin_names(), PIN_NAMES);
+        assert_eq!(output.pin_levels(), 0x42);
     }
 }

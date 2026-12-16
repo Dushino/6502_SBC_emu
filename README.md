@@ -21,7 +21,7 @@ file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
 (the ESP32 peripheral through a USB serial adapter). The emulator can check a
 machine configuration (`--check`). The debugger core (disassembler, execution
-control, breakpoints, watchpoints, warnings, trace) works, and the main window
+control, breakpoints, watchpoints, pin points, warnings, trace) works, and the main window
 runs the machine with the debugger panels and the peripheral windows (VGA
 display, ACIA terminal, VIA pins, bank switch); programs can be loaded while
 paused and the machine power cycled after rebuilding the BIOS. It runs the

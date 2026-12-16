@@ -51,7 +51,7 @@ error.
 | `bus/` | The address space: `Bus`, `BusBuilder`, the `Device` trait, bus events and layout errors |
 | `cpu/` | The CPU: `Cpu`, the `CpuBus` trait, opcode tables, `FlatMemory` for tests |
 | `machine/` | The machine: `Machine` (CPU + bus wired together), `Pacer` and `SpeedMeter` for real time |
-| `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, `Watchpoints`, events and `Messages`, `Trace`, `Stopwatch`, the disassembler, `Location` (address or label entered by the user) |
+| `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, `Watchpoints`, `PinPoints`, events and `Messages`, `Trace`, `Stopwatch`, the disassembler, `Location` (address or label entered by the user) |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
 | `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Cia` (6526), `Acia` (6551), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
@@ -108,14 +108,15 @@ SER-1).
 | `disassembly_panel.rs` | Disassembly around the PC or a chosen address: `lines`, `fitting` (labels take rows), `top_with`, `scroll`; breakpoint markers, cursor, context menu |
 | `memory_panel.rs` | Hex and ASCII dump of the CPU view or a bank (`View`, `read`, `write_bank`); RAM editing through `Session::poke` |
 | `stack_panel.rs` | Page 1 around S (`rows`) |
-| `points_panel.rs` | Breakpoints and watchpoints: lists and entry fields |
+| `points_panel.rs` | Breakpoints, watchpoints and pin points: lists and entry fields (`pin_point_cells`; the device and pin from `Session::devices_with_pins`) |
+| `pin_watch.rs` | Pin points in the device windows: `Watch` (the point at a pin, `watch_at`), the right-click menu (`context_menu` → `WatchRequest`, carried out by `apply` through `Session::set_pin_point`), the ring or frame around a watched pin, the tooltip line |
 | `trace_panel.rs` | The trace as rows (`rows`), newest at the bottom |
 | `peripherals.rs` | The windows of the peripherals the machine has (`Peripherals`): found among `Bus::devices`, the VGA and the `MBANK` item of the configuration; their keys for the default layout and the *View* menu; `renew` after a power cycle keeps what the user set |
 | `file_browser.rs` | The file browser of *Load program* without drawing (`FileBrowser`, `read_entries`, `is_program`): sorting, filtering, moving between directories, typed paths |
 | `load_dialog.rs` | The *Load program* window: draws the browser, the bank, *Load*; loads through `Session::load_program` |
 | `vga_window.rs` | The VGA picture: `Vga::render` into a texture when the video RAM changed (`Vga::changes` counts real changes; `needs_drawing`), scaled by a whole factor (`picture_size`) |
 | `acia_window.rs` | ACIA registers, line settings and device; the terminal: `TerminalScreen` (bytes sent as text), typed keys through a character filter (`TypedBytes`) into the `TerminalBuffer` |
-| `port_view.rs` | What the PIA, VIA and CIA windows share: the pins of a port and its lines (`PortView<L>`, generic over the chip's line type; `pins`, `line_pin`, `level_color`), drawing both ports side by side, clicks (`Click<L>`, `toggled`) carried out through the `PortChip` trait on the chip reached by `Session::device_mut` |
+| `port_view.rs` | What the PIA, VIA and CIA windows share: the pins of a port and its lines (`PortView<L>`, generic over the chip's line type; `pins`, `line_pin`, `level_color`; `mark_watches` gives them their pin points), drawing both ports side by side and the IRQ outputs (`draw_irq`), clicks (`Click<L>`, `toggled`) carried out through the `PortChip` trait on the chip reached by `Session::device_mut`, and pin menu choices (`Click::Watch`) |
 | `via_window.rs` | The VIA window: what its control lines and the shift register do (`line_texts`), registers, IRQ |
 | `pia_window.rs` | The PIA window: what its control lines do (`line_texts`), registers, IRQA and IRQB |
 | `cia_window.rs` | The CIA window: CNT, SP, PC, FLAG under the ports, what the timers and the serial port do (`line_texts`, `timer_text`), the time of day (`tod_text`), registers |
@@ -138,8 +139,10 @@ The panels change the machine only through `Session`: `set_registers` and
 `poke` work only while paused; `poke` writes through `Bus::load` (one-byte
 segment), so it records no bus events, reaches the VGA video RAM and refuses
 ROM, device registers and unmapped addresses (`Bus::is_ram` tells them apart
-for drawing). Breakpoints and watchpoints are added through `Session` too,
-which passes the labels and the bus. Run to cursor and F9 need the
+for drawing). Breakpoints, watchpoints and pin points are added through
+`Session` too, which passes the labels and the bus. The windows name a pin
+exactly as its device does (`Device::pin_names`), which their tests check,
+so a pin point set from a window always finds its pin. Run to cursor and F9 need the
 disassembly's cursor, so the main window carries them out.
 
 The peripheral windows read their device through `Bus::devices` (by its
@@ -242,10 +245,13 @@ every frame of the user interface (sbc-emu: Session::frame):
    events; data accesses go to the access log while watchpoints need it.
 4. **Machine, after:** all devices advance by the step's cycles (VIA
    timers, ACIA bit times, which may request an interrupt for the next
-   step); bus events and device warnings get the PC and cycle count.
+   step); devices with watched pins advance one cycle at a time and their
+   pins are compared after each one; bus events and device warnings get the
+   PC and cycle count.
 5. **Debugger, after:** records the trace entry, checks the access log
-   against the watchpoints, turns events into messages and stops, checks the
-   goal of the command (step into, over, out).
+   against the watchpoints and the pin changes against the pin points,
+   turns events into messages and stops, checks the goal of the command
+   (step into, over, out).
 
 Time is counted only in CPU cycles: devices derive their timing from them,
 and the core never reads the wall clock. Real time is the user interface's
@@ -254,7 +260,7 @@ job: it asks the `Pacer` how many cycles are owed and gives them to
 
 A **power cycle** is `power_on` again (everything is read anew, RAM and
 video RAM start empty) followed by `Debugger::power_cycled` with the new
-labels; breakpoints, watchpoints and settings stay.
+labels; breakpoints, watchpoints, pin points and settings stay.
 
 A serial device can be open only once, so the old machine must close it
 before the new one opens it; but if anything else fails, the old machine
@@ -338,6 +344,7 @@ through ROM (`$F000-$F7FF` read and written back) is silent.
 | `fetch` | Like `read`, for the instruction stream: not a data access |
 | `set_access_log(on)`, `accesses()`, `clear_accesses()` | Log of the CPU's data accesses (`Access`: read or write, address, value, selected bank), kept only while the debugger has watchpoints; `peek`, `fetch` and `load` are not logged |
 | `tick(cycles)` | Advances all devices |
+| `tick_others(items, cycles)`, `tick_device(item, cycles)`, `device(item)` | Advance all devices but `items`, or one device; read one device (for watching its pins) |
 | `irq()` | True while any device requests an interrupt (wired AND of active-low outputs) |
 | `reset()` | RES line: resets devices, selects bank 0; memory and video RAM keep their content |
 | `bank_window()`, `bank_count()`, `selected_bank()` | The `MBANK` window, number of banks and the selected bank, for the debugger |
@@ -348,7 +355,8 @@ through ROM (`$F000-$F7FF` read and written back) is silent.
 
 A peripheral chip implements the `Device` trait: `name`, `register_count`,
 `read` (may have side effects), `peek` (none), `write`, `as_any` and
-`as_any_mut`, and optionally `tick`, `irq`, `reset` and `readable`. The bus
+`as_any_mut`, and optionally `tick`, `irq`, `reset`, `readable`,
+`pin_names` and `pin_levels`. The bus
 passes the register number, already reduced by the low address bits. A
 register that is not `readable` (the output port) is read like an unmapped
 address: `$FF` and an `UnmappedRead` event, without calling the device.
@@ -356,6 +364,13 @@ address: `$FF` and an `UnmappedRead` event, without calling the device.
 A device may report warnings (`take_warnings`, a `DeviceWarning` with a
 `DeviceWarningKind` and a message), e.g. the ACIA's transmit overrun. The
 machine collects them after every step together with the bus events.
+
+`pin_names` lists the pins the debugger can watch (`PA0`-`PA7`, `PB0`-`PB7`,
+the control lines, `IRQ`; `D0`-`D7` of the simple ports) and `pin_levels`
+gives their levels as bits (bit n = pin n, 1 = high). The levels are those
+of the chip's pins: an `IRQ` output is active low, 0 while the device
+requests an interrupt. `devices::lines::PORT_PIN_NAMES` and
+`port_pin_levels` give the 16 port pins the VIA, PIA and CIA share.
 
 `Bus::devices()` lists the devices with the `ItemId` that added them and
 their address range; `Bus::device_mut(item)` gives access to one. To reach
@@ -471,6 +486,19 @@ Specification, sections 7.1 and 8.
 | `trigger_nmi()` | NMI button: one edge |
 | `set_irq_button(pressed)` | IRQ button |
 | `take_events()` | Bus events and device warnings as `MachineEvent`s (`EventKind::Bus` or `EventKind::Device`) with the instruction address and the cycle count |
+| `set_pin_watches(&[(item, mask)])` | Watch the pins `mask` of these devices (replaces the earlier watches; a device watched already keeps its last levels) |
+| `sync_pins()`, `poll_pins()` | Take the levels of now as the last look (when the program starts again: changes made while paused do not count); record changes since the last look as made from outside |
+| `take_pin_edges()` | The recorded `PinEdge`s (device, pin, new level, cycle, `outside`), oldest first |
+
+**Watched pins.** Without watches `step()` advances all devices by the
+step's cycles at once, as before. With watches it first compares the
+watched pins (changes made by the instruction's register accesses, at the
+cycle the instruction started), advances the other devices at once and the
+watched ones one cycle at a time, comparing their pins after every cycle;
+so a pulse of one cycle (CA2 in pulse mode) gives two edges, and only the
+watched devices cost more time. Measured on the development machine (a
+loop of `NOP`s, one VIA): about 15 ns per cycle without watches, 28 ns with
+a watched VIA pin; the comparison walks only the changed bits.
 
 Before every step the CPU's IRQ input is set from the wired AND of all
 device IRQ outputs and the IRQ button (`irq_active()`). Devices are
@@ -645,13 +673,14 @@ returns a `RunReport` (cycles, `Stop`). The user interface calls `run` every
 frame with the cycles the `Pacer` allows, so a long step over takes several
 frames; `pause()` abandons the command. A stop pauses the debugger. `Stop`
 is `Done` (the goal was reached), `Breakpoint`, `InvalidOpcode`,
-`CpuStopped` (a step cannot complete after `STP`), `Watchpoint` or `Event`.
+`CpuStopped` (a step cannot complete after `STP`), `Watchpoint`, `Pin` or
+`Event`.
 
 Around every step `run` also records the trace entry, checks the
 watchpoints against the bus's access log and turns the machine's events
 and the step itself (invalid opcode, `STP`, `BRK`) into messages. When
 several stops come from one step, the invalid opcode wins, then a
-watchpoint, then an event, then the goal.
+watchpoint, then a pin point, then an event, then the goal.
 
 Before each step the debugger asks `Machine::next_step()`: breakpoints and
 the run to cursor target count only when an instruction is about to be
@@ -702,6 +731,26 @@ waits for (`hit`, with the bank at the time of the access) and stops with
 the access. Instruction fetches are not logged, so a read watchpoint over
 code does not fire when the code runs.
 
+### Pin points
+
+`PinPoints` (`debugger/pins.rs`) keeps `PinPoint`s: the device's `ItemId`,
+the device for people (`6522 VIA ($8000-$80FF)`), the pin by name, the
+`Edge` (`Rising`, `Falling`, `Any`), the enabled flag and the position of
+the pin in `Device::pin_names` (`None` when lost). `add` on a pin with a
+point already changes its edge and enables it; `at(item, pin)` finds the
+point of a window's pin; `watches()` gives the machine the mask per device;
+`hit(edge)` finds the first enabled point a `PinEdge` triggers.
+
+`run` gives the machine the watches of the enabled points before it steps.
+When a command starts, it syncs the levels (changes made while paused do
+not stop); otherwise it polls them, so a change made from outside between
+two frames (a switch in a window) stops before the next instruction
+(`Stop::Pin` with `outside`). After each step the edges of the step are
+checked: the program stops after the instruction during which the pin
+changed. `power_cycled` resolves the points again: a point whose device
+(type and range) or pin is gone stays listed, does not stop, and is
+returned in `Lost::pins`.
+
 ### Events and messages
 
 `Event` lists the automatic stops and warnings of the specification
@@ -723,9 +772,10 @@ kind; `instruction(cpu)` disassembles an entry. Waiting after `WAI` is not
 traced. `Stopwatch` counts cycles from its reset; `Stopwatch::micros`
 converts cycles at a clock.
 
-`power_cycled(labels)` is called with the new labels after a power cycle:
-it pauses, resolves breakpoints and watchpoints again (returning those
-lost), empties the trace and starts the stopwatch at 0.
+`power_cycled(labels, bus)` is called with the new labels and bus after a
+power cycle: it pauses, resolves breakpoints, watchpoints and pin points
+again (returning those lost), empties the trace and starts the stopwatch
+at 0.
 
 ### Disassembler
 

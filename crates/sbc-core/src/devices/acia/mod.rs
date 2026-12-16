@@ -373,6 +373,14 @@ impl Device for Acia {
         self.irq_flag && self.dtr()
     }
 
+    fn pin_names(&self) -> &'static [&'static str] {
+        &["IRQ"]
+    }
+
+    fn pin_levels(&self) -> u64 {
+        u64::from(!self.irq())
+    }
+
     fn reset(&mut self) {
         self.command = 0;
         self.control = 0;

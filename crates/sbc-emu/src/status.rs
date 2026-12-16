@@ -156,6 +156,30 @@ pub fn describe_stop(stop: &Stop, debugger: &Debugger, labels: &Labels) -> Optio
             format_address(*address, labels)
         ),
         Stop::CpuStopped => "the CPU is stopped by STP; only Reset continues".to_string(),
+        Stop::Pin { id, edge } => {
+            let irq = debugger
+                .pin_points()
+                .get(*id)
+                .is_some_and(|point| point.pin.starts_with("IRQ"));
+            let level = match (edge.high, irq) {
+                (true, false) => "high",
+                (false, false) => "low",
+                // Active low.
+                (true, true) => "high (inactive)",
+                (false, true) => "low (active)",
+            };
+            let source = if edge.outside {
+                " (changed from outside)"
+            } else {
+                ""
+            };
+            match debugger.pin_points().get(*id) {
+                Some(point) => {
+                    format!("pin {} of {} went {level}{source}", point.pin, point.device)
+                }
+                None => format!("a watched pin went {level}{source}"),
+            }
+        }
         Stop::Event(event) => match debugger.messages().last() {
             Some(message) if message.event == *event => message.text(),
             _ => event.description().to_string(),
@@ -293,6 +317,66 @@ mod tests {
         assert_eq!(
             describe_stop(&stop, &debugger, &labels).unwrap(),
             "watchpoint: write $41 to $8100"
+        );
+    }
+
+    #[test]
+    fn pin_stops() {
+        use sbc_core::address::AddressRange;
+        use sbc_core::bus::BusBuilder;
+        use sbc_core::debugger::Edge;
+        use sbc_core::devices::Via;
+        use sbc_core::machine::PinEdge;
+
+        let mut builder = BusBuilder::new();
+        let via = builder.add_device(
+            AddressRange::new(0x8000, 0x800F).unwrap(),
+            Box::new(Via::new()),
+        );
+        let bus = builder.build().unwrap();
+        let mut debugger = Debugger::new();
+        let id = debugger
+            .pin_points_mut()
+            .add(&bus, via, "PB7", Edge::Any)
+            .unwrap();
+        let edge = |high, outside| PinEdge {
+            item: via,
+            pin: 15,
+            high,
+            cycle: 100,
+            outside,
+        };
+        let labels = labels();
+        let stop = Stop::Pin {
+            id,
+            edge: edge(true, false),
+        };
+        assert_eq!(
+            describe_stop(&stop, &debugger, &labels).unwrap(),
+            "pin PB7 of 6522 VIA ($8000-$800F) went high"
+        );
+        let stop = Stop::Pin {
+            id,
+            edge: edge(false, true),
+        };
+        assert_eq!(
+            describe_stop(&stop, &debugger, &labels).unwrap(),
+            "pin PB7 of 6522 VIA ($8000-$800F) went low (changed from outside)"
+        );
+        let irq = debugger
+            .pin_points_mut()
+            .add(&bus, via, "IRQ", Edge::Falling)
+            .unwrap();
+        let stop = Stop::Pin {
+            id: irq,
+            edge: PinEdge {
+                pin: 20,
+                ..edge(false, false)
+            },
+        };
+        assert_eq!(
+            describe_stop(&stop, &debugger, &labels).unwrap(),
+            "pin IRQ of 6522 VIA ($8000-$800F) went low (active)"
         );
     }
 

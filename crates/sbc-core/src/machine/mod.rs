@@ -42,6 +42,32 @@ pub struct MachineEvent {
     pub kind: EventKind,
 }
 
+/// A change of a watched pin of a device (see [`Machine::set_pin_watches`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PinEdge {
+    /// The configuration item of the device.
+    pub item: ItemId,
+    /// The pin: its position in `Device::pin_names`.
+    pub pin: usize,
+    /// The new level.
+    pub high: bool,
+    /// The cycle it changed in: the start of the instruction if the
+    /// instruction changed it (by a register access), a later cycle if the
+    /// device did.
+    pub cycle: u64,
+    /// It was changed from outside (e.g. in the device's window), between
+    /// two instructions.
+    pub outside: bool,
+}
+
+/// The watched pins of one device and their levels at the last look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PinWatch {
+    item: ItemId,
+    mask: u64,
+    levels: u64,
+}
+
 /// Why [`Machine::run`] ended before its cycle budget was used up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopReason {
@@ -74,6 +100,12 @@ pub struct Machine {
     events: Vec<MachineEvent>,
     /// Cycles the CPU spent waiting for an interrupt (`WAI`).
     waiting_cycles: u64,
+    /// Watched pins; their devices are ticked one cycle at a time.
+    pin_watches: Vec<PinWatch>,
+    /// The devices of `pin_watches`.
+    watched_items: Vec<ItemId>,
+    /// Changes of watched pins not taken yet.
+    pin_edges: Vec<PinEdge>,
 }
 
 impl Machine {
@@ -87,6 +119,9 @@ impl Machine {
             irq_button: false,
             events: Vec::new(),
             waiting_cycles: 0,
+            pin_watches: Vec::new(),
+            watched_items: Vec::new(),
+            pin_edges: Vec::new(),
         };
         machine.reset();
         machine
@@ -99,6 +134,8 @@ impl Machine {
         let cycles = self.cpu.reset(&mut self.bus);
         self.bus.tick(cycles);
         self.collect_events(self.cpu.registers().pc, self.cpu.cycles());
+        // RES changes pins (e.g. outputs become inputs): not reported.
+        self.sync_pins();
     }
 
     /// Generates one NMI edge (the NMI button).
@@ -146,9 +183,96 @@ impl Machine {
             Step::Instruction { address, .. } | Step::InvalidOpcode { address, .. } => address,
             Step::Interrupt { .. } | Step::Halted { .. } => pc,
         };
-        self.bus.tick(step.cycles());
+        if self.pin_watches.is_empty() {
+            self.bus.tick(step.cycles());
+        } else {
+            self.tick_watched(start, step.cycles());
+        }
         self.collect_events(pc, start);
         step
+    }
+
+    /// Advances the devices by the `cycles` of a step that began at cycle
+    /// `start`, the watched ones one cycle at a time, and records the
+    /// changes of their watched pins: first those the instruction made,
+    /// then those of every cycle.
+    fn tick_watched(&mut self, start: u64, cycles: u32) {
+        self.check_pins(start, false);
+        self.bus.tick_others(&self.watched_items, cycles);
+        for cycle in 1..=cycles {
+            for &item in &self.watched_items {
+                self.bus.tick_device(item, 1);
+            }
+            self.check_pins(start + u64::from(cycle), false);
+        }
+    }
+
+    /// The pin levels of the device added as `item`.
+    fn pin_levels(&self, item: ItemId) -> u64 {
+        self.bus
+            .device(item)
+            .map_or(0, |device| device.pin_levels())
+    }
+
+    /// Records the changes of the watched pins since the last look.
+    fn check_pins(&mut self, cycle: u64, outside: bool) {
+        for index in 0..self.pin_watches.len() {
+            let watch = self.pin_watches[index];
+            let levels = self.pin_levels(watch.item);
+            let mut changed = (levels ^ watch.levels) & watch.mask;
+            self.pin_watches[index].levels = levels;
+            while changed != 0 {
+                let pin = changed.trailing_zeros() as usize;
+                changed &= changed - 1;
+                self.pin_edges.push(PinEdge {
+                    item: watch.item,
+                    pin,
+                    high: levels & (1 << pin) != 0,
+                    cycle,
+                    outside,
+                });
+            }
+        }
+    }
+
+    /// Watches the pins `mask` of the devices added as `item` (pairs
+    /// `(item, mask)`; replaces the earlier watches): their changes become
+    /// [`PinEdge`]s, found after every cycle of a watched device. The
+    /// other devices still advance a whole step at a time, so nothing slows
+    /// down without watches. A device watched already keeps the levels of
+    /// the last look, so that [`Machine::poll_pins`] finds a change made
+    /// from outside since.
+    pub fn set_pin_watches(&mut self, watches: &[(ItemId, u64)]) {
+        let old = std::mem::take(&mut self.pin_watches);
+        for &(item, mask) in watches.iter().filter(|(_, mask)| *mask != 0) {
+            let levels = old
+                .iter()
+                .find(|watch| watch.item == item)
+                .map_or_else(|| self.pin_levels(item), |watch| watch.levels);
+            self.pin_watches.push(PinWatch { item, mask, levels });
+        }
+        self.watched_items = self.pin_watches.iter().map(|watch| watch.item).collect();
+    }
+
+    /// Takes the levels of now as the last look, e.g. when the program
+    /// starts again, so that changes made while it was paused are not
+    /// reported.
+    pub fn sync_pins(&mut self) {
+        for index in 0..self.pin_watches.len() {
+            self.pin_watches[index].levels = self.pin_levels(self.pin_watches[index].item);
+        }
+    }
+
+    /// Records the changes of the watched pins since the last look as made
+    /// from outside (between instructions).
+    pub fn poll_pins(&mut self) {
+        self.check_pins(self.cycles(), true);
+    }
+
+    /// The changes of watched pins recorded since the last call, oldest
+    /// first.
+    pub fn take_pin_edges(&mut self) -> Vec<PinEdge> {
+        std::mem::take(&mut self.pin_edges)
     }
 
     /// Runs until at least `budget` cycles have passed or the CPU meets an

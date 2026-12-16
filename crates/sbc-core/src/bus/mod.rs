@@ -320,6 +320,29 @@ impl Bus {
         }
     }
 
+    /// Advances all devices but those added as `items`.
+    pub fn tick_others(&mut self, items: &[ItemId], cycles: u32) {
+        for (device, (item, _)) in self.devices.iter_mut().zip(&self.device_places) {
+            if !items.contains(item) {
+                device.tick(cycles);
+            }
+        }
+    }
+
+    /// Advances the device added as `item`.
+    pub fn tick_device(&mut self, item: ItemId, cycles: u32) {
+        if let Some(device) = self.device_mut(item) {
+            device.tick(cycles);
+        }
+    }
+
+    /// The device added as `item`.
+    pub fn device(&self, item: ItemId) -> Option<&dyn Device> {
+        self.devices()
+            .find(|entry| entry.item == item)
+            .map(|entry| entry.device)
+    }
+
     /// Whether at least one device requests an interrupt. The IRQ outputs
     /// behave as if connected through an AND gate to the active-low IRQ
     /// input of the CPU.

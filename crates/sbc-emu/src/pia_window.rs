@@ -10,6 +10,7 @@ use sbc_core::devices::pia::C2Mode;
 use sbc_core::devices::{ControlLine, Pia};
 
 use crate::panel;
+use crate::pin_watch;
 use crate::port_view::{self, PortView, edge_text, line_pin, pins, port_lines};
 use crate::session::Session;
 
@@ -109,7 +110,7 @@ impl PiaWindow {
             return;
         }
         let Self { open, key, item } = self;
-        let Some((ports, registers, irq)) = session
+        let Some((mut ports, registers, irq)) = session
             .machine()
             .bus()
             .devices()
@@ -122,10 +123,18 @@ impl PiaWindow {
         else {
             return;
         };
+        let points = session.debugger().pin_points();
+        for port in &mut ports {
+            port.mark_watches(points, *item);
+        }
+        let irq_watches = ["IRQA", "IRQB"].map(|name| pin_watch::watch_at(points, *item, name));
         panel::window(ui, key, open).build(|| {
-            port_view::draw_irq(ui, "IRQA", irq[0]);
+            let mut request = port_view::draw_irq(ui, "IRQA", irq[0], irq_watches[0]);
             ui.same_line_with_spacing(0.0, panel::px(ui, 24.0));
-            port_view::draw_irq(ui, "IRQB", irq[1]);
+            request = port_view::draw_irq(ui, "IRQB", irq[1], irq_watches[1]).or(request);
+            if let Some(request) = request {
+                pin_watch::apply(session, *item, &request);
+            }
             if let Some(click) = port_view::draw_ports(ui, &ports) {
                 port_view::apply::<Pia>(session, *item, click);
             }
@@ -148,6 +157,18 @@ mod tests {
     use sbc_core::devices::pia::{cr, reg};
 
     use super::*;
+
+    #[test]
+    fn the_window_names_the_pins_as_the_chip() {
+        let pia = Pia::new();
+        let names = pia.pin_names();
+        let ports = [port_view(&pia, 'A'), port_view(&pia, 'B')];
+        assert_eq!(
+            port_view::unknown_names(&ports, names),
+            Vec::<String>::new()
+        );
+        assert!(names.contains(&"IRQA") && names.contains(&"IRQB"));
+    }
 
     #[test]
     fn what_the_control_lines_do() {

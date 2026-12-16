@@ -359,3 +359,15 @@ fn errors_of_the_link_become_warnings() {
     acia.tick(10);
     assert!(acia.take_warnings().is_empty(), "reported once");
 }
+
+#[test]
+fn the_irq_pin_is_active_low() {
+    let (mut acia, link) = acia();
+    assert_eq!(acia.pin_names(), ["IRQ"]);
+    assert_eq!(acia.pin_levels(), 1);
+    bios_init(&mut acia);
+    link.borrow_mut().incoming.push_back(b'A');
+    acia.tick(FRAME);
+    assert!(acia.irq());
+    assert_eq!(acia.pin_levels(), 0);
+}

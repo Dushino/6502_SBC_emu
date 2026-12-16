@@ -12,7 +12,8 @@ use sbc_core::config::{
 };
 use sbc_core::cpu::{Halt, Registers};
 use sbc_core::debugger::{
-    BreakpointId, Command, Debugger, Location, PointError, Stop, WatchKind, WatchpointId,
+    BreakpointId, Command, Debugger, Edge, Location, PinPointError, PinPointId, PointError, Stop,
+    WatchKind, WatchpointId,
 };
 use sbc_core::formats::{Labels, Segment, parse_com};
 use sbc_core::machine::{Machine, Pacer, SpeedMeter};
@@ -230,6 +231,47 @@ impl Session {
             .add(start, end, kind, bank, &setup.labels, setup.machine.bus())
     }
 
+    /// Stops the program on changes `edge` of pin `pin` of the device added
+    /// as `item` (a point there already gets the new edge and is enabled),
+    /// or with `None` no longer stops on that pin.
+    pub fn set_pin_point(
+        &mut self,
+        item: ItemId,
+        pin: &str,
+        edge: Option<Edge>,
+    ) -> Result<Option<PinPointId>, PinPointError> {
+        let points = self.debugger.pin_points_mut();
+        match edge {
+            Some(edge) => points
+                .add(self.setup.machine.bus(), item, pin, edge)
+                .map(Some),
+            None => {
+                if let Some(id) = points.at(item, pin).map(|point| point.id) {
+                    points.remove(id);
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// The devices with pins that can stop the program, for people (e.g.
+    /// `6522 VIA ($8000-$800F)`), with their pins.
+    pub fn devices_with_pins(&self) -> Vec<(ItemId, String, &'static [&'static str])> {
+        self.setup
+            .machine
+            .bus()
+            .devices()
+            .filter(|entry| !entry.device.pin_names().is_empty())
+            .map(|entry| {
+                (
+                    entry.item,
+                    format!("{} ({})", entry.device.name(), entry.range),
+                    entry.device.pin_names(),
+                )
+            })
+            .collect()
+    }
+
     /// The bank a view of `address` shows in the CPU view: the selected one
     /// if the address lies in the `MBANK` window, otherwise none.
     pub fn bank_shown_at(&self, address: u16) -> Option<u8> {
@@ -377,7 +419,8 @@ impl Session {
             .config
             .clock_hz
             .map(|clock_hz| Pacer::new(clock_hz, now, self.setup.machine.cycles()));
-        self.debugger.power_cycled(&self.setup.labels);
+        self.debugger
+            .power_cycled(&self.setup.labels, self.setup.machine.bus());
         if let Err(error) = &result {
             self.report_power_cycle_error(error);
         }
