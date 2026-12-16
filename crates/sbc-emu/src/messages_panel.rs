@@ -6,6 +6,7 @@ use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlag
 use sbc_core::debugger::{Debugger, Event, EventSetting, Messages};
 use sbc_core::formats::Labels;
 
+use crate::platform::PANEL_MIN_SIZE;
 use crate::status::{format_address, format_cycles};
 
 /// One row of the messages table.
@@ -70,26 +71,29 @@ impl MessagesPanel {
             return;
         }
         let shown = &mut self.shown;
-        ui.window(&self.key).opened(&mut self.open).build(|| {
-            if ui.button("Clear") {
-                debugger.messages_mut().clear();
-            }
-            ui.same_line();
-            let messages = debugger.messages();
-            if messages.dropped() > 0 {
-                ui.text(format!(
-                    "{} messages ({} older ones dropped)",
-                    messages.len(),
-                    messages.dropped()
-                ));
-            } else {
-                ui.text(format!("{} messages", messages.len()));
-            }
-            if ui.collapsing_header("Stops and warnings", TreeNodeFlags::empty()) {
-                draw_settings(ui, debugger);
-            }
-            draw_table(ui, &rows(debugger.messages(), labels), shown);
-        });
+        ui.window(&self.key)
+            .opened(&mut self.open)
+            .size_constraints(PANEL_MIN_SIZE, [f32::MAX, f32::MAX])
+            .build(|| {
+                if ui.button("Clear") {
+                    debugger.messages_mut().clear();
+                }
+                ui.same_line();
+                let messages = debugger.messages();
+                if messages.dropped() > 0 {
+                    ui.text(format!(
+                        "{} messages ({} older ones dropped)",
+                        messages.len(),
+                        messages.dropped()
+                    ));
+                } else {
+                    ui.text(format!("{} messages", messages.len()));
+                }
+                if ui.collapsing_header("Stops and warnings", TreeNodeFlags::empty()) {
+                    draw_settings(ui, debugger);
+                }
+                draw_table(ui, &rows(debugger.messages(), labels), shown);
+            });
     }
 }
 

@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-2, steps 13a and 13b (main window position and size) by the author
+- [ ] Manual check UI-2, steps 11a, 13a and 13b by the author
 - [ ] Step 17 of the plan: debugger panels
 - [ ] For step 17: editing memory in the memory panel must not leave bus events behind (they
       would be reported for the next instruction); write through a debugger path without events.
@@ -58,6 +58,10 @@ _None open._
         fully visible. The saved position is used only if the left 200 px of the title bar lie
         on one screen, and the window is shrunk to fit that screen; otherwise the desktop places
         it, shrunk to the primary screen
+  - [x] Bug found by the author: a panel dragged out of the main window did not follow the
+        mouse when resized and could become too small to enlarge (Dear ImGui resizes undecorated
+        windows itself; X11 applies sizes asynchronously). Dragged-out windows now get the
+        window manager's frame (author's choice), and panels keep at least 320 × 120
 - [x] Plan step 15: serial port (`sbc-host::serial`: `PortLink`, `HostSerialPorts` on the
       `serialport` crate), non-blocking send and receive, clear open errors; tested over pseudo
       terminals and with the real ESP32 peripheral (manual check SER-1)

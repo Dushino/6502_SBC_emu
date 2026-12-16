@@ -16,6 +16,10 @@ use sdl3::video::{GLProfile, SwapInterval};
 
 use crate::layout::{ScreenArea, WindowGeometry};
 
+/// The smallest size of a panel that is not docked, in screen pixels, so
+/// that it cannot be made too small to use.
+pub const PANEL_MIN_SIZE: [f32; 2] = [320.0, 120.0];
+
 /// How the window is opened.
 pub struct WindowSettings {
     /// Title of the main window.
@@ -141,6 +145,11 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
     {
         let io = imgui.io_mut();
         io.set_config_flags(io.config_flags() | ConfigFlags::DOCKING_ENABLE);
+        // Windows dragged out of the main window get the window manager's
+        // frame: without it Dear ImGui resizes them itself, which is jerky
+        // on X11 (the window manager applies size and position
+        // asynchronously) and can leave a window too small to grab.
+        io.set_config_viewports_no_decoration(false);
     }
     imgui.enable_multi_viewport();
 

@@ -284,7 +284,10 @@ reserved opcode always stops. The defaults: messages for everything except
 ### 3.4 Window layout
 
 Panels can be docked inside the main window or dragged out as separate
-desktop windows (Dear ImGui docking and multi-viewport). The layout and the
+desktop windows (Dear ImGui docking and multi-viewport). A dragged-out panel
+gets the normal frame of the desktop: resize it by its edges like any other
+window (it has the desktop's title bar and its own). A panel that is not
+docked cannot be made smaller than 320 × 120 pixels. The layout and the
 position, size and maximised state of the main window are saved for each
 configuration file in `~/.config/sbc-emu/layouts/` (or
 `$XDG_CONFIG_HOME/sbc-emu/layouts/`) and restored at the next start, so that

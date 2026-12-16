@@ -52,7 +52,8 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
 | 8 | Press *Reset* | The program starts again (the cycles keep counting), still `Running` |
 | 9 | Hold *IRQ*, press *NMI* | Nothing breaks; the program keeps running |
 | 10 | Open *Stops and warnings* in the messages panel | All events listed; the stop of the invalid opcode cannot be changed |
-| 11 | Drag the *Messages* panel out of the main window, then back | It becomes a separate desktop window, then docks again |
+| 11 | Drag the *Messages* panel out of the main window, then back | It becomes a separate desktop window with the desktop's frame, then docks again |
+| 11a | Resize the dragged-out panel by its edges and corners, also to the smallest size and back | The size follows the mouse; it cannot become smaller than about 320 × 120 and can always be enlarged |
 | 12 | Move the panel somewhere else, close the window with its close button, start again | The panel is where it was left |
 | 13 | *View → Reset layout* | The panel is back at the bottom |
 | 13a | Move and resize the main window, close it, start again | The window opens at the same place and size |

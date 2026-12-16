@@ -725,6 +725,13 @@ How a frame is drawn (see `platform.rs`):
 3. `prepare` renders the windows outside the main window (multi-viewport),
    `render_main` renders the main window, then the buffers are swapped.
 
+Windows dragged out of the main window get the window manager's frame
+(`ConfigViewportsNoDecoration` off). Without it Dear ImGui resizes them
+itself from the mouse and window positions, which is jerky on X11 because
+the window manager applies sizes and positions asynchronously, and a window
+could become too small to grab (found in the manual check UI-2). Panels that
+are not docked keep at least `PANEL_MIN_SIZE` (320 × 120).
+
 A texture (for example the VGA picture) is a `glow::Texture` updated with
 `tex_sub_image_2d` and shown with `ui.image`. Textures are shared between the
 OpenGL contexts of all desktop windows, so a window with a texture can be

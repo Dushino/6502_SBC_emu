@@ -166,3 +166,20 @@ fn the_main_window_opens_where_it_was_closed() {
         "opened at the saved place and size, saved again unchanged"
     );
 }
+
+#[test]
+fn a_tiny_saved_panel_gets_its_minimum_size_back() {
+    let settings =
+        SettingsDir(std::env::temp_dir().join(format!("sbc-emu-tiny-{}", std::process::id())));
+    run_and_read_layout(&settings);
+    // A floating panel made too small to grab (as seen in the manual check).
+    std::fs::write(
+        &saved_files(&settings, "ini")[0],
+        "[Window][messages]\nPos=300,200\nSize=170,30\nCollapsed=0\n\n\
+         [Docking][Data]\n\
+         DockSpace   ID=0x52BE8703 Window=0xD9ADAC80 Pos=8,55 Size=1264,710 CentralNode=1\n",
+    )
+    .unwrap();
+    let layout = run_and_read_layout(&settings);
+    assert!(layout.contains("Size=320,120"), "{layout}");
+}
