@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
-use crate::devices::{Acia, Pia, PortIn, PortOut, Via};
+use crate::devices::{Acia, Cia, Pia, PortIn, PortOut, Via};
 use crate::formats::{Labels, parse_com, parse_font, parse_labels, rom_content};
 use crate::machine::Machine;
 use crate::serial::{SerialPorts, TerminalLink};
@@ -25,6 +25,7 @@ fn create_device(
     Ok(match kind {
         DeviceKind::Pia => Box::new(Pia::new()),
         DeviceKind::Via => Box::new(Via::new()),
+        DeviceKind::Cia => Box::new(Cia::new(clock_hz)),
         DeviceKind::PortIn => Box::new(PortIn::new()),
         DeviceKind::PortOut => Box::new(PortOut::new()),
         DeviceKind::Acia { device: None, .. } => {
@@ -346,6 +347,7 @@ pub fn summary(setup: &MachineSetup) -> String {
                     },
                     DeviceKind::Pia
                     | DeviceKind::Via
+                    | DeviceKind::Cia
                     | DeviceKind::PortIn
                     | DeviceKind::PortOut => String::new(),
                 };

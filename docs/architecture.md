@@ -54,7 +54,7 @@ error.
 | `debugger/` | The debugger core: `Debugger` (execution control), `Breakpoints`, `Watchpoints`, events and `Messages`, `Trace`, `Stopwatch`, the disassembler, `Location` (address or label entered by the user) |
 | `formats/` | File formats: ROM images, Atari `.com` files, ld65 label files, fonts |
 | `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
-| `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Acia` (6551), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
+| `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Cia` (6526), `Acia` (6551), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
 | `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`), `OfflinePorts` / `OfflineLink` (a device left unconnected) |
 | `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
 
@@ -113,9 +113,10 @@ SER-1).
 | `load_dialog.rs` | The *Load program* window: draws the browser, the bank, *Load*; loads through `Session::load_program` |
 | `vga_window.rs` | The VGA picture: `Vga::render` into a texture every frame, scaled by a whole factor (`picture_size`) |
 | `acia_window.rs` | ACIA registers, line settings and device; the terminal: `TerminalScreen` (bytes sent as text), typed keys through a character filter (`TypedBytes`) into the `TerminalBuffer` |
-| `port_view.rs` | What the PIA and VIA windows share: the pins of a port and its control lines (`PortView`, `pins`, `line_pin`, `level_color`), drawing both ports side by side, clicks (`Click`, `toggled`) carried out through the `PortChip` trait on the chip reached by `Session::device_mut` |
+| `port_view.rs` | What the PIA, VIA and CIA windows share: the pins of a port and its lines (`PortView<L>`, generic over the chip's line type; `pins`, `line_pin`, `level_color`), drawing both ports side by side, clicks (`Click<L>`, `toggled`) carried out through the `PortChip` trait on the chip reached by `Session::device_mut` |
 | `via_window.rs` | The VIA window: what its control lines and the shift register do (`line_texts`), registers, IRQ |
 | `pia_window.rs` | The PIA window: what its control lines do (`line_texts`), registers, IRQA and IRQB |
+| `cia_window.rs` | The CIA window: CNT, SP, PC, FLAG under the ports, what the timers and the serial port do (`line_texts`, `timer_text`), the time of day (`tod_text`), registers |
 | `port_window.rs` | `PORT_IN`: switches and push-buttons (`input_value`: a held push-button inverts its switch), set into the port every frame, also while the window is hidden; `PORT_OUT`: LEDs |
 | `mbank_window.rs` | The selected bank (`bank_row`) |
 | `layout.rs` | Where the layout of a configuration is saved: `~/.config/sbc-emu/layouts/<name>-<hash>.ini` (Dear ImGui) and `….window` (position, size and maximised state of the main window, `WindowGeometry`, which Dear ImGui does not keep); whether a saved position lies on a screen |
@@ -509,6 +510,23 @@ of its pins and control lines, and the C2 strobe state. A flag is set by an
 active edge whatever the interrupt enable; enabling the interrupt later
 requests it at once. A C2 strobe in pulse mode lasts until the next `tick`,
 like the pulse outputs of the VIA.
+
+### 6526 CIA (`devices/cia/`)
+
+Specification, section 7.4, as the MOS 6526 behaves (no data sheet is in
+the author's projects). Two `Timer`s (counter, latch, control, output
+level and pulse), the `Tod` clock (BCD time, alarm, running, the latch of a
+read in progress, a cycle divider of `CLOCK / 10`), the serial port (the
+shift register, bits to go, a byte waiting in SDR, the half of a bit), the
+interrupt flags and mask, and the lines CNT, SP, FLAG (outside levels) and
+PC. Per cycle (`tick`): pulses end, timer A counts (the clock, unless it
+counts CNT), its underflow sets the flag, clocks timer B (in its timer A
+modes) and the serial port (shifting out: one half bit per underflow),
+timer B counts the clock, and the TOD divider runs. CNT edges from outside
+reach the timers and the serial port at once.
+
+Choices that may differ from the chip: a timer counts from the cycle after
+it is started (the chip two cycles later); the TOD runs from power-on.
 
 ### 6522 VIA (`devices/via/`)
 

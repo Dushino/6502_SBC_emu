@@ -6,8 +6,8 @@
 use dear_imgui_rs::{Ui, WindowKey};
 use sbc_core::address::AddressRange;
 use sbc_core::bus::ItemId;
-use sbc_core::devices::Pia;
 use sbc_core::devices::pia::C2Mode;
+use sbc_core::devices::{ControlLine, Pia};
 
 use crate::panel;
 use crate::port_view::{self, PortView, edge_text, line_pin, pins, port_lines};
@@ -52,7 +52,7 @@ pub fn line_texts(pia: &Pia, port: char) -> [String; 3] {
 }
 
 /// Port `name` of `pia` as the window shows it.
-fn port_view(pia: &Pia, name: char) -> PortView {
+fn port_view(pia: &Pia, name: char) -> PortView<ControlLine> {
     let (outputs, levels, input) = if name == 'A' {
         (pia.port_a_outputs(), pia.port_a_pins(), pia.port_a_input())
     } else {
@@ -63,13 +63,15 @@ fn port_view(pia: &Pia, name: char) -> PortView {
         pins: pins(name, outputs, levels),
         levels,
         input,
-        lines: port_lines(name).map(|line| {
-            (
-                line,
-                line_pin(line, pia.control_line(line)),
-                pia.control_input(line),
-            )
-        }),
+        lines: port_lines(name)
+            .map(|line| {
+                (
+                    line,
+                    line_pin(line.name(), pia.control_line(line)),
+                    pia.control_input(line),
+                )
+            })
+            .to_vec(),
         texts: line_texts(pia, name),
     }
 }
@@ -143,7 +145,6 @@ impl PiaWindow {
 #[cfg(test)]
 mod tests {
     use sbc_core::bus::Device;
-    use sbc_core::devices::ControlLine;
     use sbc_core::devices::pia::{cr, reg};
 
     use super::*;

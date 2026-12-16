@@ -15,8 +15,8 @@ be considered later.
 
 The [specification](docs/specification.md), the
 [project areas](docs/areas.md) and the
-[implementation plan](docs/plan.md) are agreed and the implementation is in
-progress (see the plan). The emulation core (CPU, memory, bank switching,
+[implementation plan](docs/plan.md) are agreed; all steps of the plan are
+done, the work goes on with [todo.md](todo.md). The emulation core (CPU, memory, bank switching,
 file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
 (the ESP32 peripheral through a USB serial adapter). The emulator can check a
@@ -25,7 +25,9 @@ control, breakpoints, watchpoints, warnings, trace) works, and the main window
 runs the machine with the debugger panels and the peripheral windows (VGA
 display, ACIA terminal, VIA pins, bank switch); programs can be loaded while
 paused and the machine power cycled after rebuilding the BIOS. It runs the
-real BIOS with the ESP32 peripheral. The 6526 CIA follows. How to use it:
+real BIOS with the ESP32 peripheral. The other peripherals of the
+specification (6520 PIA, 6526 CIA, input and output ports) are there too;
+only the RIOT is deferred. How to use it:
 [docs/manual.md](docs/manual.md).
 Current tasks are in [todo.md](todo.md).
 

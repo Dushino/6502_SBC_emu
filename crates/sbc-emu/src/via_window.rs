@@ -15,7 +15,7 @@ use crate::session::Session;
 
 /// The control lines of port `port` (`'A'`: CA1, CA2; `'B'`: CB1, CB2).
 pub fn control_lines(via: &Via, port: char) -> [(ControlLine, port_view::Pin); 2] {
-    port_lines(port).map(|line| (line, line_pin(line, via.control_line(line))))
+    port_lines(port).map(|line| (line, line_pin(line.name(), via.control_line(line))))
 }
 
 /// What CA2 or CB2 does, as text.
@@ -86,7 +86,7 @@ pub fn line_texts(via: &Via, port: char) -> [String; 3] {
 }
 
 /// Port `name` of `via` as the window shows it.
-fn port_view(via: &Via, name: char) -> PortView {
+fn port_view(via: &Via, name: char) -> PortView<ControlLine> {
     let (outputs, levels, input) = if name == 'A' {
         (via.port_a_outputs(), via.port_a_pins(), via.port_a_input())
     } else {
@@ -97,7 +97,9 @@ fn port_view(via: &Via, name: char) -> PortView {
         pins: pins(name, outputs, levels),
         levels,
         input,
-        lines: control_lines(via, name).map(|(line, pin)| (line, pin, via.control_input(line))),
+        lines: control_lines(via, name)
+            .map(|(line, pin)| (line, pin, via.control_input(line)))
+            .to_vec(),
         texts: line_texts(via, name),
     }
 }

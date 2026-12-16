@@ -4,8 +4,9 @@ The order in which the emulator is built. It implements the
 [specification](specification.md) along the [project areas](areas.md)
 (A1–A11) and the decisions D1–D6 made there.
 
-**Status:** agreed with the author, December 2026. Progress is shown in the
-[overview](#overview).
+**Status:** agreed with the author, December 2026; all 24 steps done
+(16 December 2026). Progress is shown in the [overview](#overview); the
+work goes on with the items of [todo.md](../todo.md).
 
 ## How every step is done
 
@@ -62,7 +63,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 21 | 6522 VIA, part 2: handshake, shift register | A5, A9 | done (manual check UI-6 not run yet) |
 | 22 | `PORT_IN` and `PORT_OUT` | A5, A9 | done (manual check UI-7 not run yet) |
 | 23 | 6520 PIA | A5, A9 | done (manual check UI-8 not run yet) |
-| 24 | 6526 CIA | A5, A9 | planned |
+| 24 | 6526 CIA | A5, A9 | done (manual check UI-9 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.

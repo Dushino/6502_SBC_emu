@@ -101,6 +101,8 @@ pub enum DeviceKind {
     Pia,
     /// 6522 VIA.
     Via,
+    /// 6526 CIA.
+    Cia,
     /// 6551 ACIA (W65C51N).
     Acia {
         /// The serial device; `None` connects the terminal window.
@@ -120,6 +122,7 @@ impl DeviceKind {
         match self {
             DeviceKind::Pia => "6520 PIA",
             DeviceKind::Via => "6522 VIA",
+            DeviceKind::Cia => "6526 CIA",
             DeviceKind::Acia { .. } => "6551 ACIA",
             DeviceKind::PortIn => "PORT_IN",
             DeviceKind::PortOut => "PORT_OUT",

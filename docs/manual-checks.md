@@ -15,6 +15,7 @@ and all of them before a release.
 | [UI-6](#ui-6-via-control-lines-plan-step-21) | VIA control lines | not run yet |
 | [UI-7](#ui-7-input-and-output-ports-plan-step-22) | Input and output ports | not run yet |
 | [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | not run yet |
+| [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -264,6 +265,31 @@ Choose *View → Reset layout*, then open the tab *6520 PIA ($8304-$8307)*.
 | 3 | Click the dot of `CB2` | Grey; `CRB $40` (the CB2 flag) |
 | 4 | Click the dot of `PA3` | Grey; port A shows `$F7` |
 | 5 | Press *Reset* | `CRA $00`, `CRB $00`; the dots keep their levels |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-9: CIA window (plan step 24)
+
+The machine of UI-7 also has a CIA at `$8310-$831F` (the test program does
+not use it):
+
+```bash
+cargo run -p sbc-emu -- crates/sbc-emu/tests/data/ports/ports.cfg
+```
+
+Choose *View → Reset layout*, then open the tab *6526 CIA ($8310-$831F)*.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Look at the window | `IRQ: inactive`; ports A and B with eight `I` pins each; `CNT`, `SP` under port A and `PC` (`O`, amber) and `FLAG` under port B; the texts `CNT: input`, `SP: serial in, 0 of 8`, `TA: stopped, continuous, clock`, `PC: low after port B access`, `FLAG: falling edge`, `TB: stopped, continuous, clock`; `TA $0000 (latch $FFFF)` |
+| 2 | Watch `TOD` | It counts tenths of seconds from `1:00:00.0 AM` |
+| 3 | Click the dot of `FLAG` | Grey; `ICR $10` |
+| 4 | Set `SP` low (click), then click `CNT` twice (low, high) | `SP: serial in, 1 of 8` |
+| 5 | Press *Reset* | `ICR $00`, `TOD` starts again at `1:00:00.0 AM`; the dots keep their levels |
 
 Results of the last run:
 

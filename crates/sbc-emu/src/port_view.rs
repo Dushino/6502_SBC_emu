@@ -1,10 +1,13 @@
-//! What the windows of the parallel interface chips (6520 PIA, 6522 VIA)
-//! share, as in the mockup `work/image_68132ea7.jpg`: the pins of a port and
-//! its control lines with direction and level, inputs switched by a click.
+//! What the windows of the parallel interface chips (6520 PIA, 6522 VIA,
+//! 6526 CIA) share, as in the mockup `work/image_68132ea7.jpg`: the pins of a
+//! port and its control lines with direction and level, inputs switched by
+//! a click. The lines are of the chip's own type (`ControlLine` of the PIA
+//! and the VIA, `CiaLine` of the CIA).
 
 use dear_imgui_rs::{TableColumnFlags, TableFlags, TableOptions, TableSizingPolicy, Ui};
 use sbc_core::bus::ItemId;
-use sbc_core::devices::{ControlLine, LineState, Pia, Via};
+use sbc_core::devices::cia::CiaLine;
+use sbc_core::devices::{Cia, ControlLine, LineState, Pia, Via};
 
 use crate::session::Session;
 
@@ -53,10 +56,10 @@ pub fn level_color(pin: &Pin) -> [f32; 4] {
     }
 }
 
-/// The pin of a control line.
-pub fn line_pin(line: ControlLine, state: LineState) -> Pin {
+/// The pin of a control line called `name`.
+pub fn line_pin(name: &str, state: LineState) -> Pin {
     Pin {
-        name: line.name().to_string(),
+        name: name.to_string(),
         output: state.output,
         high: state.high,
         mask: 0,
@@ -91,8 +94,8 @@ const PIN_WIDTH: f32 = 34.0;
 /// Space between the two ports when they are side by side.
 const PORT_SPACING: f32 = 16.0;
 
-/// One port as the window shows it.
-pub struct PortView {
+/// One port as the window shows it, with control lines of type `L`.
+pub struct PortView<L> {
     /// `'A'` or `'B'`.
     pub name: char,
     /// Its pins, bit 7 first.
@@ -102,29 +105,33 @@ pub struct PortView {
     /// The outside levels of its inputs, changed by a click.
     pub input: u8,
     /// Its control lines with the levels driven from outside.
-    pub lines: [(ControlLine, Pin, bool); 2],
+    pub lines: Vec<(L, Pin, bool)>,
     /// What the control lines do (three lines of text).
     pub texts: [String; 3],
 }
 
 /// What the user clicked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Click {
+pub enum Click<L> {
     /// A port's input pins get these outside levels.
     Port(char, u8),
     /// A control line input gets this outside level.
-    Line(ControlLine, bool),
+    Line(L, bool),
 }
 
 /// A chip whose pins and control lines can be driven from its window.
 pub trait PortChip: 'static {
+    /// Its control lines.
+    type Line: Copy;
     /// Sets the outside levels of port `port`.
     fn set_port_input(&mut self, port: char, levels: u8);
     /// Sets the outside level of a control line.
-    fn set_line_input(&mut self, line: ControlLine, high: bool);
+    fn set_line_input(&mut self, line: Self::Line, high: bool);
 }
 
 impl PortChip for Via {
+    type Line = ControlLine;
+
     fn set_port_input(&mut self, port: char, levels: u8) {
         if port == 'A' {
             self.set_port_a_input(levels);
@@ -139,6 +146,8 @@ impl PortChip for Via {
 }
 
 impl PortChip for Pia {
+    type Line = ControlLine;
+
     fn set_port_input(&mut self, port: char, levels: u8) {
         if port == 'A' {
             self.set_port_a_input(levels);
@@ -152,8 +161,24 @@ impl PortChip for Pia {
     }
 }
 
+impl PortChip for Cia {
+    type Line = CiaLine;
+
+    fn set_port_input(&mut self, port: char, levels: u8) {
+        if port == 'A' {
+            self.set_port_a_input(levels);
+        } else {
+            self.set_port_b_input(levels);
+        }
+    }
+
+    fn set_line_input(&mut self, line: CiaLine, high: bool) {
+        Cia::set_line_input(self, line, high);
+    }
+}
+
 /// Carries out a click on the chip `T` added as `item`.
-pub fn apply<T: PortChip>(session: &mut Session, item: ItemId, click: Click) {
+pub fn apply<T: PortChip>(session: &mut Session, item: ItemId, click: Click<T::Line>) {
     let Some(chip) = session
         .device_mut(item)
         .and_then(|device| device.as_any_mut().downcast_mut::<T>())
@@ -177,7 +202,7 @@ pub fn draw_irq(ui: &Ui, name: &str, active: bool) {
 
 /// Both ports, side by side when the window is wide enough; returns what
 /// was clicked.
-pub fn draw_ports(ui: &Ui, ports: &[PortView; 2]) -> Option<Click> {
+pub fn draw_ports<L: Copy>(ui: &Ui, ports: &[PortView<L>; 2]) -> Option<Click<L>> {
     let port_width = ui.calc_text_size("Port A (PA7 - PA0)  $FF")[0].max(8.0 * PIN_WIDTH);
     let side_by_side = ui.content_region_avail()[0] >= 2.0 * port_width + PORT_SPACING;
     let mut clicked = None;
@@ -196,7 +221,7 @@ pub fn draw_ports(ui: &Ui, ports: &[PortView; 2]) -> Option<Click> {
 
 /// A port: its pins, its control lines and what they do; returns what was
 /// clicked.
-fn draw_port(ui: &Ui, port: &PortView) -> Option<Click> {
+fn draw_port<L: Copy>(ui: &Ui, port: &PortView<L>) -> Option<Click<L>> {
     let name = port.name;
     ui.text(format!("Port {name} (P{name}7 - P{name}0)"));
     ui.same_line();
@@ -204,7 +229,9 @@ fn draw_port(ui: &Ui, port: &PortView) -> Option<Click> {
     let mut clicked = draw_pins(ui, &format!("port {name}"), &port.pins)
         .map(|index| Click::Port(name, toggled(port.input, &port.pins[index])));
     let lines: Vec<Pin> = port.lines.iter().map(|(_, pin, _)| pin.clone()).collect();
-    if let Some(index) = draw_pins(ui, &format!("lines {name}"), &lines) {
+    if !lines.is_empty()
+        && let Some(index) = draw_pins(ui, &format!("lines {name}"), &lines)
+    {
         let (line, _, outside) = port.lines[index];
         clicked = Some(Click::Line(line, !outside));
     }
@@ -312,7 +339,7 @@ mod tests {
         assert_eq!(port_lines('A'), [ControlLine::Ca1, ControlLine::Ca2]);
         assert_eq!(port_lines('B'), [ControlLine::Cb1, ControlLine::Cb2]);
         let pin = line_pin(
-            ControlLine::Cb2,
+            "CB2",
             LineState {
                 output: true,
                 high: false,

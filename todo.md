@@ -10,7 +10,8 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-6 (VIA control lines) by the author
 - [ ] Manual check UI-7 (input and output ports) by the author
 - [ ] Manual check UI-8 (PIA window) by the author
-- [ ] Step 24 of the plan: 6526 CIA
+- [ ] Manual check UI-9 (CIA window) by the author
+- [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
 
@@ -26,6 +27,14 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] The VGA4 picture need not be made anew every frame, only after the text, the colours
       (attributes) or the font changed. (Author, 2026-12-16.) Now `Vga::render` and the texture
       upload run in every frame while the window is shown.
+- [ ] Mark the direction of the VIA pins `In` / `Out` instead of `I` / `O`: `I` and `O` are easily
+      mistaken for 1 and 0. (Author, 2026-12-16.) The PIA window shares the drawing
+      (`port_view.rs`), so it changes too.
+- [ ] Label search (the *Go to* fields, entering breakpoints and watchpoints): find labels by a
+      part of their name, not only the exact name, and show the matches in a list box; a click
+      picks one. The search ignores upper and lower case. Limit the list to a sensible number of
+      entries, so that typing a single letter (e.g. `a`) does not flood it; but an exact match
+      (a label named `a`) must still be found and shown. (Author, 2026-12-16.)
 
 ## Environment
 
@@ -48,6 +57,11 @@ _Nothing pending._
       layout (e.g. in the `.window` file).
 
 ## Done
+
+- [x] Plan step 24, the last one: 6526 CIA (as the MOS chip behaves; no data sheet in the author's
+      projects): ports with PB6/PB7 timer outputs, timers A and B, time of day with alarm, serial
+      port, ICR; lines CNT, SP, PC, FLAG; its window; configuration type `CIA`. The shared port
+      view (`port_view.rs`) became generic over the chip's line type
 
 - [x] Plan step 23: 6520 PIA (programming model of the 6520 / MC6821 / W65C21): ports with DDR
       selection, control registers with the C1/C2 flags, CA2 read strobe, CB2 write strobe,

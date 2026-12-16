@@ -298,6 +298,25 @@ Two 8-bit ports with data direction registers, timers A and B, time-of-day
 clock, serial shift register, interrupt control register. The serial port
 is emulated inside the chip only; it cannot be connected to a PC device.
 
+- As the MOS 6526 behaves: timer period latch + 1 cycles; one-shot and
+  continuous mode; force load; writing the high byte of a stopped timer
+  loads it; outputs on PB6 / PB7 as a one-cycle pulse or a toggle (high
+  when started); timer B counts the clock, CNT edges, timer A underflows, or
+  those while CNT is high.
+- ICR: reading returns the flags (bit 7 when an enabled one is set) and
+  clears them; writing sets (bit 7 = 1) or clears the mask bits.
+- Time of day: BCD tenths, seconds, minutes, hours 1-12 with PM in bit 7.
+  Reading the hours latches the time until the tenths are read; writing the
+  hours stops the clock until the tenths are written; CRB bit 7 directs
+  writes to the alarm. It runs from power-on at 1:00:00.0 and counts tenths
+  of the emulated CPU clock (the 50 / 60 Hz input is not emulated).
+- Serial port: shifting out at half the timer A underflow rate on CNT, MSB
+  first on SP, a flag after 8 bits; shifting in at rising CNT edges from
+  outside. CNT, SP and FLAG are driven from the window; PC goes low for one
+  cycle after an access to port B.
+- RES clears the registers, stops the timers and sets their latches to
+  `$FFFF`.
+
 ### 7.5 RIOT
 
 Deferred: listed for completeness, the exact chip (6530 or 6532) will be

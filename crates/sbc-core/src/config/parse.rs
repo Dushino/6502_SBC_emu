@@ -14,7 +14,7 @@ use super::{
 
 /// Address item types that are recognised but not implemented yet, with the
 /// step of the implementation plan that brings them.
-const LATER_TYPES: [(&str, &str); 2] = [("CIA", "plan step 24"), ("RIOT", "deferred, see todo.md")];
+const LATER_TYPES: [(&str, &str); 1] = [("RIOT", "deferred, see todo.md")];
 
 /// All address item types, for messages.
 const ALL_TYPES: &str = "RAM, ROM, MBANK, PIA, VIA, CIA, RIOT, ACIA, PORT_IN, PORT_OUT, \
@@ -351,6 +351,10 @@ impl Collector<'_> {
             "VIA" => MapItem::Device {
                 range,
                 kind: DeviceKind::Via,
+            },
+            "CIA" => MapItem::Device {
+                range,
+                kind: DeviceKind::Cia,
             },
             "ACIA" => MapItem::Device {
                 range,
