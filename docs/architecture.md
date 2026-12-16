@@ -1154,6 +1154,7 @@ is sound.
 | Disassembler against ca65 | `crates/sbc-core/tests/disassembler.rs` | Every opcode of both CPUs |
 | Machine tests | `crates/sbc-core/tests/via_timer.rs`, `vga.rs` | The BIOS's timer set-up; the font copy and the picture |
 | End-to-end test | `crates/sbc-core/tests/g3_machine.rs` | The reference machine from its configuration file with a ca65 test ROM, run through the debugger |
+| KIM-1 | `crates/sbc-core/tests/kim1.rs` | `machines/KIM-1/kim1.cfg` with the original ROMs: the monitor worked by the keypad and read from the display (AD, DA, +, GO, ST) |
 | User interface smoke test | `crates/sbc-emu/tests/ui_smoke.rs` | Runs `--ui-test` with SDL's `offscreen` video driver: no window appears, but SDL, OpenGL and Dear ImGui really run |
 | Manual checks | [manual-checks.md](manual-checks.md) | What a person must look at on the screen |
 

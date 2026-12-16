@@ -73,7 +73,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 29 | Keypad matrix | A5, A9 | done |
 | 30 | Seven-segment display | A5, A9 | done |
 | 31 | 6530 RRIOT and `MIRROR` | A2, A5, A9 | done |
-| 32 | KIM-1 machine | A9 | planned |
+| 32 | KIM-1 machine | A9 | done |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -519,6 +519,14 @@ scratchpad) showed `0000 00` on the display.
 A configuration of the KIM-1 in `machines/KIM-1/` with the ROM images of
 the author: the two 6530s, RAM, `MIRROR`, keypad and display, checked
 against the code of the monitor; a manual check that the monitor runs.
+
+Done: `machines/KIM-1/`: `kim1.cfg` (wiring from figures 3.5 and 3.6 of the
+User Manual, checked against the monitor), `kim1.lbl` from the listing of
+the manual by `make-labels.py` (the listing corrected in six places until it
+assembles to the original ROMs byte for byte), `vectors.com` (NMI and IRQ
+vectors to `$1C00`), `README.md`; the test `crates/sbc-core/tests/kim1.rs`
+works the monitor by the keypad and reads the display; manual section 2.4,
+manual check UI-17.
 
 ## Later
 

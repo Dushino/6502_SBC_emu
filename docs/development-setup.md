@@ -23,6 +23,7 @@ Follow the sections in order.
 | Membership in the `dialout` group | Access to the USB serial adapter for the ACIA | 9 |
 | The program `sbc-emu` in `~/.local/bin` (optional) | Start the emulator as `sbc-emu` in any directory, without `cargo` | 10 |
 | GTKWave and PulseView (optional) | View the waveforms the logic analyser exports (VCD files) | 11 |
+| cc65 and Python 3 (optional) | Rebuild the test programs in `tests/data/` and the labels of the KIM-1 (`machines/KIM-1/make-labels.py`) | 12 |
 
 ## 1. Open a terminal
 
@@ -428,6 +429,32 @@ To look at an exported file:
   `pulseview` in the terminal), click the small arrow next to *Open* and
   choose *Import Value Change Dump data...*, then the file. The default
   import options are fine.
+
+## 12. cc65 and Python 3 (optional)
+
+The test programs of the emulator (`crates/*/tests/data/*/build.sh`) are
+written for the cc65 assembler (`ca65`) and linker (`ld65`); the KIM-1 labels
+are made by a Python script (`machines/KIM-1/make-labels.py`) that uses them
+too. The results are in the repository, so the tests do not need either;
+they are needed only to rebuild them.
+
+Check first whether they are there already:
+
+```bash
+ca65 --version
+python3 --version
+```
+
+If both print a version (e.g. `ca65 V2.19` and `Python 3.14...`), nothing is
+to be done. Python 3 comes with Xubuntu. If `ca65` is not found, install
+cc65 from the Ubuntu package archive:
+
+```bash
+sudo apt install cc65
+```
+
+Type your password when asked and confirm with `Y`, then check again with
+`ca65 --version`.
 
 ## Troubleshooting
 

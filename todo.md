@@ -18,38 +18,12 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Manual check UI-14 (keypad matrix) by the author
 - [ ] Manual check UI-15 (seven-segment display) by the author
 - [ ] Manual check UI-16 (6530 RRIOT and MIRROR) by the author
+- [ ] Manual check UI-17 (KIM-1) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
 
-- [ ] Requirement (author, 2026-12-16): the 6530 RRIOT (plan steps 31 and 32), aiming at the
-      most general solution. Decided after the proposal (the data: MCS6500 Hardware Manual,
-      KIM-1 User Manual):
-  - one chip is described by address items of its parts, bound by the name of the chip:
-    `<range> RIOT6530 <chip> ROM <file> [OFFSET <n>]` (1 KB mask ROM), `… RAM` (64 B),
-    `… IO [CS PB5|PB6 …] [IRQ|NMI]` (ports, DDRs, timer: 16 registers); a part repeats over
-    a larger range; a part may be left out;
-  - registers: A2 = 0: A1A0 PA, PADD, PB, PBDD (a read gives the pins); A2 = 1, write: the
-    timer, A1A0 the divider 1, 8, 64, 1024, A3 the interrupt enable; A2 = 1, read: A0 = 0 the
-    count (A3 enables or disables the interrupt), A0 = 1 the flag in bit 7;
-  - timer: after writing N the interrupt comes after N x divider + 1 cycles, then the count
-    goes on at 1 cycle (FF, FE, ...); a read or write of the count clears the flag (and
-    a read restores the divider); reading the flag does not clear it (not stated in the
-    data sheet: chosen); PB7 is pulled low (open collector) while the flag is set and the
-    interrupt enabled; RES clears the I/O registers (ports inputs) and disables the
-    interrupt, the timer runs on (not stated: chosen);
-  - mask options: `CS PB5|PB6` (the pin is a chip select, not a port pin), `IRQ` or `NMI`:
-    PB7 is wired to that input of the CPU (both offered by the KIM-1's application
-    connector; author);
-  - a general `MIRROR` item for incomplete address decoding:
-    `$2000 - $FFFF MIRROR $0000 - $1FFF` (the KIM-1 does not decode A13-A15, its vectors
-    come from $1FFA-$1FFF; author);
-  - its window like those of the VIA and PIA: the pins of both ports, the DDRs, the timer,
-    PB7 as IRQ, PB5/PB6 as CS;
-  - step 32: a KIM-1 configuration in `machines/KIM-1/` (the ROM images of the author) with
-    keypad and display, checked against the code of the monitor in the 6530-002; not
-    emulated: TTY (PA7, PB0), cassette (PB7), the SST switch (later requirements, if wanted)
-  - step 31 done (the chip, `MIRROR`, the window, manual check UI-16); step 32 to do
+_Nothing pending._
 
 ## Environment
 
@@ -77,6 +51,36 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-16): the 6530 RRIOT (plan steps 31 and 32), aiming at the
+      most general solution. Decided after the proposal (the data: MCS6500 Hardware Manual,
+      KIM-1 User Manual):
+  - one chip is described by address items of its parts, bound by the name of the chip:
+    `<range> RIOT6530 <chip> ROM <file> [OFFSET <n>]` (1 KB mask ROM), `… RAM` (64 B),
+    `… IO [CS PB5|PB6 …] [IRQ|NMI]` (ports, DDRs, timer: 16 registers); a part repeats over
+    a larger range; a part may be left out;
+  - registers: A2 = 0: A1A0 PA, PADD, PB, PBDD (a read gives the pins); A2 = 1, write: the
+    timer, A1A0 the divider 1, 8, 64, 1024, A3 the interrupt enable; A2 = 1, read: A0 = 0 the
+    count (A3 enables or disables the interrupt), A0 = 1 the flag in bit 7;
+  - timer: after writing N the interrupt comes after N x divider + 1 cycles, then the count
+    goes on at 1 cycle (FF, FE, ...); a read or write of the count clears the flag (and
+    a read restores the divider); reading the flag does not clear it (not stated in the
+    data sheet: chosen); PB7 is pulled low (open collector) while the flag is set and the
+    interrupt enabled; RES clears the I/O registers (ports inputs) and disables the
+    interrupt, the timer runs on (not stated: chosen);
+  - mask options: `CS PB5|PB6` (the pin is a chip select, not a port pin), `IRQ` or `NMI`:
+    PB7 is wired to that input of the CPU (both offered by the KIM-1's application
+    connector; author);
+  - a general `MIRROR` item for incomplete address decoding:
+    `$2000 - $FFFF MIRROR $0000 - $1FFF` (the KIM-1 does not decode A13-A15, its vectors
+    come from $1FFA-$1FFF; author);
+  - its window like those of the VIA and PIA: the pins of both ports, the DDRs, the timer,
+    PB7 as IRQ, PB5/PB6 as CS;
+  - step 32: a KIM-1 configuration in `machines/KIM-1/` (the ROM images of the author) with
+    keypad and display, checked against the code of the monitor in the 6530-002; not
+    emulated: TTY (PA7, PB0), cassette (PB7), the SST switch (later requirements, if wanted)
+  Done: step 31 (the chip, `MIRROR`, the window, manual check UI-16) and step 32
+  (`machines/KIM-1/`: configuration, labels checked against the ROMs, vectors, README;
+  test `crates/sbc-core/tests/kim1.rs`; manual check UI-17)
 - [x] Requirement (author, 2026-12-16): a seven-segment LED display (e.g. to build a KIM-1 with
       the emulator), plan step 30. Decided after the proposals:
   - a multiplexed display attached to the pins of other devices (VIA, PIA, CIA, `PORT_OUT`,

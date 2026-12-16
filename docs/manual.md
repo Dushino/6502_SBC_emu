@@ -328,7 +328,7 @@ $2000 - $FFFF MIRROR $0000 - $1FFF
 
 Not implemented yet (the configuration reports it): `RIOT6532` (deferred).
 
-### 2.4 Example: Ex65C02SBC_G3
+### 2.4 Examples: Ex65C02SBC_G3 and KIM-1
 
 The configuration of the reference machine, `machines/Ex65C02SBC_G3.cfg`
 (the BIOS repository lies next to this one, in `~/src/Ex65C02SBC_G3`):
@@ -363,6 +363,13 @@ LABELS ../../Ex65C02SBC_G3/BIOS/out/bios.lbl
 - The ACIA is connected to the ESP32 peripheral through a USB serial adapter.
   Without the peripheral, write `$8100 - $81FF ACIA` to use the terminal
   instead.
+
+**KIM-1.** `machines/KIM-1/kim1.cfg` is the KIM-1 of MOS Technology with
+its original ROMs: two 6530s with their ports, RAM and ROM, the mirror of
+the 8 KB up to `$FFFF`, the keypad and the display on the ports of the
+6530-002, the labels of the monitor and a file that sets the NMI and IRQ
+vectors. `machines/KIM-1/README.md` describes it, with the keys of the
+computer for the keypad (GO Enter, AD F1, DA F2, PC F3, ST F7, RS F8).
 
 ### 2.5 Loading programs
 

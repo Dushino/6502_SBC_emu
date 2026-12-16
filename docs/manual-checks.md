@@ -24,6 +24,7 @@ and all of them before a release.
 | [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | not run yet |
 | [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | not run yet |
 | [UI-16](#ui-16-6530-rriot-and-mirror-plan-step-31) | 6530 RRIOT and `MIRROR` | not run yet |
+| [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -527,6 +528,31 @@ RAM of the chip and shows the count on port A. Start it and choose
 | 7 | Memory panel at `$FFFA` | The same six bytes as at `$1FFA` (the vectors through the mirror) |
 | 8 | Pause (F6); in the memory panel write `$55` to `$37C0` | `$17C0` shows `$55` too (the mirror reaches the RAM of the chip) |
 | 9 | Reset | Port A all inputs again (`In`), then outputs counting from 0 |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-17: KIM-1 (plan step 32)
+
+`machines/KIM-1/kim1.cfg` with the original ROMs (`machines/KIM-1/README.md`).
+Start it and choose *View → Reset layout*; drag the tabs *Display 1* and
+*Keypad 1* out of the dock, so that both are seen.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | `sbc-emu machines/KIM-1/kim1.cfg --check` | The memory map of the README, `Program: vectors.com: 2 segments, 4 bytes`, `Labels: 205`, the keypad (3x7, 21 keys, 2 extra) and the display (6 digits), `Reset vector: $1C22` |
+| 2 | Look at the display and the disassembly | `0000 00`, steady; the disassembly in the monitor with its labels (e.g. `SCAND`, `GETKEY`, `ONEKEY`) |
+| 3 | Click `AD`, `0`, `2`, `0`, `0` | `0200 00` |
+| 4 | Click `DA`, then (window focused) type `A` `9` on the keyboard | `0200 A9`; the memory panel shows `$A9` at `$0200` |
+| 5 | Press `+` on the numeric keypad | `0201 00` |
+| 6 | Enter a program: `AD 0 2 0 0 DA` then `E 6 +` `0 0 +` `4 C +` `0 0 +` `0 2` (`INC $00; JMP $0200`) | Each byte appears as it is typed; the address goes up with `+` |
+| 7 | `AD 0 2 0 0`, Enter (GO) | The display goes dark (the program runs); the memory panel shows `$0000` counting |
+| 8 | F7 (ST) | The display shows `0202 4C` or `0200 E6` (where the program was) |
+| 9 | F8 (RS) | The monitor starts again with the same address on the display |
+| 10 | *File → Power cycle* (Ctrl+Shift+F5) | `0000 00` again (the RAM is cleared); the vectors are set again: steps 7-8 work as before |
 
 Results of the last run:
 

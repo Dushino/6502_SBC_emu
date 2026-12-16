@@ -19,8 +19,9 @@ The [specification](docs/specification.md), the
 done, and so is phase 7, a logic analyser and a pattern generator (its
 stimuli files: [docs/stimuli.md](docs/stimuli.md)); phase 8, peripherals
 on the pins of other devices, has a keypad matrix and a seven-segment
-display (steps 29 and 30) and the 6530 RRIOT with `MIRROR` (step 31), next
-a KIM-1 machine (step 32); the work goes on with [todo.md](todo.md). The emulation core (CPU, memory, bank switching,
+display (steps 29 and 30) and the 6530 RRIOT with `MIRROR` (step 31), with
+which the emulator runs a [KIM-1](machines/KIM-1/README.md) with its
+original ROMs (step 32); the work goes on with [todo.md](todo.md). The emulation core (CPU, memory, bank switching,
 file formats, configuration) and the peripherals of the reference machine
 (6522 VIA, 6551 ACIA, VGA4) work; the ACIA can talk to a real serial device
 (the ESP32 peripheral through a USB serial adapter). The emulator can check a
@@ -48,7 +49,7 @@ Current tasks are in [todo.md](todo.md).
 | [crates/](crates/) | Source code: `sbc-core`, `sbc-host`, `sbc-emu` |
 | [scripts/](scripts/) | Helper scripts: `check.sh` (the whole check), `build.sh` (the program as one file), `fetch-test-data.sh` |
 | [docs/](docs/) | Project documentation |
-| [machines/](machines/) | Machine configurations, e.g. the reference machine Ex65C02SBC_G3 |
+| [machines/](machines/) | Machine configurations: the reference machine Ex65C02SBC_G3, the [KIM-1](machines/KIM-1/README.md) |
 | [work/](work/) | Author's working materials (draft specification, UI mockup) |
 | [CLAUDE.md](CLAUDE.md) | Collaboration rules for the AI assistant Claude |
 | [LICENSE](LICENSE) | GPL-3.0 license |
