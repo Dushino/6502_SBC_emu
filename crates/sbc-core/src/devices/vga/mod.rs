@@ -110,6 +110,8 @@ const PALETTE: [[u8; 4]; 256] = {
 pub struct Vga {
     /// The four areas, in the order of [`VgaArea::ALL`].
     memory: Box<[[u8; AREA_SIZE]; 4]>,
+    /// How many times the content changed.
+    changes: u64,
 }
 
 impl Default for Vga {
@@ -125,7 +127,14 @@ impl Vga {
         for area in VgaArea::ALL {
             memory[area.index()] = [area.power_on_value(); AREA_SIZE];
         }
-        Self { memory }
+        Self { memory, changes: 0 }
+    }
+
+    /// How many times the video RAM changed since power-on: the picture
+    /// has to be drawn again only when this number is different. Writing
+    /// the value a byte already has is no change.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     /// The content of an area.
@@ -135,14 +144,22 @@ impl Vga {
 
     /// Replaces the content of an area, e.g. with a font file.
     pub fn set_area(&mut self, area: VgaArea, content: &[u8; AREA_SIZE]) {
-        self.memory[area.index()] = *content;
+        let memory = &mut self.memory[area.index()];
+        if memory != content {
+            *memory = *content;
+            self.changes += 1;
+        }
     }
 
     /// Writes a byte of an area. The offset is taken modulo the area size,
     /// so an address of an area repeated over a larger range can be passed
     /// directly.
     pub fn write(&mut self, area: VgaArea, offset: usize, value: u8) {
-        self.memory[area.index()][offset % AREA_SIZE] = value;
+        let byte = &mut self.memory[area.index()][offset % AREA_SIZE];
+        if *byte != value {
+            *byte = value;
+            self.changes += 1;
+        }
     }
 
     /// Colour byte (`BBGGGRRR`) of the pixel at column `x` (0 to 319) and

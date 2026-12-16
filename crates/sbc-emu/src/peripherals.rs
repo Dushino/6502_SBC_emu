@@ -150,7 +150,11 @@ impl Peripherals {
     pub unsafe fn renew(&mut self, gl: &glow::Context, session: &Session) {
         let mut new = Self::new(session);
         match (self.vga.take(), &mut new.vga) {
-            (Some(old), Some(window)) => *window = old,
+            (Some(old), Some(window)) => {
+                *window = old;
+                // The new video RAM counts its changes from 0 again.
+                window.redraw();
+            }
             // SAFETY: guaranteed by the caller.
             (Some(mut old), None) => unsafe { old.stop(gl) },
             (None, _) => {}

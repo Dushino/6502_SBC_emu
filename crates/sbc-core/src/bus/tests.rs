@@ -580,6 +580,25 @@ fn vga(bus: &Bus) -> &Vga {
 }
 
 #[test]
+fn copying_the_font_through_the_bus_counts_as_changes() {
+    // The BIOS copies the font by reading the ROM under VGA_FONT and writing
+    // the bytes back: the ROM keeps them, the VGA font gets them.
+    let mut bus = g3_vga_bus();
+    let before = vga(&bus).changes();
+    for address in 0xF000..=0xF00F {
+        let byte = bus.read(address);
+        bus.write(address, byte);
+    }
+    let changed = (0xF000..=0xF00Fu16).filter(|&a| bus.peek(a) != 0).count() as u64;
+    assert_eq!(
+        vga(&bus).changes(),
+        before + changed,
+        "each byte that differs"
+    );
+    assert!(changed > 0, "the test ROM has data there");
+}
+
+#[test]
 fn bus_without_vga_areas_has_no_vga() {
     let bus = g3_bus();
     assert!(bus.vga().is_none());

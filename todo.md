@@ -18,9 +18,6 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Options of the program: choose the font and its size; some monitors show the current font
       badly. The windows and panels must then grow or shrink with it. The choice may be limited
       to monospaced fonts. (Author, 2026-12-16.)
-- [ ] The VGA4 picture need not be made anew every frame, only after the text, the colours
-      (attributes) or the font changed. (Author, 2026-12-16.) Now `Vga::render` and the texture
-      upload run in every frame while the window is shown.
 - [ ] Propose how to stop the program when a chosen pin of a chosen device changes, e.g. to debug
       how the VIA reacts to a change of an input; also for output ports. (Author, 2026-12-16;
       a proposal first, then the decision.)
@@ -47,6 +44,13 @@ _Nothing pending._
 _None open._
 
 ## Done
+
+- [x] Requirement (author, 2026-12-16): the VGA picture is drawn (and uploaded to the texture)
+      only when the video RAM changed: `Vga::changes` counts the writes that change a byte of the
+      text, the colours or the font (the same value again is no change); the whole picture is
+      drawn again (cheap, and only on a change); the window remembers which count it shows, and
+      draws again after a power cycle (a new video RAM). Tests also for a font changed directly
+      and through the bus, as the BIOS copies it
 
 - [x] Requirement (author, 2026-12-16): the status bar flickered. While running, its values are
       refreshed four times per second (`StatusDisplay`), a new state at once; `CPU waiting (WAI)`,

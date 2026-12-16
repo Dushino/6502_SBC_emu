@@ -111,7 +111,7 @@ SER-1).
 | `peripherals.rs` | The windows of the peripherals the machine has (`Peripherals`): found among `Bus::devices`, the VGA and the `MBANK` item of the configuration; their keys for the default layout and the *View* menu; `renew` after a power cycle keeps what the user set |
 | `file_browser.rs` | The file browser of *Load program* without drawing (`FileBrowser`, `read_entries`, `is_program`): sorting, filtering, moving between directories, typed paths |
 | `load_dialog.rs` | The *Load program* window: draws the browser, the bank, *Load*; loads through `Session::load_program` |
-| `vga_window.rs` | The VGA picture: `Vga::render` into a texture every frame, scaled by a whole factor (`picture_size`) |
+| `vga_window.rs` | The VGA picture: `Vga::render` into a texture when the video RAM changed (`Vga::changes` counts real changes; `needs_drawing`), scaled by a whole factor (`picture_size`) |
 | `acia_window.rs` | ACIA registers, line settings and device; the terminal: `TerminalScreen` (bytes sent as text), typed keys through a character filter (`TypedBytes`) into the `TerminalBuffer` |
 | `port_view.rs` | What the PIA, VIA and CIA windows share: the pins of a port and its lines (`PortView<L>`, generic over the chip's line type; `pins`, `line_pin`, `level_color`), drawing both ports side by side, clicks (`Click<L>`, `toggled`) carried out through the `PortChip` trait on the chip reached by `Session::device_mut` |
 | `via_window.rs` | The VIA window: what its control lines and the shift register do (`line_texts`), registers, IRQ |

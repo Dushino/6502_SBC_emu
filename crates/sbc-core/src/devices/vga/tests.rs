@@ -221,3 +221,35 @@ fn render_matches_the_pixels() {
 fn render_needs_a_frame_of_the_right_size() {
     Vga::new().render(&mut [0; 16]);
 }
+
+#[test]
+fn only_real_changes_are_counted() {
+    let mut vga = Vga::new();
+    assert_eq!(vga.changes(), 0);
+    vga.write(VgaArea::Text, 5, 0x41);
+    assert_eq!(vga.changes(), 1);
+    vga.write(VgaArea::Text, 5, 0x41);
+    assert_eq!(vga.changes(), 1, "the same value again");
+    vga.write(VgaArea::Foreground, 0, VgaArea::Foreground.power_on_value());
+    assert_eq!(vga.changes(), 1, "the power-on value");
+    vga.set_area(VgaArea::Font, &font_with_a());
+    assert_eq!(vga.changes(), 2);
+    vga.set_area(VgaArea::Font, &font_with_a());
+    assert_eq!(vga.changes(), 2, "the same font again");
+}
+
+#[test]
+fn a_change_of_the_font_changes_the_picture() {
+    let mut vga = Vga::new();
+    // `A` in the first cell, the font still empty: the cell is all background.
+    vga.write(VgaArea::Text, 0, 0x41);
+    let mut before = vec![0; WIDTH * HEIGHT * 4];
+    vga.render(&mut before);
+    let changes = vga.changes();
+    // A row of the glyph of `A` changes.
+    vga.write(VgaArea::Font, 0x41 * 8 + 3, 0x7E);
+    assert_eq!(vga.changes(), changes + 1, "a font byte is a change");
+    let mut after = vec![0; WIDTH * HEIGHT * 4];
+    vga.render(&mut after);
+    assert_ne!(before, after, "the picture shows the new glyph");
+}

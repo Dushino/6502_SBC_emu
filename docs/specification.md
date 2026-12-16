@@ -424,7 +424,8 @@ decided much later (section 14).
 - **Content at power-on:** text `$00`, foreground `$FF` (white), background
   `$00` (black). The font is loaded from the optional font file (exactly
   2048 bytes), otherwise all `$00`. Reset does not change video RAM.
-- **Window:** shows the picture at about 60 frames per second, scaled by an
+- **Window:** shows the picture at about 60 frames per second (drawn again
+  only when the video RAM changed), scaled by an
   integer factor (`VGA_SCALE`, changeable in the window). The scale chosen
   in the window is saved with the layout and used at the next start, unless
   `VGA_SCALE` was changed in the configuration since.

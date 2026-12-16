@@ -427,8 +427,9 @@ docks it.
 Every peripheral of the configuration has its own window (*View* menu),
 titled with its type and address range, e.g. `6522 VIA ($8000-$80FF)`.
 
-**VGA4 (320 x 240).** The picture of the VGA adapter, made anew in every
-frame from its video RAM. *Scale* enlarges it by a whole factor (1 to 8);
+**VGA4 (320 x 240).** The picture of the VGA adapter, drawn from its video
+RAM, at most once per frame and only when the program changed the video RAM
+(text, colours or font). *Scale* enlarges it by a whole factor (1 to 8);
 the pixels stay sharp. The scale is remembered with the window layout of the
 configuration: the next start uses it again, unless `VGA_SCALE` in the
 configuration was changed meanwhile (then the new `VGA_SCALE` applies). A picture larger than
