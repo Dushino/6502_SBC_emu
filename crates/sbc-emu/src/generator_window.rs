@@ -820,7 +820,8 @@ impl GeneratorWindow {
         }
         let size = [if width < 0.0 { 0.0 } else { width }, 0.0];
         if ui
-            .selectable_config(format!("{shown}##{id}"))
+            // `###`: the ID of the cell, not of its text.
+            .selectable_config(format!("{shown}###{id}"))
             .size(size)
             .build()
         {

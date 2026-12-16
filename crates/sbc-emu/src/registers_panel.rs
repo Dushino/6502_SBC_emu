@@ -198,7 +198,8 @@ impl RegistersPanel {
                         let _disabled = ui.begin_disabled_with_cond(!paused);
                         let width = ui.calc_text_size(&text)[0];
                         let clicked = ui
-                            .selectable_config(format!("{text}##{}", register.name()))
+                            // `###`: the ID of the register, not of its value.
+                            .selectable_config(format!("{text}###{}", register.name()))
                             .size([width, 0.0])
                             .build();
                         if clicked {
@@ -234,7 +235,8 @@ fn draw_flags(ui: &Ui, session: &mut Session, registers: Registers, paused: bool
         let set = registers.p & mask != 0;
         let _disabled = ui.begin_disabled_with_cond(!paused || !editable);
         let clicked = ui
-            .selectable_config(format!("{letter}##flag{index}"))
+            // `###`: the letter's case shows the flag; the ID stays.
+            .selectable_config(format!("{letter}###flag{index}"))
             .selected(set)
             .size([width, 0.0])
             .build();

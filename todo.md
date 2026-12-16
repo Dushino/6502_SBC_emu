@@ -47,6 +47,17 @@ _None open._
 
 ## Done
 
+- [x] Bug (author, 2026-12-16): the fix did not help: on the program of UI-17 a breakpoint
+      still cannot be set by the left margin while running (it can while paused) and the menu
+      of a line vanishes at once. Cause found: the lines are `Selectable`s labelled
+      `"{text}##{address}"`; with `##` Dear ImGui hides the rest but still makes the ID of the
+      whole label, so the ID changes whenever the text does: the PC marker `>` moves every
+      frame while running, so the press and the release (and the menu) belong to different
+      items. The same with the memory panel (the byte), the registers (value, flags) and the
+      generator's table. Fix: `###` (the ID only of what follows)
+  Done: `###` in the disassembly, memory, registers and generator; a test presses on a line,
+  moves the PC marker onto it and releases (it fails with `##`); the hold under the mouse
+  stays, for programs whose PC jumps far
 - [x] Bug (author, 2026-12-16): while the program runs, a breakpoint cannot be set (tried on
       the KIM-1 at $1F5B)
   Cause: with *Follow PC* the disassembly moved to the PC every frame; the PC of the KIM-1's

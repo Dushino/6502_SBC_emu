@@ -1157,6 +1157,11 @@ is sound.
 - Every public item has a documentation comment (`missing_docs` lint).
 - Formatting by `rustfmt` with default settings.
 - Clippy's default lint set; warnings are errors in the check.
+- A Dear ImGui item whose text changes while it is shown (a disassembly line
+  with the PC marker, a byte, a register) gets its ID by `###`
+  (`"{text}###{address}"`): with `##` the ID is made of the whole label and
+  changes with the text, so a click (taken on release) and the item's menu
+  are lost while the program runs (author's bug report, 2026-12-16).
 
 ## Tests
 

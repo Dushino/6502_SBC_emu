@@ -246,7 +246,8 @@ fn draw_rows(
                         let editable = paused && session.machine().bus().is_ram(address);
                         if editable {
                             let clicked = ui
-                                .selectable_config(format!("{byte:02X}##{address:04X}"))
+                                // `###`: the ID of the address, not of the byte.
+                                .selectable_config(format!("{byte:02X}###{address:04X}"))
                                 .size([cell_width, 0.0])
                                 .build();
                             if clicked {

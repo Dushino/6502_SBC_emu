@@ -142,6 +142,9 @@ pub struct DisassemblyPanel {
     /// Where the tests put the window.
     #[cfg(test)]
     placement: Option<[[f32; 2]; 2]>,
+    /// Where the lines were drawn (address, top left), for the tests.
+    #[cfg(test)]
+    line_places: Vec<(u16, [f32; 2])>,
 }
 
 /// Whether the view moves to the PC: with *Follow PC*, when the PC is not
@@ -166,6 +169,8 @@ impl Default for DisassemblyPanel {
             menu_open: false,
             #[cfg(test)]
             placement: None,
+            #[cfg(test)]
+            line_places: Vec::new(),
         }
     }
 }
@@ -228,7 +233,11 @@ impl DisassemblyPanel {
             menu_open,
             #[cfg(test)]
             placement,
+            #[cfg(test)]
+            line_places,
         } = self;
+        #[cfg(test)]
+        line_places.clear();
         let window = panel::window(ui, key, open)
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
         #[cfg(test)]
@@ -324,12 +333,17 @@ impl DisassemblyPanel {
                     .is_pc
                     .then(|| ui.push_style_color(StyleColor::Text, PC_COLOR));
                 let clicked = ui
-                    .selectable_config(format!("{text}##{:04X}", line.address))
+                    // `###`: the ID of the address alone; the text changes
+                    // while running (the PC marker), and with `##` the ID
+                    // would change with it, losing clicks and the menu.
+                    .selectable_config(format!("{text}###{:04X}", line.address))
                     .selected(*cursor == Some(line.address))
                     .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
                     .build();
                 drop(color);
                 let [left, top_edge] = ui.item_rect_min();
+                #[cfg(test)]
+                line_places.push((line.address, [left, top_edge]));
                 let marker_width = ui.calc_text_size("  ")[0];
                 if clicked {
                     *cursor = Some(line.address);
@@ -580,5 +594,102 @@ mod tests {
         frame(&mut context, &mut panel, &mut session);
         frame(&mut context, &mut panel, &mut session);
         assert!((0xBF00..=0xC000).contains(&panel.top), "${:04X}", panel.top);
+    }
+
+    #[test]
+    fn a_click_and_the_menu_survive_the_pc_marker_moving() {
+        use std::path::{Path, PathBuf};
+
+        use dear_imgui_rs::Context;
+        use sbc_core::config::{FileSource, StartupOptions, power_on};
+        use sbc_core::serial::NoSerialPorts;
+
+        use crate::test_support::{headless_context, imgui_lock};
+
+        // $8000: INC $00; JMP $8000 (the loop of manual check UI-17).
+        struct Files;
+        impl FileSource for Files {
+            fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+                match path.to_str() {
+                    Some("/m/m.cfg") => {
+                        Ok(b"CPU 65C02\n$0000-$7FFF RAM\n$8000-$FFFF ROM rom.bin\n".to_vec())
+                    }
+                    Some("/m/rom.bin") => {
+                        let mut rom = vec![0xEA; 0x8000];
+                        rom[..5].copy_from_slice(&[0xE6, 0x00, 0x4C, 0x00, 0x80]);
+                        rom[0x7FFC..].copy_from_slice(&[0x00, 0x80, 0x00, 0x80]);
+                        Ok(rom)
+                    }
+                    _ => Err(std::io::ErrorKind::NotFound.into()),
+                }
+            }
+        }
+        let options = StartupOptions {
+            config: PathBuf::from("/m/m.cfg"),
+            loads: Vec::new(),
+            labels: Vec::new(),
+        };
+        let setup = power_on(&options, &Files, &NoSerialPorts).unwrap();
+        let mut session = Session::new(setup, Duration::ZERO);
+        session.pause();
+        let _lock = imgui_lock();
+        let mut context = headless_context();
+        let mut panel = DisassemblyPanel {
+            placement: Some([[0.0, 0.0], [500.0, 400.0]]),
+            ..DisassemblyPanel::default()
+        };
+        fn frame(context: &mut Context, panel: &mut DisassemblyPanel, session: &mut Session) {
+            let ui = context.frame();
+            panel.draw(ui, session, Duration::ZERO);
+            let _ = context.render_legacy();
+        }
+        // The PC moves as in the loop: $8000, $8002, $8000, …
+        let set_pc = |session: &mut Session, pc: u16| {
+            let mut registers = session.machine().cpu().registers();
+            registers.pc = pc;
+            assert!(session.set_registers(registers));
+        };
+        frame(&mut context, &mut panel, &mut session);
+        frame(&mut context, &mut panel, &mut session);
+        let [left, top] = panel
+            .line_places
+            .iter()
+            .find(|(address, _)| *address == 0x8002)
+            .map(|(_, place)| *place)
+            .expect("the line of $8002");
+        let on_margin = [left + 2.0, top + 4.0];
+
+        // Pressed while the PC is at $8000, released while it is at $8002.
+        context.io_mut().add_mouse_pos_event(on_margin);
+        frame(&mut context, &mut panel, &mut session);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        frame(&mut context, &mut panel, &mut session);
+        set_pc(&mut session, 0x8002);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        frame(&mut context, &mut panel, &mut session);
+        assert_eq!(
+            session.debugger().breakpoints().at(0x8002).count(),
+            1,
+            "the breakpoint is set"
+        );
+
+        // The menu of the line stays open while the PC marker moves.
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Right, true);
+        frame(&mut context, &mut panel, &mut session);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Right, false);
+        frame(&mut context, &mut panel, &mut session);
+        for pc in [0x8000, 0x8002, 0x8000] {
+            set_pc(&mut session, pc);
+            frame(&mut context, &mut panel, &mut session);
+            assert!(panel.menu_open, "the menu is open at PC ${pc:04X}");
+        }
     }
 }
