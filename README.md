@@ -11,6 +11,15 @@ The simulator is written in **Rust** and its user interface uses
 **Dear ImGui** and **SDL**. The primary platform is Linux; a Windows port may
 be considered later.
 
+![The main window: registers, stack, disassembly with labels, the VGA display and the pins of the VIA](docs/images/ex65c02sbc.png)
+
+*The Ex65C02SBC, a 65C02 at 6.125 MHz with a VGA adapter, starting its BIOS.*
+
+![The KIM-1 with its display and keypad, the disassembly and the memory](docs/images/kim-1.png)
+
+*The [KIM-1](machines/KIM-1/README.md) (1976) with its original ROMs: the display shows
+address `0200` and the byte `18` stored there.*
+
 ## Project status
 
 The [specification](docs/specification.md), the

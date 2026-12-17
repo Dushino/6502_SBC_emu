@@ -408,6 +408,8 @@ them wherever an address is entered, also with an offset (`_CH_PTR+1`).
 
 ## 3. The main window
 
+![The main window with the Ex65C02SBC running its BIOS](images/ex65c02sbc.png)
+
 The window shows the menu, the toolbar, the panels and the status bar. The
 machine runs as soon as the window opens: in real time with `CLOCK`, at
 maximum speed without it. Sliders (the scales of the VGA window and of the
@@ -707,6 +709,8 @@ timer: the count and the divider, or *timed out: one per cycle* after it
 passed zero; and the interrupt: the flag, whether it is enabled, and where
 PB7 is wired. The RAM and ROM of the chip are seen in the memory panel.
 
+![The display and the keypad of the KIM-1](images/keypad-display.png)
+
 **Keypad** (`KEYPAD`, section 2.2). The keys of the keypad as keycaps,
 arranged as in `LAYOUT` (or as the matrix), the extra keys (`EXTRA`, on
 RES, NMI or IRQ) in red:
@@ -817,6 +821,12 @@ answers a handshake, the clock and data of its shift register, the output of
 a timer. Each change shows the instruction that ran then. The time is the
 cycles of the emulated machine (microseconds at `CLOCK`), so a waveform is
 the same every time, whatever the speed of the computer.
+
+![The logic analyser recording how the KIM-1 drives its display](images/logic-analyser.png)
+
+*The KIM-1 shows `0200 18`: PB1-PB4 select the digits one after another, PA holds the
+segments of each (`$BF` = 0, `$DB` = 2, `$86` = 1, `$FF` = 8; PA7 is an input, high), and
+the lane* Registers *shows the writes of the program that did it.*
 
 **Channels.** Right-click a pin in a device's window and choose *Record in
 analyser* (the window opens), or use the section *Channels* of the

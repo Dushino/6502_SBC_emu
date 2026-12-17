@@ -1,0 +1,173 @@
+; The windows of sbc-emu for Ex65C02SBC.cfg; written by the emulator.
+[sbc-emu][window]
+x=209
+y=140
+width=1378
+height=860
+maximized=0
+vga_scale=2
+vga_scale_config=3
+[sbc-emu][options]
+open.registers=1
+open.disassembly=1
+open.memory=1
+open.stack=1
+open.breakpoints=1
+open.trace=1
+open.messages=1
+open.analyzer=0
+open.generator=0
+open.vga=1
+open.acia 8100=1
+open.via 8000=1
+open.mbank=1
+max_speed=0
+disassembly.follow_pc=0
+disassembly.top=$9EE7
+disassembly.cursor=$9F0A
+disassembly.goto=KBD_GET
+memory.view=0
+memory.top=$0000
+memory.goto=
+analyzer.follow=1
+analyzer.export=machines/Ex65C02SBC/Ex65C02SBC-analyser.vcd
+load.dir=/home/dusan/src/6502_SBC_emu/machines/Ex65C02SBC
+load.all_files=0
+event.InvalidOpcode=message=1 stop=1
+event.Stp=message=1 stop=0
+event.AciaTransmitOverrun=message=1 stop=0
+event.AciaUnsupportedSettings=message=1 stop=0
+event.AciaCommandNotAllowed=message=1 stop=0
+event.SerialDeviceError=message=1 stop=0
+event.UnmappedAccess=message=1 stop=0
+event.RomWrite=message=1 stop=0
+event.Brk=message=0 stop=0
+event.LoadFailed=message=1 stop=0
+event.LoadWarning=message=1 stop=0
+event.GeneratorBreak=message=1 stop=1
+event.GeneratorError=message=1 stop=1
+event.GeneratorDrivesOutput=message=1 stop=0
+
+[Window][messages]
+Pos=9,608
+Size=1360,214
+Collapsed=0
+DockId=0x00000002,0
+LastUsed=20261217
+
+[Window][acia 8100]
+Pos=9,608
+Size=1360,214
+Collapsed=0
+DockId=0x00000002,1
+LastUsed=20261217
+
+[Window][via 8000]
+Pos=9,608
+Size=1360,214
+Collapsed=0
+DockId=0x00000002,2
+LastUsed=20261217
+
+[Window][mbank]
+Pos=9,608
+Size=1360,214
+Collapsed=0
+DockId=0x00000002,3
+LastUsed=20261217
+
+[Window][trace]
+Pos=9,608
+Size=1360,214
+Collapsed=0
+DockId=0x00000002,4
+LastUsed=20261217
+
+[Window][breakpoints]
+Pos=9,608
+Size=1360,214
+Collapsed=0
+DockId=0x00000002,5
+LastUsed=20261217
+
+[Window][analyzer]
+Collapsed=0
+DockId=0x00000002
+
+[Window][generator]
+Collapsed=0
+DockId=0x00000002
+
+[Window][stack]
+Pos=9,358
+Size=277,248
+Collapsed=0
+DockId=0x00000006,0
+LastUsed=20261217
+
+[Window][registers]
+Pos=9,60
+Size=277,296
+Collapsed=0
+DockId=0x00000005,0
+LastUsed=20261217
+
+[Window][vga]
+Pos=713,60
+Size=656,546
+Collapsed=0
+DockId=0x00000008,0
+LastUsed=20261217
+
+[Window][memory]
+Pos=713,60
+Size=656,546
+Collapsed=0
+DockId=0x00000008,1
+LastUsed=20261217
+
+[Window][disassembly]
+Pos=288,60
+Size=423,546
+Collapsed=0
+DockId=0x00000007,0
+LastUsed=20261217
+
+[Window][Debug##Default]
+Pos=60,60
+Size=400,400
+Collapsed=0
+LastUsed=20261217
+
+[Window][Font]
+ViewportPos=1287,604
+ViewportId=0x8F4153AD
+Size=495,452
+Collapsed=0
+LastUsed=20261217
+
+[Table][0x80B983B5,4]
+RefScale=14
+LastUsed=20261217
+
+[Table][0xB0106225,6]
+RefScale=14
+Column 0  Width=107 ID=0x4FCC24C2
+Column 1  Width=38 ID=0x53CE51C7
+Column 2  Width=161 ID=0x6398AE1F
+Column 3  Width=96 ID=0x7177C99B
+Column 4  Width=75 ID=0x08F8C603
+Column 5  Weight=1.0000 ID=0x54B805DE
+LastUsed=20261217
+
+[Docking][Data]
+DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=218,200 Size=1360,762 Split=Y
+  DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,546 Split=X
+    DockNode    ID=0x00000003 Parent=0x00000001 SizeRef=277,507 Split=Y
+      DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,296 Selected=0x3E5464B1
+      DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,248 Selected=0xBF1A71F8
+    DockNode    ID=0x00000004 Parent=0x00000001 SizeRef=985,507 Split=X
+      DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=844,507 CentralNode=1 Selected=0x0C95BDFC
+      DockNode  ID=0x00000008 Parent=0x00000004 SizeRef=656,507 Selected=0xDCD57E10
+  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,214 Selected=0x71431E2B
+

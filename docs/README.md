@@ -15,4 +15,7 @@ project progresses.
 | [architecture.md](architecture.md) | Developer documentation: code layout, crates, rules, tests | grows with the plan |
 | [manual-checks.md](manual-checks.md) | Checks a person does on the screen or with hardware | grows with the plan |
 
+The pictures in [images/](images/) are made by the emulator itself (`--frames`
+with `--screenshot`, see the manual, section 1) or taken from the screen.
+
 A planned document becomes a link in this table once it exists.

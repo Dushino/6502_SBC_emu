@@ -8,6 +8,11 @@ of 23 keys and a six-digit LED display.
 sbc-emu machines/KIM-1/kim1.cfg
 ```
 
+![The KIM-1 in the emulator: the display, the keypad, the disassembly and the memory](../../docs/images/kim-1.png)
+
+*A program loaded at `$0200`: the display shows the address and its first byte, `$18` (`CLC`).
+The panels are docked here; arrange them as you like.*
+
 ## Files
 
 | File | Contents |

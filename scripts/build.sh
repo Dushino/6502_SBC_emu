@@ -46,3 +46,5 @@ case ":$PATH:" in
         echo "(to run it as just  sbc-emu, see docs/development-setup.md, section 10)"
         ;;
 esac
+
+cp $destination/sbc-emu ~/local/bin

@@ -5,6 +5,8 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
+- [ ] Optional, the author: a screenshot of the Ex65C02SBC with the ESP32 connected in place
+      of `docs/images/ex65c02sbc.png` (made without it, so the BIOS waits at `KBD init..`)
 - [ ] Manual check UI-4 (peripheral windows) by the author
 - [ ] Manual check UI-5 (loading a program, power cycle) and SER-1 steps 5-7 by the author
 - [ ] Manual check UI-6 (VIA control lines) by the author
@@ -47,6 +49,10 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-17): pictures in the documentation, at least in `README.md`:
+      screenshots of the emulator running the KIM-1 and the Ex65C02SBC
+  Done: `docs/images/` (the Ex65C02SBC, the KIM-1, its display and keypad, the logic
+  analyser), shown in `README.md`, `machines/KIM-1/README.md` and the manual
 - [x] Requirement (author, 2026-12-16): the sliders react to the mouse wheel: up adds, down
       takes away
   Done: `panel::slider` (also owns the wheel, so the window does not scroll) for the scales
