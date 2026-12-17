@@ -581,25 +581,15 @@ impl Debugger {
                 EventKind::Bus(BusEvent { kind, address, .. }) => match kind {
                     BusEventKind::UnmappedRead => (
                         Event::UnmappedAccess,
-                        Detail::Access {
-                            kind: AccessKind::Read,
-                            address,
-                        },
+                        Detail::access(AccessKind::Read, address),
                     ),
                     BusEventKind::UnmappedWrite => (
                         Event::UnmappedAccess,
-                        Detail::Access {
-                            kind: AccessKind::Write,
-                            address,
-                        },
+                        Detail::access(AccessKind::Write, address),
                     ),
-                    BusEventKind::RomWrite => (
-                        Event::RomWrite,
-                        Detail::Access {
-                            kind: AccessKind::Write,
-                            address,
-                        },
-                    ),
+                    BusEventKind::RomWrite => {
+                        (Event::RomWrite, Detail::access(AccessKind::Write, address))
+                    }
                 },
                 EventKind::Device { item, warning } => {
                     let event = match warning.kind {

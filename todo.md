@@ -25,7 +25,9 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Requirements
 
-_Nothing pending._
+- [ ] Requirement (author, 2026-12-17): go through the manual checks UI-4 to UI-9, UI-11 to
+      UI-16 and UI-18 and turn what can be checked without a screen into automatic tests; a
+      short list of what needs a person or hardware stays for the author
 
 ## Environment
 
@@ -49,6 +51,13 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-17): the messages panel counts accesses of one instruction
+      to adjacent addresses in one message (`write to ROM at $F800-$F8FF`, ×256). Found with
+      the BIOS of the Ex65C02SBC: its `_setfont` copies nine pages instead of eight, and the
+      256 writes to ROM filled the panel (a mistake of the BIOS; the emulator reports it right)
+  Done: `Detail::Access` holds an `AddressRange`, `Messages::push` lets it grow by an access
+  of the same kind, event and PC next to it; the same for reads and writes of unmapped
+  addresses
 - [x] Requirement (author, 2026-12-17): pictures in the documentation, at least in `README.md`:
       screenshots of the emulator running the KIM-1 and the Ex65C02SBC
   Done: `docs/images/` (the Ex65C02SBC, the KIM-1, its display and keypad, the logic

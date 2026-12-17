@@ -466,8 +466,11 @@ columns, so a growing number does not shift the rest.
 ### 3.3 Messages panel
 
 The warnings and errors of the emulation (specification, section 9.3):
-cycle, PC with its label, the message, and how many times it happened (a
-loop repeating a warning counts it instead of filling the list). *Clear*
+cycle, PC with its label, the message, and how many times it happened. A
+loop repeating a warning counts it instead of filling the list, also when it
+goes on to the next address: a loop that writes a page of the ROM gives one
+row, `write to ROM at $F800-$F8FF` with `×256` and the cycle of the first
+write. *Clear*
 empties the list; it keeps the last 1000 messages.
 
 Under *Stops and warnings* every event can be set to write a message and to

@@ -17,6 +17,14 @@ impl AddressRange {
         (start <= end).then_some(Self { start, end })
     }
 
+    /// The range of the one address `address`.
+    pub fn single(address: u16) -> Self {
+        Self {
+            start: address,
+            end: address,
+        }
+    }
+
     /// The whole address space `$0000-$FFFF`.
     pub fn full() -> Self {
         Self {
@@ -43,6 +51,21 @@ impl AddressRange {
     /// Whether `address` lies in the range.
     pub fn contains(self, address: u16) -> bool {
         (self.start..=self.end).contains(&address)
+    }
+
+    /// The range with `address` added: itself if it contains it, longer by
+    /// one if `address` is next to its start or end, otherwise `None`.
+    /// `$FFFF` and `$0000` are not next to each other.
+    pub fn including(self, address: u16) -> Option<Self> {
+        if self.contains(address) {
+            Some(self)
+        } else if address.checked_add(1) == Some(self.start) {
+            Self::new(address, self.end)
+        } else if self.end.checked_add(1) == Some(address) {
+            Self::new(self.start, address)
+        } else {
+            None
+        }
     }
 
     /// Whether the two ranges share at least one address.
@@ -91,6 +114,26 @@ mod tests {
         assert!(r.contains(0x6800));
         assert!(r.contains(0x6FFF));
         assert!(!r.contains(0x7000));
+    }
+
+    #[test]
+    fn including_extends_by_a_neighbour_only() {
+        let r = range(0x8000, 0x80FF);
+        assert_eq!(r.including(0x8000), Some(r));
+        assert_eq!(r.including(0x80FF), Some(r));
+        assert_eq!(r.including(0x7FFF), Some(range(0x7FFF, 0x80FF)));
+        assert_eq!(r.including(0x8100), Some(range(0x8000, 0x8100)));
+        assert_eq!(r.including(0x7FFE), None);
+        assert_eq!(r.including(0x8101), None);
+        // The ends of the address space are not neighbours.
+        let last = AddressRange::single(0xFFFF);
+        assert_eq!(last.including(0x0000), None);
+        assert_eq!(last.including(0xFFFE), Some(range(0xFFFE, 0xFFFF)));
+        assert_eq!(AddressRange::single(0x0000).including(0xFFFF), None);
+        assert_eq!(
+            AddressRange::full().including(0),
+            Some(AddressRange::full())
+        );
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! breakpoints, interrupts, `WAI`/`STP` and process switching by banks.
 
 use super::*;
+use crate::address::AddressRange;
 use crate::bus::BusBuilder;
 use crate::cpu::CpuKind;
 use crate::formats::{Labels, Segment};
@@ -959,7 +960,33 @@ fn events_write_messages_by_default_without_stopping() {
     );
     let first = debugger.messages().iter().next().unwrap();
     assert_eq!(first.cycle, 7, "after the reset sequence");
-    assert_eq!(first.address(), Some(0x9000));
+    assert_eq!(first.addresses(), Some(AddressRange::single(0x9000)));
+}
+
+/// A loop like the one of a BIOS that copies a page too many.
+///
+/// ```text
+/// F000  A2 00     LDX #$00
+/// F002  9D 00 F8  STA $F800,X
+/// F005  E8        INX
+/// F006  D0 FA     BNE $F002
+/// F008  DB        STP
+/// ```
+#[test]
+fn a_loop_writing_to_a_page_of_rom_writes_one_message() {
+    let code = [0xA2, 0x00, 0x9D, 0x00, 0xF8, 0xE8, 0xD0, 0xFA, 0xDB];
+    let mut machine = rom_machine(&code, None);
+    let mut debugger = Debugger::new();
+    debugger.start(Command::Run, &machine);
+    debugger.run(&mut machine, 10_000);
+    assert_eq!(
+        texts(&debugger),
+        [
+            "$F002 write to ROM at $F800-$F8FF",
+            "$F008 STP: the CPU is stopped until reset",
+        ]
+    );
+    assert_eq!(debugger.messages().iter().next().unwrap().count, 256);
 }
 
 #[test]

@@ -837,7 +837,9 @@ and whether it stops (the invalid opcode always does both). Bus events
 `Machine::take_events`; the device warning's text is prefixed by the
 device's name and range. `Messages` keeps the last 1000 `Message`s
 (event, PC, first and last cycle, count, `Detail`); a message equal in
-event, PC and details to one of the last eight is counted there instead.
+event, PC and details to one of the last eight is counted there instead,
+and so is an access next to the addresses of that message, which grow by it
+(`Detail::including`, `AddressRange::including`).
 `collect_events` turns events that happened outside `run` into messages.
 The pattern generator's events (`EventKind::Generator`) become
 `GeneratorBreak`, `GeneratorError` and `GeneratorDrivesOutput`, with the

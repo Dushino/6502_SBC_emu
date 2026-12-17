@@ -172,10 +172,7 @@ mod tests {
     #[test]
     fn rows_show_cycle_pc_text_and_repeats() {
         let mut messages = Messages::default();
-        let detail = Detail::Access {
-            kind: AccessKind::Write,
-            address: 0xF800,
-        };
+        let detail = Detail::access(AccessKind::Write, 0xF800);
         messages.push(Event::RomWrite, 0x8524, 1_234_567, detail.clone());
         messages.push(Event::RomWrite, 0x8524, 1_234_600, detail);
         messages.push(Event::Stp, 0x8600, 2_000_000, Detail::None);

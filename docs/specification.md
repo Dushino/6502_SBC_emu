@@ -691,8 +691,10 @@ the cycle count.
   writes no message by default). A stop comes after the instruction that
   caused the event, and its message is always written.
 - A message repeated by a loop (same event, PC and address) is counted in
-  the earlier message instead of filling the list. The list keeps the last
-  1000 messages.
+  the earlier message instead of filling the list. Accesses of one
+  instruction to adjacent addresses (a loop going through them) are one
+  message too, with the range: `write to ROM at $F800-$F8FF`. The list
+  keeps the last 1000 messages.
 
 ### 9.4 Labels
 
