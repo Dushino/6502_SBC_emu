@@ -361,7 +361,7 @@ pub fn reload_needed(old: &FontSettings, new: &FontSettings) -> bool {
 
 /// Sizes the style for the font of `settings`, starting from `base` (the
 /// style for the built-in font at its size).
-fn size_style(imgui: &mut Context, base: &Style, settings: &FontSettings) {
+pub fn size_style(imgui: &mut Context, base: &Style, settings: &FontSettings) {
     let style = imgui.style_mut();
     *style = base.clone();
     style.scale_all_sizes(settings.scale());
@@ -373,7 +373,7 @@ fn size_style(imgui: &mut Context, base: &Style, settings: &FontSettings) {
 /// the built-in font at its size). The built-in font is the bitmap one at
 /// its own size, a scalable version of it at other sizes. A font file that
 /// cannot be loaded gives the built-in font and an error.
-fn load_font(
+pub fn load_font(
     imgui: &mut Context,
     base: &Style,
     current: Option<FontId>,

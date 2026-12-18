@@ -7,8 +7,8 @@ The order in which the emulator is built. It implements the
 **Status:** agreed with the author, December 2026; steps 1-24 done
 (16 December 2026). Phase 7 (logic analyser and pattern generator, steps
 25-28) was added on the author's request and is done too, and so is phase 8
-(peripherals on the pins of other devices, steps 29-32). Phase 9 (the manual
-checks made automatic, steps 33-38) is in progress. Progress is shown in the
+(peripherals on the pins of other devices, steps 29-32), and phase 9 (the
+manual checks made automatic, steps 33-38). Progress is shown in the
 [overview](#overview); other work goes on with the items of
 [todo.md](../todo.md).
 
@@ -81,7 +81,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 35 | Automatic checks UI-11, UI-12 | A9, A10 | done |
 | 36 | Automatic checks UI-13, UI-14 | A9, A10 | done |
 | 37 | Automatic checks UI-15, UI-16, UI-18; the list left for the author | A9, A10 | done |
-| 38 | Automatic checks UI-10 and the rest of UI-3 | A9, A10 | planned |
+| 38 | Automatic checks UI-10 and the rest of UI-3 | A9, A10 | done |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -635,6 +635,18 @@ one it records all the time, which the check now says.
 ### Step 38: Automatic checks UI-10 and the rest of UI-3
 
 The font window and the steps of the debugger panels not run yet.
+
+Done: the robot draws with the font of the program as the platform does
+(`platform::load_font` and `size_style`, now public): its context loads the
+font explicitly and builds the atlas again after a new one; it reads the
+font from a file of settings of its own (`Robot::start_with_settings`) and
+tells the size of a character (`cell`) and of the picture of one
+(`glyph_size`: two fonts of one size differ in it). It waits two frames
+before a key and after typing (a field takes the focus back, and its list
+shows, some frames later). `main_window/checks/` with `ui3_debugger_panels`
+and `ui10_font`, all their steps (the font one needs a monospaced font of
+the system for steps 2-6). The robot found a bug, fixed (`todo.md`): Enter
+in the memory panel did not go on with the next byte.
 
 ## Later
 

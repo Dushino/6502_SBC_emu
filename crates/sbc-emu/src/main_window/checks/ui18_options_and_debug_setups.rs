@@ -162,9 +162,12 @@ fn ui18_options_and_debug_setups() {
     assert_eq!(size(&robot), first + 1);
     robot.scroll_at(slider, -1.0);
     assert_eq!(size(&robot), first);
+    // At the same size again: the window has not scrolled (the size of the
+    // font moves its contents).
+    robot.frame();
+    assert_eq!(robot.find_exact("Size (pixels)").min, label.min);
     robot.scroll_at(slider, -100.0);
     assert_eq!(size(&robot), MIN_FONT_SIZE);
-    assert_eq!(robot.find_exact("Size (pixels)").min, label.min);
 }
 
 /// The points of step 2, added in the breakpoints panel.

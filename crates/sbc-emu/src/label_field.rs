@@ -432,6 +432,59 @@ mod tests {
         assert_eq!(list, None, "the list is closed");
     }
 
+    #[test]
+    fn enter_after_a_click_on_the_list_is_taken_by_the_field() {
+        let _lock = imgui_lock();
+        let mut context = headless_context();
+        let labels = labels(&[("main", 0x84FE)]);
+        let mut field = LabelField::default();
+        // A frame as a panel draws the field: a label clicked in the list
+        // gives the field the focus back. Returns whether Enter was pressed
+        // in the field, and where the list is.
+        let step = |context: &mut Context, field: &mut LabelField| {
+            let ui = context.frame();
+            let mut result = (false, None);
+            ui.window("test")
+                .position([0.0, 0.0], Condition::Always)
+                .size([400.0, 300.0], Condition::Always)
+                .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_MOVE | WindowFlags::NO_RESIZE)
+                .build(|| {
+                    let entered = field.input(ui, &labels, "##field", "Go to", 160.0);
+                    if field.draw_list(ui) {
+                        field.focus();
+                    }
+                    result = (entered, field.open.then(|| ui.item_rect_min()));
+                });
+            let _ = context.render_legacy();
+            result
+        };
+        step(&mut context, &mut field);
+        let mouse = |context: &mut Context, field: &mut LabelField, at: [f32; 2]| {
+            context.io_mut().add_mouse_pos_event(at);
+            step(context, field);
+            for down in [true, false] {
+                context
+                    .io_mut()
+                    .add_mouse_button_event(MouseButton::Left, down);
+                step(context, field);
+            }
+        };
+        mouse(&mut context, &mut field, [40.0, 15.0]);
+        context.io_mut().add_input_characters_utf8("ma");
+        step(&mut context, &mut field);
+        let list = step(&mut context, &mut field).1.expect("the list is shown");
+        mouse(&mut context, &mut field, [list[0] + 30.0, list[1] + 15.0]);
+        assert_eq!(field.text, "main");
+        for _ in 0..3 {
+            step(&mut context, &mut field);
+        }
+        context.io_mut().add_key_event(Key::Enter, true);
+        let (entered, _) = step(&mut context, &mut field);
+        context.io_mut().add_key_event(Key::Enter, false);
+        let (later, _) = step(&mut context, &mut field);
+        assert!(entered || later, "Enter is the field's");
+    }
+
     /// A key pressed and released, over two frames.
     fn press(context: &mut Context, field: &mut LabelField, labels: &Labels, key: Key) {
         context.io_mut().add_key_event(key, true);

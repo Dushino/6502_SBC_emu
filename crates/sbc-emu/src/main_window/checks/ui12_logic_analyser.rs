@@ -37,6 +37,16 @@ fn bars_and_edges(robot: &Robot, rect: [f32; 4]) -> (Vec<f32>, Vec<f32>) {
     )
 }
 
+/// Where the pulses of the lane `rect` are, from the left: a pulse is a
+/// bar, or two edges in neighbouring pixels.
+fn pulses(robot: &Robot, rect: [f32; 4]) -> Vec<f32> {
+    let (bars, edges) = bars_and_edges(robot, rect);
+    let mut pulses: Vec<f32> = bars.iter().chain(&edges).copied().collect();
+    pulses.sort_by(f32::total_cmp);
+    pulses.dedup_by(|a, b| (*a - *b).abs() <= 2.0);
+    pulses
+}
+
 /// Zooms in with the mouse wheel on the pulse of the lane `rect` at `x`
 /// until its two edges are at least `width` pixels apart; their places.
 fn zoom_on_pulse(robot: &mut Robot, rect: [f32; 4], mut x: f32, width: f32) -> [f32; 2] {
@@ -104,7 +114,7 @@ fn ui12_logic_analyser() {
     robot.key(Key::F6);
     robot.click("Fit");
     let irq_lane = lane(&robot, "IRQ VIA $8000");
-    let (bars, _) = bars_and_edges(&robot, irq_lane);
+    let bars = pulses(&robot, irq_lane);
     assert!(bars.len() >= 3, "{bars:?}");
     let gaps: Vec<f32> = bars.windows(2).map(|pair| pair[1] - pair[0]).collect();
     assert!(
@@ -131,12 +141,20 @@ fn ui12_logic_analyser() {
     // 4. Cursors A and B at two pulses next to each other: 10 ms apart, as
     //    exactly as a pixel of the whole recording shows.
     robot.click("Fit");
-    let (bars, _) = bars_and_edges(&robot, irq_lane);
+    let bars = pulses(&robot, irq_lane);
     robot.click_at([bars[1], y]);
     robot.click_holding(&[Key::ModShift], [bars[2], y]);
+    // As exactly as a pixel of the whole recording (some thousand cycles).
     let span = number_after(&robot, "B - A: ");
-    assert!((span - 61_250).abs() < 2_000, "{span}");
-    robot.expect(&["cycles (+10."]);
+    assert!((span - 61_250).abs() < 3_000, "{span}");
+    let text = robot.find("B - A: ").text;
+    let ms: f32 = text[text.find("cycles (+").unwrap() + "cycles (+".len()..]
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((ms - 10.0).abs() < 0.5, "{text}");
 
     // 5. The lane selected, Edge > moves cursor A to its next changes: a
     //    pulse is 19 cycles, the timer ticks every 61 250 cycles.
@@ -195,7 +213,7 @@ fn ui12_logic_analyser() {
     robot.key(Key::F6);
     robot.click("Fit");
     let irq_lane = lane(&robot, "IRQ VIA $8000");
-    let (bars, _) = bars_and_edges(&robot, irq_lane);
+    let bars = pulses(&robot, irq_lane);
     let [_, rise] = zoom_on_pulse(&mut robot, irq_lane, bars[bars.len() - 2], 30.0);
     robot.scroll_at([rise, y], 10.0);
     let registers = lane(&robot, "Registers VIA");

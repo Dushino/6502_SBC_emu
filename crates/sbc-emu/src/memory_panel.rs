@@ -219,7 +219,11 @@ fn draw_rows(
                 ui.same_line_with_spacing(0.0, panel::px(ui, if column == 8 { 12.0 } else { 6.0 }));
                 match editing {
                     Some(edit) if edit.cell == address => {
-                        match panel::edit_field(ui, "byte", edit, cell_width + panel::px(ui, 8.0)) {
+                        // An ID of its own: after Enter the next byte is
+                        // edited in the same frame, and with the ID of the
+                        // field before it would count as deactivated.
+                        let id = format!("byte {address:04X}");
+                        match panel::edit_field(ui, &id, edit, cell_width + panel::px(ui, 8.0)) {
                             Input::Typing => {}
                             Input::Cancelled => *editing = None,
                             Input::Done => {

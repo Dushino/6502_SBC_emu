@@ -175,9 +175,11 @@ impl Default for DisassemblyPanel {
     }
 }
 
-const BREAKPOINT_COLOR: ImColor32 = ImColor32::from_rgba(230, 60, 60, 255);
+/// The mark of a breakpoint.
+pub const BREAKPOINT_COLOR: ImColor32 = ImColor32::from_rgba(230, 60, 60, 255);
 const DISABLED_COLOR: ImColor32 = ImColor32::from_rgba(150, 110, 110, 255);
-const PC_COLOR: [f32; 4] = [1.0, 0.85, 0.3, 1.0];
+/// The colour of the line of the PC.
+pub const PC_COLOR: [f32; 4] = [1.0, 0.85, 0.3, 1.0];
 const LABEL_COLOR: [f32; 4] = [0.5, 0.8, 1.0, 1.0];
 
 impl DisassemblyPanel {

@@ -21,17 +21,19 @@ use std::rc::Rc;
 use std::sync::MutexGuard;
 use std::time::Duration;
 
-use dear_imgui_rs::{ConfigFlags, Context, DrawCmd, Key, MouseButton, StyleColor};
+use dear_imgui_rs::{ConfigFlags, Context, DrawCmd, FontId, Key, MouseButton, Style, StyleColor};
 use sbc_core::config::{DiskFiles, StartupOptions, power_on};
 use sbc_core::serial::NoSerialPorts;
 
 use super::{Clock, MainWindow};
+use crate::font_window::FontWindow;
+use crate::fonts::FontSettings;
 use crate::layout::LayoutFile;
-use crate::platform;
+use crate::platform::{self, App};
 use crate::port_view::{INPUT_COLOR_HIGH, LOW_COLOR, OUTPUT_COLOR};
 use crate::port_window::{KNOB_COLOR, LED_OFF_COLOR, LED_ON_COLOR, OFF_COLOR, ON_COLOR};
 use crate::session::Session;
-use crate::test_support::{headless_context, imgui_lock};
+use crate::test_support::imgui_lock;
 
 /// The size of the main window, as at the first start of the emulator.
 const DISPLAY_SIZE: [f32; 2] = [1280.0, 800.0];
@@ -256,7 +258,29 @@ pub struct Robot {
     pub open: bool,
     /// The layout the emulator started with.
     saved: LayoutFile,
+    /// The font drawn with, what it is loaded from, the style without it,
+    /// and the file of the settings of the program (as `~/.config/sbc-emu/
+    /// settings`), if any.
+    font: FontId,
+    loaded: FontSettings,
+    base_style: Style,
+    settings: Option<PathBuf>,
+    /// The size of a character in the last frame, and of the picture of
+    /// each character of the sample.
+    cell: [f32; 2],
+    glyphs: HashMap<char, [f32; 2]>,
     _lock: MutexGuard<'static, ()>,
+}
+
+/// Builds the font atlas again after a font was loaded: the context without
+/// a window has a renderer of the old kind, which takes all glyphs at once
+/// (the platform's renderer takes new glyphs while drawing).
+fn build_atlas(context: &mut Context) {
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .expect("the font atlas")
+        .build();
 }
 
 /// A file of the test data of `sbc-emu` (`crates/sbc-emu/tests/data/…`).
@@ -283,20 +307,62 @@ impl Robot {
             loads: Vec::new(),
             labels: Vec::new(),
         };
-        Self::start_with(startup, &LayoutFile::default())
+        Self::start_with(startup, &LayoutFile::default(), None)
     }
 
-    /// Starts the emulator with `startup` and the layout `saved` (as read
-    /// from the file next to the configuration); draws the first frames.
-    pub fn start_with(startup: StartupOptions, saved: &LayoutFile) -> Self {
+    /// Starts the emulator with the configuration `config` and `settings`
+    /// as the file of the settings of the program (the font).
+    pub fn start_with_settings(config: impl Into<PathBuf>, settings: &Path) -> Self {
+        let startup = StartupOptions {
+            config: config.into(),
+            loads: Vec::new(),
+            labels: Vec::new(),
+        };
+        Self::start_with(
+            startup,
+            &LayoutFile::default(),
+            Some(settings.to_path_buf()),
+        )
+    }
+
+    /// Starts the emulator with `startup`, the layout `saved` (as read from
+    /// the file next to the configuration) and the file of the settings of
+    /// the program `settings` (without it, the built-in font and nothing
+    /// saved); draws the first frames.
+    pub fn start_with(
+        startup: StartupOptions,
+        saved: &LayoutFile,
+        settings: Option<PathBuf>,
+    ) -> Self {
         let lock = imgui_lock();
         let setup = power_on(&startup, &DiskFiles, &NoSerialPorts)
             .unwrap_or_else(|error| panic!("{}: {error}", startup.config.display()));
-        let mut context = headless_context();
+        // A context without a window, as `headless_context`, but with the
+        // font loaded as the platform loads it (Dear ImGui would add its
+        // default font for the size of the display at the first build).
+        let mut context = Context::create();
+        context
+            .set_ini_filename::<PathBuf>(None)
+            .expect("no ini file");
+        context.io_mut().set_delta_time(1.0 / 60.0);
         context.io_mut().set_display_size(DISPLAY_SIZE);
         let flags = context.io().config_flags() | ConfigFlags::DOCKING_ENABLE;
         context.io_mut().set_config_flags(flags);
         platform::apply_style(context.style_mut());
+        // The font as the platform loads it.
+        let base_style = context.style().clone();
+        let font_settings = settings
+            .as_ref()
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .map(|text| FontSettings::parse(&text))
+            .unwrap_or_default();
+        let (font, font_result) =
+            platform::load_font(&mut context, &base_style, None, &font_settings);
+        build_atlas(&mut context);
+        let loaded = FontSettings {
+            file: font_settings.file.clone().filter(|_| font_result.is_ok()),
+            size: font_settings.size,
+        };
         if !saved.imgui.is_empty() {
             context.load_ini_settings(&saved.imgui);
         }
@@ -313,6 +379,10 @@ impl Robot {
             !saved.imgui.trim().is_empty(),
         );
         window.restore(saved, &layout_dir);
+        window.font_window = FontWindow::new(font_settings.clone());
+        window.settings_path.clone_from(&settings);
+        window.saved_font = font_settings;
+        window.font_loaded(font_result);
         let mut robot = Self {
             context,
             window,
@@ -321,6 +391,12 @@ impl Robot {
             triangles: Vec::new(),
             open: true,
             saved: saved.clone(),
+            font,
+            loaded,
+            base_style,
+            settings,
+            cell: [0.0, 0.0],
+            glyphs: HashMap::new(),
             _lock: lock,
         };
         // The layout is applied in the first frame, the panels show in the
@@ -344,9 +420,10 @@ impl Robot {
             .window
             .layout_file(imgui, None, &self.saved, &layout_dir);
         let text = file.to_text("robot.cfg");
+        let settings = self.settings.take();
         // Dear ImGui allows one context at a time: this one goes first.
         drop(self);
-        Self::start_with(startup, &LayoutFile::parse(&text))
+        Self::start_with(startup, &LayoutFile::parse(&text), settings)
     }
 
     /// The session of the window.
@@ -371,6 +448,9 @@ impl Robot {
         self.time.set(self.time.get() + FRAME_TIME);
         let sample = sample_chars();
         let ui = self.context.frame();
+        // The sample and the window in the chosen font, at the size of the
+        // style (as the platform draws).
+        let font = ui.push_font_with_size(Some(self.font), 0.0);
         let [char_width, line_height] = ui.calc_text_size("0");
         let background = ui.get_background_draw_list();
         for (index, char) in sample.iter().enumerate() {
@@ -379,11 +459,45 @@ impl Robot {
         drop(background);
         // SAFETY: no OpenGL is given.
         self.open = unsafe { self.window.draw(ui, None) };
+        drop(font);
         let frame = self.context.render_legacy();
         let cell = [char_width, line_height];
-        let (texts, triangles) = read_frame(frame.draw_data(), &sample, cell);
+        let (texts, triangles, glyphs) = read_frame(frame.draw_data(), &sample, cell);
+        drop(frame);
         self.texts = texts;
         self.triangles = triangles;
+        self.glyphs = glyphs;
+        self.cell = cell;
+        // Between frames the font may change, as on the platform.
+        if let Some(request) = self.window.font_request() {
+            if platform::reload_needed(&self.loaded, &request) {
+                let (font, result) = platform::load_font(
+                    &mut self.context,
+                    &self.base_style,
+                    Some(self.font),
+                    &request,
+                );
+                build_atlas(&mut self.context);
+                self.font = font;
+                self.loaded.file = request.file.clone().filter(|_| result.is_ok());
+                self.window.font_loaded(result);
+            } else {
+                platform::size_style(&mut self.context, &self.base_style, &request);
+            }
+            self.loaded.size = request.size;
+        }
+    }
+
+    /// The size of a character (its width and the height of a line) in the
+    /// last frame.
+    pub fn cell(&self) -> [f32; 2] {
+        self.cell
+    }
+
+    /// The size of the picture of `char` in the font of the last frame (it
+    /// tells one font from another of the same size).
+    pub fn glyph_size(&self, char: char) -> [f32; 2] {
+        self.glyphs[&char]
     }
 
     /// Draws `count` frames.
@@ -843,13 +957,13 @@ impl Robot {
         self.frame();
     }
 
-    /// Types `text` into the field that has the keyboard focus, and draws a
-    /// frame.
+    /// Types `text` into the field that has the keyboard focus, and draws
+    /// two frames (a list the field opens shows in the second).
     pub fn type_text(&mut self, text: &str) {
         for char in text.chars() {
             self.context.io_mut().add_input_character(char);
         }
-        self.frame();
+        self.frames(2);
     }
 
     /// Clicks the text `text` (see [`Robot::place_of`]).
@@ -1036,10 +1150,12 @@ impl Robot {
     }
 
     /// Presses and releases `key`, with `modifiers` held (`Key::ModCtrl`,
-    /// `Key::ModShift`). A person presses the next key a few frames later:
-    /// e.g. a field that takes the focus back after Enter gets it only in
-    /// the next frame.
+    /// `Key::ModShift`). A person presses a key a few frames after what was
+    /// done before, and the next one a few frames later: a field that takes
+    /// the focus back (after Enter, after a click on its list) has it only
+    /// some frames later.
     pub fn key_with(&mut self, modifiers: &[Key], key: Key) {
+        self.frames(2);
         for &modifier in modifiers {
             self.context.io_mut().add_key_event(modifier, true);
         }
@@ -1077,7 +1193,7 @@ fn read_frame(
     data: &dear_imgui_rs::DrawData,
     sample: &[char],
     cell: [f32; 2],
-) -> (Vec<Text>, Vec<Triangle>) {
+) -> (Vec<Text>, Vec<Triangle>, HashMap<char, [f32; 2]>) {
     let key = |a: [f32; 2], b: [f32; 2]| {
         [
             a[0].to_bits(),
@@ -1100,6 +1216,7 @@ fn read_frame(
         .position(|list| is_sample(list.vtx_buffer()))
         .expect("the characters of the font are drawn");
     let mut chars: HashMap<[u32; 4], (char, [f32; 2])> = HashMap::new();
+    let mut sizes = HashMap::new();
     if let Some(list) = data.draw_lists().nth(sample_list) {
         for quad in list.vtx_buffer().chunks(4) {
             let Some(index) = sample_index(quad[0].pos) else {
@@ -1110,6 +1227,13 @@ fn read_frame(
             chars
                 .entry(key(quad[0].uv, quad[2].uv))
                 .or_insert((sample[index], offset));
+            sizes.insert(
+                sample[index],
+                [
+                    quad[2].pos[0] - quad[0].pos[0],
+                    quad[2].pos[1] - quad[0].pos[1],
+                ],
+            );
         }
     }
     let mut texts = Vec::new();
@@ -1179,7 +1303,7 @@ fn read_frame(
             }
         }
     }
-    (texts, triangles)
+    (texts, triangles, sizes)
 }
 
 /// The texts of a list of characters in the order drawn: a text goes on

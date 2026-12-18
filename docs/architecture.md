@@ -103,7 +103,7 @@ SER-1).
 | `fonts.rs` | The font settings of the program (`FontSettings`, file `~/.config/sbc-emu/settings`) and the monospaced fonts of the system (`fc-list`, `parse_fc_list`: the regular cut of each family, a static file rather than a variable one) |
 | `font_window.rs` | *View → Font...*: the list, the size, a preview; a change is a request to the platform, saved by the main window |
 | `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar, the window of a failed power cycle; `run` starts it from the command line, `restore` takes over the saved layout and `layout_file` makes the one to save (both also for the test robot); `draw` draws a frame with or without OpenGL (without it the VGA window keeps the place of its picture empty); the time comes from a `Clock`: real time, or in tests a time the test sets (`Clock::Set`, which within one frame at maximum speed lets 1 ms pass per reading, so the frame ends) |
-| `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan steps 33-37) |
+| `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan steps 33-38) |
 | `main_window/checks/` | Tests only: the manual checks done by the robot, one module and one test per check (`ui6_via_control_lines`, …), the steps numbered as in [manual-checks.md](manual-checks.md); `mod.rs`: `ports_copy` (the test machine of UI-7 with more lines, in a temporary directory), `enlarge_bottom` |
 | `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the maximum speed switch; `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar; `power_cycle`, `load_program` |
 | `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts |
@@ -1187,12 +1187,16 @@ is sound.
 
 `Robot::start(config)` powers the machine on from its configuration (with
 `DiskFiles`, no serial devices) and opens the `MainWindow` in a Dear ImGui
-context without a window (1280 × 800, docking, the style of the program,
-the built-in font), as `sbc-emu <config>` the first time
-(`Robot::start_with` takes a saved `LayoutFile` too). Every `frame` moves
-the clock by 1/60 s, so the machine runs the cycles of that time, and draws
-the whole window without OpenGL. Nothing is written: `restart` closes the
-emulator and starts it again with the layout it would have saved
+context without a window (1280 × 800, docking, the style of the program),
+as `sbc-emu <config>` the first time (`Robot::start_with` takes a saved
+`LayoutFile` too). The context loads its font as the platform does
+(`platform::load_font`), and the robot takes a new font the window asks
+for between frames (building the atlas again, as its renderer is of the
+old kind); `Robot::start_with_settings` reads the font from a file of
+settings of its own, which the window then writes. Every `frame` moves the
+clock by 1/60 s, so the machine runs the cycles of that time, and draws the
+whole window without OpenGL. Nothing is written but that file: `restart`
+closes the emulator and starts it again with the layout it would have saved
 (`MainWindow::layout_file` and the settings of Dear ImGui, through the text
 of the layout file), without a file.
 
@@ -1221,7 +1225,9 @@ of the layout file), without a file.
   bars of a waveform; `dot` tells the level of a pin by the colour of the
   dot under its name, `switch` and `led` the state of a switch of `PORT_IN`
   (colour and knob) and of an LED of `PORT_OUT`, `ticked` a check box by its
-  check mark.
+  check mark. `cell` is the size of a character of the last frame,
+  `glyph_size` the size of the picture of one (two fonts of one size differ
+  in it).
 - **Doing.** `click` (an item: a part of a text two spaces or more from the
   rest, else the text containing it; fails if not unique), `click_near`,
   `click_tab` (a text on the colour of a tab; its label may be cut short),
@@ -1233,9 +1239,11 @@ of the layout file), without a file.
   (modifiers), `key_down` and `key_up` (a key held), `type_text`, `resize`
   (the main window), `wait`. Like a person, the robot looks a moment after
   doing: a click draws two frames after the release (a window opened by it
-  shows in the second), a key three after its release (a field that takes
-  the focus back after Enter has it only in the next frame), `hover_at` one
-  more (a tooltip shows in the second frame). The events go straight into
+  shows in the second), a key two before it is pressed and three after its
+  release (a field that takes the focus back, after Enter or after a click
+  on its list, has it only some frames later), typing two (a list the field
+  opens shows in the second), `hover_at` one more (a tooltip shows in the
+  second frame). The events go straight into
   Dear ImGui: SDL, X11 and the window manager are not tested (desktop
   windows, the focus of the window manager stay manual).
 - **Limits.** The robot does not see the picture of the VGA window (a test

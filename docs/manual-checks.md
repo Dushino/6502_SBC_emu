@@ -11,7 +11,7 @@ after changes to the user interface, and all of them before a release.
 | --- | --- | --- |
 | [UI-1](#ui-1-user-interface-libraries-plan-step-2) | SDL, OpenGL, Dear ImGui docking and desktop windows | 2026-12-15, passed |
 | [UI-2](#ui-2-main-window-plan-step-16) | Main window, run control, layout | 2026-12-16, passed after fixes |
-| [UI-3](#ui-3-debugger-panels-plan-step-17) | Debugger panels | 2026-12-16, partly run |
+| [UI-3](#ui-3-debugger-panels-plan-step-17) | Debugger panels | automatic (plan step 38) |
 | [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | steps 2 and 4 not run yet; the rest automatic (plan step 34) |
 | [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | automatic (plan step 34) |
 | [UI-6](#ui-6-via-control-lines-plan-step-21) | VIA control lines | automatic (plan step 33) |
@@ -19,7 +19,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | automatic (plan step 33) |
 | [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | automatic (plan step 33) |
 | [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
-| [UI-10](#ui-10-font) | Font and its size | not run yet |
+| [UI-10](#ui-10-font) | Font and its size | automatic (plan step 38) |
 | [UI-11](#ui-11-pin-points) | Pin points | step 13 not run yet; the rest automatic (plan step 35) |
 | [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | steps 2, 11, 12, 15 not run yet; the rest automatic (plan step 35) |
 | [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | automatic (plan step 36) |
@@ -49,9 +49,6 @@ programs or hardware:
 | The KIM-1 with its ROMs (UI-17) | all | 10 min |
 | The program as one file (BUILD-1) | 4, 5 | 5 min |
 | The ESP32 (SER-1, BIOS-1) | SER-1 4-7, BIOS-1 all | 15 min |
-
-UI-3 (debugger panels) and UI-10 (font) are still to be made automatic
-(plan step 38).
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -124,43 +121,16 @@ Results of the last run:
 
 ## UI-3: Debugger panels (plan step 17)
 
-Start the test machine as for UI-2 and choose *View → Reset layout* first
-(a layout saved by an older version does not dock the new panels):
-
-```bash
-cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
-```
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | Look at the window | *Registers* and *Stack* on the left, *Disassembly* in the middle, *Memory* on the right, *Breakpoints, Trace, Messages* as tabs at the bottom |
-| 2 | Look at *Disassembly* while running | The code around the PC with labels (`main:`, `check:`), the PC line marked `>` and highlighted |
-| 3 | Press F6, then F11 a few times | The `>` line moves; *Registers* and *Trace* follow each step |
-| 4 | Click a register value, type `55`, press Enter | The register shows `55` |
-| 5 | Click the flag `C` | It toggles |
-| 6 | In *Disassembly* click the left margin of a line | A red dot appears; click again: it goes away |
-| 7 | *Go to* `irq`, select the first line under `irq:`, press F9, then F5 | The program stops there within 10 ms (the timer interrupt); the status bar says `Paused: breakpoint at $852D irq`; press F9 again to remove it |
-| 8 | Right-click a line → *Run to cursor* | The program runs to that line |
-| 9 | *Memory*: type `RX_BUF` into *Go to*, press Enter | The view jumps to `$500E` |
-| 10 | While paused, click a byte in `$0300`, type `AB`, press Enter, type `CD`, Enter | `$0300` is `AB`, `$0301` is `CD`; the *Messages* panel stays empty |
-| 11 | Try to change a byte at `$8400` | It is grey and cannot be clicked |
-| 12 | *Memory*: choose `Bank 1`, go to `$0300` | `$0300` shows `B1` (the marker the test program wrote into bank 1); in the *CPU view* it shows bank 0 |
-| 13 | *Breakpoints*: add a watchpoint `TICKS`, kind *write*, press F5 | The program stops after the instruction that wrote the tick counter |
-| 14 | *Registers*: press *Reset* of the stopwatch, press F5, stop at the watchpoint again | The stopwatch shows about 61 250 cycles = 10 000 µs (one tick of the 100 Hz timer) |
-| 15 | Look at *Stack* | `S>` at the position of S; the bytes above it are white |
-| 16 | Scroll the disassembly with the mouse wheel; tick *Follow PC* | It scrolls; with *Follow PC* the PC comes back into view |
-| 17 | *Disassembly*: type `ac` into *Go to* | A list under the field: `acia_write $851F`, `@acia $853F` (added 2026-12-16) |
-| 18 | Click `acia_write` | The view goes to `$851F`, the list closes |
-| 19 | Type `c` | No list (one character finds only a label named `c`) |
-| 20 | *Breakpoints*: type `IR`, press Down, Enter | Down highlights `irq` in the list; Enter takes it and adds the breakpoint at `irq` |
-| 20a | Type `ma`, click `main` in the list, press Enter | The click puts `main` into the field (the cursor stays there); Enter adds the breakpoint |
-| 21 | *Memory*: type `rx_buf`, press Enter | The view jumps to `$500E` (`RX_BUF`; the case does not matter) |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| 2026-12-16 | Xubuntu 26.04.1 LTS (author) | not all steps run; what was tried looks good |
+All steps are done by the test robot (plan step 38): the test
+`ui3_debugger_panels` in `crates/sbc-emu/src/main_window/checks/`, which
+starts the G3 test machine, checks the places of the panels and the PC line
+of the disassembly, steps, changes a register and a flag, sets and removes
+breakpoints (by the margin, F9, run to cursor), goes to labels in the
+memory panel, edits RAM (two bytes after one another; ROM cannot be),
+compares the banks, stops at a watchpoint and measures a tick with the
+stopwatch, reads the stack, scrolls the disassembly, and chooses labels
+from the list of a field by a part of their name. Run it alone with `cargo
+test -p sbc-emu ui3_debugger_panels`.
 
 ## UI-4: Peripheral windows (plan step 18)
 
@@ -262,22 +232,15 @@ Results of the last run:
 
 ## UI-10: Font
 
-Start the test machine as for UI-2.
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | *View → Font...* | A window with `Built-in (ProggyClean)` selected and the monospaced fonts of the system (e.g. `DejaVu Sans Mono`, `Liberation Mono`, `Noto Mono`), `Size (pixels)` 13 and three preview lines |
-| 2 | Click `DejaVu Sans Mono` | The whole window changes to that font at once; `µs × ±` in the preview are shown |
-| 3 | Move the size to 18 | Texts, fields, buttons, table columns (*Messages*, *Trace*, *Breakpoints*) and the pins of the VIA window grow; nothing overlaps |
-| 4 | Close the emulator, start it again | DejaVu Sans Mono at 18 px; `~/.config/sbc-emu/settings` holds `font=…DejaVuSansMono.ttf` and `font_size=18` |
-| 5 | Start another configuration (e.g. `crates/sbc-emu/tests/data/ports/ports.cfg`) | The same font: it holds for the whole program |
-| 6 | *View → Font...*, *Default* | Back to the built-in font at 13 px |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 38): the test `ui10_font`
+in `crates/sbc-emu/src/main_window/checks/`, which starts the G3 test
+machine with a file of settings of its own (in a temporary directory),
+chooses a monospaced font of the system (DejaVu Sans Mono if there is one;
+without any, steps 2-6 are left out), checks the preview and that the font
+changes at once, sets 18 pixels and checks that the pins of the VIA and the
+headings of *Messages* and *Trace* do not overlap, starts again, starts
+another configuration, and goes back to the default. Run it alone with
+`cargo test -p sbc-emu ui10_font`.
 
 ## UI-11: Pin points
 

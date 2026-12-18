@@ -18,16 +18,6 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Requirements
 
-- [ ] Requirement (author, 2026-12-17): go through the manual checks UI-4 to UI-9, UI-11 to
-      UI-16 and UI-18 and turn what can be checked without a screen into automatic tests; a
-      short list of what needs a person or hardware stays for the author. Decided by the
-      author (2026-12-17): plan phase 9, steps 33-38 (also UI-10 and the rest of UI-3); the
-      steps made automatic are taken out of `docs/manual-checks.md`, which names the tests.
-      Step 33 done: the robot; UI-6, UI-8, UI-9 automatic. Step 34 done: UI-5, UI-7 and
-      UI-4 except its steps 2 and 4 automatic. Step 35 done: UI-11 except step 13, UI-12
-      except steps 2, 11, 12, 15. Step 36 done: UI-13, UI-14 automatic. Step 37 done:
-      UI-15 except steps 2 and 9, UI-16, UI-18 automatic; `docs/manual-checks.md`, *What
-      needs a person*
 - [ ] Requirement (author, 2026-12-18): configure the computer and its peripherals from the
       user interface (not only by editing the configuration file). To be specified with the
       author.
@@ -61,6 +51,22 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-17): go through the manual checks UI-4 to UI-9, UI-11 to
+      UI-16 and UI-18 and turn what can be checked without a screen into automatic tests; a
+      short list of what needs a person or hardware stays for the author. Decided by the
+      author (2026-12-17): plan phase 9, steps 33-38 (also UI-10 and the rest of UI-3); the
+      steps made automatic are taken out of `docs/manual-checks.md`, which names the tests.
+      Step 33 done: the robot; UI-6, UI-8, UI-9 automatic. Step 34 done: UI-5, UI-7 and
+      UI-4 except its steps 2 and 4 automatic. Step 35 done: UI-11 except step 13, UI-12
+      except steps 2, 11, 12, 15. Step 36 done: UI-13, UI-14 automatic. Step 37 done:
+      UI-15 except steps 2 and 9, UI-16, UI-18 automatic; `docs/manual-checks.md`, *What
+      needs a person*. Step 38 done: UI-3, UI-10 automatic; the plan's phase 9 is done
+- [x] Found by the test robot (UI-3, 2026-12-18): in the memory panel, Enter after a byte
+      moved the editing to the next byte, but it ended at once: typing `AB`, Enter, `CD`,
+      Enter changed only the first byte. The field of every byte had the same ID (`##byte`):
+      in the frame of Enter the new field took the ID of the field that was active, and Dear
+      ImGui told it was deactivated, which cancelled the editing. Fixed: the field of a byte
+      has an ID of its address
 - [x] Found by the test robot (UI-7, 2026-12-18): while a push-button of a `PORT_IN` is held,
       the value at the top of its window (`$81  %10000001`) did not show it, though the level
       below the button, the port and the memory panel did (`$83`): the value was made before

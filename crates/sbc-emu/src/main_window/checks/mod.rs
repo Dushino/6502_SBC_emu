@@ -2,6 +2,7 @@
 //! (plan phase 9): one module per check, one test per check, its steps
 //! numbered as in the check.
 
+mod ui10_font;
 mod ui11_pin_points;
 mod ui12_logic_analyser;
 mod ui13_pattern_generator;
@@ -9,6 +10,7 @@ mod ui14_keypad;
 mod ui15_seven_segment_display;
 mod ui16_rriot;
 mod ui18_options_and_debug_setups;
+mod ui3_debugger_panels;
 mod ui4_peripheral_windows;
 mod ui5_load_and_power_cycle;
 mod ui6_via_control_lines;
