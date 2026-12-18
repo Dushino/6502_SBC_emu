@@ -87,7 +87,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 41 | A proportional font for the texts of the user interface | A9 | done |
 | 42 | A light colour scheme and the scheme of the system | A9 | done (manual check UI-19 not run yet) |
 | 43 | Configuration window: system items, files, memory map | A3, A9 | done (manual check UI-20 not run yet) |
-| 44 | Configuration window: forms of keypads and displays | A9 | planned |
+| 44 | Configuration window: forms of keypads and displays | A9 | done |
 | 45 | New, open and save-as configuration; start without a configuration | A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
@@ -847,11 +847,46 @@ front of it. Manual check UI-20: the real machines and a serial adapter.
 
 ### Step 44: Configuration window: forms of keypads and displays
 
-`KEYPAD` and `DISPLAY7` edited in forms: the size, the device of the rows,
-columns, segments and digits by address with the pins chosen from the pins
-of the device, the decoder, the levels, the keys (labels and keys of the
-computer), the layout, extra keys, ghosting, bounce; the digits, groups and
-colour of a display. To be detailed before the step.
+Decided by the author (2026-12-18). The tab *Keypads and displays* edits
+the selected `KEYPAD` or `DISPLAY7` in a form:
+
+- **Pins:** the device of the rows, columns, segments or digits is chosen
+  among the devices with pins of the draft (by its name and range); each
+  line (row, column, segment a-g and dp, digit) has a list of the pins of
+  the device; *Fill* sets consecutive pins from the first one, up or down.
+  The selection of the rows and digits: one pin per line, active low or
+  high, or a decoder (the pins bit 0 first, the output of line 0, going up
+  or down); the columns and segments with their active level. A display
+  may have no digit pins (one digit, always selected).
+- **Keys:** a grid of rows × columns, each cell a label and a key of the
+  computer (a list of the key names; none); an empty label is no key.
+- **Layout and extra keys:** `LAYOUT` as lines of labels (one line per line
+  of the window), with a button that fills it after the matrix; `EXTRA` as
+  a table (label, RESET, NMI or IRQ, key) with *Add* and *Remove*;
+  *Ghosting* and *Bounce*.
+- **Display:** the number of digits, the groups, the colour.
+- **Written** in the normal form: a `KEYPAD` on several lines continued by
+  `\` (the size, `ROWS` and `COLUMNS`; `KEYS`; `LAYOUT`; `EXTRA` and the
+  options), a `DISPLAY7` on one line; pins in ranges where they follow one
+  another (`PB0-PB3`, `PA6-PA0`).
+- *Edit as text* switches the item to the text of step 43 and back (if it
+  can be read); an item the form cannot read opens as text.
+- No preview (the windows of the devices show the result after *Save*); a
+  preview is a requirement in `todo.md`.
+
+- **Tests:** the normal form of every keypad and display of the repository
+  read back equal; the pin ranges; the form of each kind of selection; the
+  robot: a keypad changed in the form (a key, a pin by *Fill*, an extra
+  key) and a display added, saved and power cycled; text and back.
+
+Done: `device_form.rs` (`KeypadForm`, `DisplayForm`, `SelectForm`,
+`PinsForm`, `pin_ranges`), `device_fields.rs` (the fields; a keypad in the
+tabs *Matrix and pins*, *Keys of the matrix*, *Extra keys and layout*, so
+that the form needs no scrolling), `ConfigDocument::set_item_lines`; the
+devices with pins come from the machine the check builds. The keypad of the
+KIM-1 is written back exactly as in its file. The robot takes the text in
+front as the box of a combo box (the texts of the windows behind it were
+found first).
 
 ### Step 45: New, open and save-as configuration; start without a configuration
 

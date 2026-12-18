@@ -29,7 +29,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | 2026-12-16, passed |
 | [UI-18](#ui-18-options-and-debug-setups) | Options and debug setups | automatic (plan step 37) |
 | [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | the choice and the scheme of the system automatic (plan step 42); steps 1-5 not run yet |
-| [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | the window, the draft, saving automatic (plan step 43); steps 1-4 not run yet |
+| [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | the window, the draft, saving, the forms automatic (plan steps 43, 44); steps 1-5 not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -52,7 +52,7 @@ programs or hardware:
 | The program as one file (BUILD-1) | 4, 5 | 5 min |
 | The ESP32 (SER-1, BIOS-1) | SER-1 4-7, BIOS-1 all | 15 min |
 | How the colour schemes look, the theme of the desktop (UI-19) | 1-5 | 5 min |
-| The configuration window on the real machines, the serial devices (UI-20) | 1-4 | 10 min |
+| The configuration window on the real machines, the serial devices (UI-20) | 1-5 | 10 min |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -456,7 +456,12 @@ menu, add a VIA in the form, see an overlap reported and saving refused,
 save (the file keeps its comments, the machine has the new VIA), change and
 revert the clock, close with a change (Cancel, Discard), select an item in
 the bar, add a file of labels with the file chooser, and add a display as
-text with a mistake and its correction. The unit tests of
+text with a mistake and its correction; and
+`the_configuration_window_changes_a_keypad_and_a_display_in_their_forms`
+(plan step 44) changes a key of the keypad of a copy of the KIM-1 (the file
+changes only there), fills the columns from `PA0`, adds an extra key and
+makes the layout from the matrix, and colours the display green, also
+through the text. The unit tests of
 `sbc_core::config::document` keep every configuration of the repository
 unchanged. Run them with `cargo test -p sbc-emu configuration` and
 `cargo test -p sbc-core config::`.
@@ -470,6 +475,7 @@ real serial adapter. Work on a copy of the machine (or undo with git).
 | 2 | Select `$1C00`, *Browse...* the ROM file and choose the same file; *Revert* | The file is shown as `6530-002 fillerbyte00.bin`; nothing changed after *Revert* |
 | 3 | Start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`) with the USB serial adapter plugged in; select the ACIA, *Devices...* | The adapter is listed under `/dev/serial/by-id/`; choosing it keeps the line as in the file |
 | 4 | Change the clock to `3MHz`, *Save and power cycle*; look at the file in a text editor; change it back | Only the `CLOCK` line changed (its comment kept); the status bar shows 3 MHz |
+| 5 | In the KIM-1, *Keypads and displays*: select the keypad, look at its three tabs; select the display | The pins, keys, extra keys and layout are as in the file; the lists of pins and keys fit and can be read |
 
 Results of the last run:
 

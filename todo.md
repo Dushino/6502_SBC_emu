@@ -14,8 +14,8 @@ Every new bug or requirement is written here first and only then worked on.
       speed) by the author; for its steps 11-12 install GTKWave and PulseView (setup guide,
       section 11)
 - [ ] Manual check UI-15 steps 2 and 9 (how the digits and their ghosts look) by the author
-- [ ] Manual check UI-20 steps 1-4 (the configuration window on the real machines, a serial
-      adapter) by the author
+- [ ] Manual check UI-20 steps 1-5 (the configuration window on the real machines, a serial
+      adapter, the forms of the keypad and display) by the author
 - [ ] Manual check UI-19 steps 1-5 (how both colour schemes look, the theme of the desktop
       followed) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
@@ -39,8 +39,12 @@ Every new bug or requirement is written here first and only then worked on.
         `sbc-emu` without an argument (the last configuration, or a choice);
       - a menu *Machine*: *Configuration…* (Ctrl+K), *New…*, *Open…*, *Save as…*, *Power
         cycle* (moved from *File*, its shortcut stays)
-      Plan step 43 (the window: system items, files, memory map) is done; steps 44 and 45
-      are left.
+      Plan steps 43 (the window: system items, files, memory map) and 44 (forms of keypads
+      and displays) are done; step 45 is left.
+- [ ] Requirement (author, 2026-12-18): a preview in the configuration window of how a
+      keypad and a seven-segment display will look (the keycaps in their layout, the digits
+      with their groups and colour), before *Save and power cycle*. Left out of plan step 44
+      by the author.
 
 ## Environment
 

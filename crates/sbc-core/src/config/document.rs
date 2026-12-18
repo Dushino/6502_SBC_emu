@@ -257,10 +257,17 @@ impl ConfigDocument {
     /// Writes the item `id` as one line, `text` with `comment` at its end
     /// (where its comment was, if it had one); nothing if it is the same.
     pub fn set_item(&mut self, id: ItemId, text: &str, comment: &str) {
+        self.set_item_lines(id, &[text.to_string()], comment);
+    }
+
+    /// Writes the item `id` as `lines` (continued by `\`), with `comment`
+    /// at the end of the first one (where its comment was, if it had one);
+    /// nothing if the item and its comment are the same.
+    pub fn set_item_lines(&mut self, id: ItemId, lines: &[String], comment: &str) {
         let Some(entry) = self.entry(id) else {
             return;
         };
-        if entry.text == text.trim() && entry.comment == comment.trim() {
+        if entry.text == item_text(lines) && entry.comment == comment.trim() {
             return;
         }
         let column = entry
@@ -268,7 +275,11 @@ impl ConfigDocument {
             .first()
             .and_then(|line| line_comment(line))
             .map(|(column, _)| column);
-        self.set_lines(id, vec![line_with_comment(text, comment, column)]);
+        let mut lines = lines.to_vec();
+        if let Some(first) = lines.first_mut() {
+            *first = line_with_comment(first, comment, column);
+        }
+        self.set_lines(id, lines);
     }
 
     /// Removes the item `id`.
@@ -550,6 +561,27 @@ LABELS a.lbl
         let text = document.text();
         document.set_item(ram, "$0000 - $3FFF RAM", "the RAM");
         assert_eq!(document.text(), text);
+    }
+
+    #[test]
+    fn an_item_of_several_lines_has_its_comment_on_the_first() {
+        let mut document = ConfigDocument::new(FILE);
+        let keypad = ids(&document, ItemKind::Keypad)[0];
+        let lines = [
+            "KEYPAD 1x1 ROWS $8000 PB0 LOW COLUMNS $8000 PB1 LOW \\".to_string(),
+            "       KEYS \"1\"".to_string(),
+        ];
+        document.set_item_lines(keypad, &lines, "one key");
+        assert!(document.text().contains(
+            "; The keypad.\nKEYPAD 1x1 ROWS $8000 PB0 LOW COLUMNS $8000 PB1 LOW \\  ; one key\n       \
+             KEYS \"1\"\n\nLABELS"
+        ));
+        let entry = document.entry(keypad).unwrap();
+        assert_eq!(entry.comment, "one key");
+        assert_eq!(
+            entry.text,
+            "KEYPAD 1x1 ROWS $8000 PB0 LOW COLUMNS $8000 PB1 LOW KEYS \"1\""
+        );
     }
 
     #[test]

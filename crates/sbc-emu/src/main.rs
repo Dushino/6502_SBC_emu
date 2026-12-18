@@ -10,6 +10,8 @@ mod config_form;
 mod config_window;
 mod controls;
 mod debug_setup;
+mod device_fields;
+mod device_form;
 mod disassembly_panel;
 mod display7_window;
 mod file_browser;

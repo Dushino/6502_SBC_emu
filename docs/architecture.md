@@ -103,6 +103,8 @@ SER-1).
 | `theme.rs` | The colour schemes: `Scheme` (dark, light), `SchemeChoice` of *View → Colours* (system, light, dark; key `colours` of the settings file), the style of Dear ImGui of each (`apply_style`: Dear ImGui's dark or light style, frames with a border), the program's own colours of each (`Palette`, `DARK`, `LIGHT`; `palette()` gives those of the frame being drawn, set by the platform with `set_scheme`), the scheme of the GTK theme (`GTK_THEME`, `xfconf-query`, `gsettings`; `scheme_of_theme`: dark if the name says so) and `GtkWatcher`, a thread that asks for it again every 2 s. The colours of the hardware (seven-segment displays, LEDs, keycaps, the VGA picture) stay with their windows |
 | `fonts.rs` | The font settings of the program (`FontSettings`: the font of the values, the size, `TextFont` of the texts: the system's, the values', a file; file `~/.config/sbc-emu/settings`, keys `font`, `font_size`, `text_font`), the monospaced fonts of the system and those with Czech letters (`fc-list`, `parse_fc_list`: the regular cut of each family, a static file rather than a variable one), the proportional font of the system (`fc-match sans-serif:lang=cs`, `system_text_font`) |
 | `config_window.rs` | *Machine → Configuration...*: a draft of the configuration file (`ConfigDocument`), checked after every change by `power_on` with the draft in place of the file (`DraftFiles`) and `OfflinePorts` (`Problem`: the error and its item, by the line); the tabs *Memory map* (the bar, the table, the form of the item selected), *System and files*, *Keypads and displays* (text); *Save and power cycle* writes the file (a file changed meanwhile only at the second press) and asks the main window for the power cycle; closing with changes asks |
+| `device_form.rs` | The forms of `KEYPAD` and `DISPLAY7` (plan step 44): `PinsForm` (an address of the device and a pin per line; `fill`), `SelectForm` (one pin per line or a decoder), `KeypadForm` (`lines`: the normal form on several lines), `DisplayForm` (`text`: one line), `pin_ranges` (pins that follow one another as `PB0-PB3`) |
+| `device_fields.rs` | The fields of those forms: `DeviceChoice` (a device with pins of the draft), the device and pin lists, *Fill up* / *Fill down*, the selection of rows and digits, the keys grid, the extra keys, the layout (`keypad_fields` in three tabs, `display_fields`) |
 | `config_form.rs` | The forms of the configuration window: `MapForm` (the fields of an address item by its `MapType`, as typed; `of` an item, `text` in the normal form), `FileForm` (`LABELS`, `LOAD`, `STIMULI`), `quote_path`, `relative_path` (files written relative to the configuration), `free_range` |
 | `file_chooser.rs` | A window that chooses a file with a `FileBrowser` (for the configuration window) |
 | `font_window.rs` | *View → Font...*: the lists of the fonts of the texts and of the values, the size, a preview of each; a change is a request to the platform, saved by the main window; a font that could not be loaded is replaced (`loaded`) |
@@ -1102,6 +1104,9 @@ same code; what only the whole file can tell (overlaps, a part of a 6530
 given twice) is left to `power_on`.
 
 ### Editing the file (configuration window)
+
+A form writes a whole item; `set_item_lines` writes one of several lines
+(a `KEYPAD`), with its comment on the first.
 
 `config::document::ConfigDocument` holds the lines of the file and its
 items (an item with its continuation lines; `ItemKind` after its first

@@ -350,6 +350,8 @@ fn the_configuration_window_adds_files_and_displays() {
     robot.click("Keypads and displays");
     robot.click("Add display");
     assert_eq!(robot.window.config_window.problem(), None);
+    robot.expect(&["Segments", "Decimal point"]);
+    robot.click("Edit as text");
     let text = lowest(
         &robot,
         "DISPLAY7 4 SEGMENTS $8000 PA0-PA7 LOW DIGITS $8000 PB0-PB3 LOW",
@@ -374,4 +376,86 @@ fn the_configuration_window_adds_files_and_displays() {
     );
     assert_eq!(robot.session().config().displays.len(), 1);
     assert_eq!(robot.session().config().labels.len(), 1);
+}
+
+/// A copy of the KIM-1 (`machines/KIM-1`) in `temp`; its configuration.
+fn kim1_copy(temp: &TempDir) -> std::path::PathBuf {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../machines/KIM-1");
+    for name in [
+        "kim1.cfg",
+        "kim1.lbl",
+        "vectors.com",
+        "6530-002 fillerbyte00.bin",
+        "6530-003 fillerbyte00.bin",
+    ] {
+        std::fs::copy(dir.join(name), temp.path().join(name)).unwrap();
+    }
+    temp.path().join("kim1.cfg")
+}
+
+#[test]
+fn the_configuration_window_changes_a_keypad_and_a_display_in_their_forms() {
+    let temp = TempDir::new("configuration-keypad");
+    let config = kim1_copy(&temp);
+    let original = std::fs::read_to_string(&config).unwrap();
+    let mut robot = Robot::start(&config);
+    robot.key_with(&[Key::ModCtrl], Key::K);
+    robot.click("Keypads and displays");
+
+    // The keypad of the KIM-1 in its form: GO gets Space instead of Enter;
+    // only that changes in the file.
+    robot.click("KEYPAD 3x7");
+    robot.expect(&["Matrix and pins", "Rows x columns", "Columns"]);
+    robot.click("Keys of the matrix");
+    let enter = robot.places_of("Enter");
+    assert_eq!(enter.len(), 1, "the key of GO");
+    robot.pick_at(enter[0], "Space");
+    robot.click("Save and power cycle");
+    let saved = original.replace("GO:Enter", "GO:Space");
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), saved);
+    let keypad = &robot.session().config().keypads[0].value;
+    assert_eq!(
+        keypad.keys[2][5].as_ref().unwrap().key.as_deref(),
+        Some("Space")
+    );
+
+    // The columns filled up from PA0.
+    robot.click("Matrix and pins");
+    let first = robot.places_of("PA6")[0];
+    robot.pick_at(first, "PA0");
+    let fill = robot.places_of("Fill up");
+    assert_eq!(fill.len(), 2, "of the decoder and of the columns");
+    robot.click_at(fill[1]);
+    let draft = robot.window.config_window.text();
+    assert!(draft.contains("COLUMNS $1740 PA0-PA6 LOW"), "{draft}");
+
+    // A new extra key is not in the layout: an error, until the layout is
+    // made from the matrix.
+    robot.click("Extra keys and layout");
+    let st = robot.places_of("ST")[0];
+    let rs = robot.places_of("RS")[0];
+    robot.click("Add extra key");
+    robot.click_at([rs[0], 2.0 * rs[1] - st[1]]);
+    robot.type_text("X");
+    robot.expect(&["`LAYOUT` leaves out the key `X`"]);
+    assert!(robot.greyed("Save and power cycle"));
+    robot.click("From the matrix");
+    assert_eq!(robot.window.config_window.problem(), None);
+    assert!(robot.window.config_window.text().contains("\"ST RS X\""));
+    robot.click("Revert");
+    assert!(!robot.window.config_window.changed());
+
+    // The display in green, as text and back in the form.
+    robot.click("DISPLAY7 6");
+    robot.expect(&["Segments", "Groups"]);
+    robot.pick("Red", "Green");
+    robot.click("Edit as text");
+    robot.expect(&["Edit in the form"]);
+    robot.click("Edit in the form");
+    robot.expect(&["Segments", "Green"]);
+    robot.click("Save and power cycle");
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        saved.replace("GROUPS 4 2\n", "GROUPS 4 2 COLOR GREEN\n")
+    );
 }

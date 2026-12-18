@@ -22,6 +22,8 @@ use sbc_core::serial::{OfflinePorts, USUAL_PORT_RATES};
 use crate::config_form::{
     FileForm, FileKind, MASKS, MapForm, MapType, RiotPartChoice, free_range, relative_path,
 };
+use crate::device_fields::{DeviceChoice, display_fields, keypad_fields};
+use crate::device_form::{DisplayForm, KeypadForm};
 use crate::file_chooser::FileChooser;
 use crate::panel;
 use crate::theme::palette;
@@ -141,6 +143,12 @@ pub struct ConfigWindow {
     /// The keypad or display selected and its text.
     device_selected: Option<ItemId>,
     device_text: String,
+    /// The form of the keypad or display selected (`None`: it cannot be
+    /// read), and whether it is edited as text.
+    device_form: Option<DeviceForm>,
+    device_as_text: bool,
+    /// The devices with pins of the draft as last built.
+    devices: Vec<DeviceChoice>,
     /// The text of the `CLOCK` field.
     clock_text: String,
     chooser: FileChooser,
@@ -175,6 +183,9 @@ impl ConfigWindow {
             file_form: None,
             device_selected: None,
             device_text: String::new(),
+            device_form: None,
+            device_as_text: false,
+            devices: Vec::new(),
             clock_text: String::new(),
             chooser: FileChooser::new(),
             choosing: None,
@@ -284,7 +295,20 @@ impl ConfigWindow {
             text: &text,
         };
         self.problem = match power_on(&self.startup, &files, &OfflinePorts) {
-            Ok(_) => None,
+            Ok(setup) => {
+                self.devices = setup
+                    .machine
+                    .bus()
+                    .devices()
+                    .filter(|entry| !entry.device.pin_names().is_empty())
+                    .map(|entry| DeviceChoice {
+                        name: entry.device.name().to_string(),
+                        range: entry.range,
+                        pins: entry.device.pin_names(),
+                    })
+                    .collect();
+                None
+            }
             Err(error) => Some(match error.origin {
                 Origin::Config {
                     line: Some(line), ..
@@ -392,12 +416,27 @@ impl ConfigWindow {
         });
     }
 
-    /// Selects the keypad or display `id` and shows its text.
+    /// Selects the keypad or display `id`: its form, or its text if the
+    /// form cannot read it.
     fn select_device(&mut self, id: Option<ItemId>) {
         self.device_selected = id;
-        self.device_text = id
-            .and_then(|id| self.document.entry(id))
+        let entry = id.and_then(|id| self.document.entry(id));
+        self.device_text = entry
+            .as_ref()
             .map_or_else(String::new, |entry| entry.lines.join("\n"));
+        self.device_form =
+            entry.and_then(
+                |entry| match parse_item(&entry.text, &self.startup.config) {
+                    Ok(ParsedItem::Keypad(keypad)) => {
+                        Some(DeviceForm::Keypad(KeypadForm::of(&keypad, &entry.comment)))
+                    }
+                    Ok(ParsedItem::Display7(display)) => Some(DeviceForm::Display(
+                        DisplayForm::of(&display, &entry.comment),
+                    )),
+                    _ => None,
+                },
+            );
+        self.device_as_text = self.device_form.is_none();
     }
 
     /// Draws the window while it is open; returns true when the draft was
@@ -1126,7 +1165,8 @@ impl ConfigWindow {
         }
     }
 
-    /// The tab of the keypads and displays, as text.
+    /// The tab of the keypads and displays: a list, and the form or the
+    /// text of the one selected.
     fn devices_tab(&mut self, ui: &Ui) {
         let entries: Vec<Entry> = self
             .document
@@ -1186,6 +1226,43 @@ impl ConfigWindow {
             ui.text_disabled("Select a keypad or display, or add one.");
             return;
         };
+        ui.separator();
+        if !self.device_as_text
+            && let Some(form) = &mut self.device_form
+        {
+            if ui.button("Edit as text") {
+                self.device_as_text = true;
+                self.device_text = self
+                    .document
+                    .entry(id)
+                    .map_or_else(String::new, |entry| entry.lines.join("\n"));
+                return;
+            }
+            let changed = match form {
+                DeviceForm::Keypad(keypad) => keypad_fields(ui, keypad, &self.devices),
+                DeviceForm::Display(display) => display_fields(ui, display, &self.devices),
+            };
+            if changed {
+                let (lines, comment) = form.lines();
+                self.document.set_item_lines(id, &lines, &comment);
+            }
+            if let Some(error) = self.item_error(id) {
+                ui.text_colored(palette().error, error);
+            }
+            return;
+        }
+        let readable = self
+            .document
+            .entry(id)
+            .is_some_and(|entry| parse_item(&entry.text, &self.startup.config).is_ok());
+        {
+            let _disabled = ui.begin_disabled_with_cond(!readable);
+            if ui.button("Edit in the form") {
+                self.select_device(Some(id));
+                return;
+            }
+        }
+        ui.same_line();
         ui.text_disabled(
             "As in the configuration file (manual, section 2.2); a line ending with `\\` goes on.",
         );
@@ -1212,6 +1289,23 @@ impl ConfigWindow {
             ui.text_colored(palette().error, error);
         } else if let Some(error) = self.item_error(id) {
             ui.text_colored(palette().error, error);
+        }
+    }
+}
+
+/// The form of a keypad or a display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DeviceForm {
+    Keypad(KeypadForm),
+    Display(DisplayForm),
+}
+
+impl DeviceForm {
+    /// The lines of the item in the normal form and its comment.
+    fn lines(&self) -> (Vec<String>, String) {
+        match self {
+            DeviceForm::Keypad(keypad) => (keypad.lines(), keypad.comment.clone()),
+            DeviceForm::Display(display) => (vec![display.text()], display.comment.clone()),
         }
     }
 }

@@ -1203,9 +1203,12 @@ impl Robot {
     /// chosen: it is turned to its start first. Its items are the texts in
     /// the column of the box that were not there before it opened.
     pub fn pick_at(&mut self, combo: [f32; 2], item: &str) {
+        // The texts are in the order of the windows from the back: the
+        // last one at the place is in front.
         let preview = self
             .texts
             .iter()
+            .rev()
             .find(|text| in_rect(combo, [text.min[0], text.min[1], text.max[0], text.max[1]]))
             .cloned()
             .unwrap_or_else(|| panic!("no combo box at {combo:?}; the frame:{}", self.screen()));

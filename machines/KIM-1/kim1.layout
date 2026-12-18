@@ -23,7 +23,7 @@ open.keypad 0=1
 open.display7 0=1
 speed=1000
 disassembly.follow_pc=1
-disassembly.top=$1F3A
+disassembly.top=$1F4B
 disassembly.cursor=$1F5E
 disassembly.goto=
 memory.view=0
@@ -148,6 +148,12 @@ Size=495,452
 Collapsed=0
 LastUsed=20261216
 
+[Window][configuration]
+Pos=114,125
+Size=1058,787
+Collapsed=0
+LastUsed=20261218
+
 [Table][0x80B983B5,4]
 RefScale=16
 Column 0  Width=154 ID=0x4FCC24C2
@@ -164,6 +170,15 @@ Column 2  Width=184 ID=0x6398AE1F
 Column 3  Width=109 ID=0x7177C99B
 Column 4  Width=85 ID=0x08F8C603
 Column 5  Weight=1.0000 ID=0x54B805DE
+LastUsed=20261218
+
+[Table][0x3F255539,5]
+RefScale=16
+Column 0  Width=73 ID=0x8763A252
+Column 1  Width=73 ID=0x40EC8ECD
+Column 2  Width=110 ID=0x517A6DEB
+Column 3  Weight=1.0000 ID=0xF95C6CA9
+Column 4  Weight=1.0000 ID=0xD6A23E19
 LastUsed=20261218
 
 [Docking][Data]

@@ -1065,9 +1065,33 @@ the file and the machine change only on *Save and power cycle*.
   the stimuli, added with a file browser (*Add labels...*, *Add
   program...*, *Add stimuli...*), changed in the form under the table,
   removed with *Remove*.
-- **Keypads and displays**: the `KEYPAD` and `DISPLAY7` items as text, as
-  in the file (section 2.2), each with its continuation lines; *Add keypad*
-  and *Add display* add an example to change.
+- **Keypads and displays**: the list of the `KEYPAD` and `DISPLAY7` items;
+  *Add keypad* and *Add display* add an example to change, *Remove* removes
+  the one selected. The selected item is changed in a form (section 2.2
+  describes the items):
+  - the pins: the device is chosen among the devices with pins of the
+    configuration (by name and range), and each line (row, column, segment
+    a-g and dp, digit, bit of a decoder) gets one of its pins from a list;
+    *Fill up* and *Fill down* give the next lines the pins after (or
+    before) the pin of the first line, e.g. `PA6`, `PA5`, …;
+  - rows and digits are selected by one pin per line (active low or high)
+    or by a decoder (its input pins, bit 0 first, the output of line 0 and
+    whether the next lines take the outputs above or below); a display may
+    have nothing (one digit, always lit);
+  - a keypad in three tabs: *Matrix and pins* (the size, the rows, the
+    columns and the level a pressed key pulls them to), *Keys of the matrix*
+    (a label and a key of the computer for each key; an empty label is no
+    key), *Extra keys and layout* (the keys wired to RES, NMI or IRQ, the
+    lines of the window, which *From the matrix* fills after the rows and
+    the extra keys, ghosting and bounce);
+  - a display: the digits, the segment pins (with *Decimal point*) and the
+    level that lights them, the digits, the groups and the colour.
+
+  *Edit as text* shows the item as in the file, with its continuation lines,
+  and *Edit in the form* goes back; an item the form cannot read is shown as
+  text. A keypad is written on several lines (the size with `ROWS` and
+  `COLUMNS`; `KEYS`; `LAYOUT`; `EXTRA` and the options), a display on one;
+  pins that follow one another as a range (`PB0-PB3`, `PA6-PA0`).
 
 The draft is checked after every change as a power cycle would build the
 machine (without opening the serial devices): the line under the tabs shows
