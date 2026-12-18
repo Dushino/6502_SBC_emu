@@ -178,6 +178,11 @@ impl Triangle {
             (q[0] - p[0]) * (at[1] - p[1]) - (q[1] - p[1]) * (at[0] - p[0])
         };
         let (ab, bc, ca) = (side(a, b), side(b, c), side(c, a));
+        // A triangle without area (Dear ImGui makes some) contains nothing.
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if area.abs() < 1e-3 {
+            return false;
+        }
         let inside = (ab >= 0.0 && bc >= 0.0 && ca >= 0.0) || (ab <= 0.0 && bc <= 0.0 && ca <= 0.0);
         inside && in_rect(at, self.clip)
     }
@@ -387,21 +392,56 @@ impl Robot {
     /// The texts of the last frame, line by line from the top, for
     /// messages of failed tests.
     pub fn screen(&self) -> String {
+        let mut screen = String::new();
+        for line in self.lines() {
+            let _ = write!(screen, "\n{:4.0}:", line[0].min[1]);
+            for text in line {
+                let _ = write!(screen, "  [{}]", text.text);
+            }
+        }
+        screen
+    }
+
+    /// The texts of the last frame in lines from the top, each from the
+    /// left.
+    fn lines(&self) -> Vec<Vec<&Text>> {
         let mut texts: Vec<&Text> = self.texts.iter().collect();
         texts.sort_by(|a, b| {
             (a.min[1].round() as i32, a.min[0].round() as i32)
                 .cmp(&(b.min[1].round() as i32, b.min[0].round() as i32))
         });
-        let mut screen = String::new();
-        let mut row = f32::NEG_INFINITY;
+        let mut lines: Vec<Vec<&Text>> = Vec::new();
         for text in texts {
-            if (text.min[1] - row).abs() > 4.0 {
-                row = text.min[1];
-                let _ = write!(screen, "\n{:4.0}:", row);
+            match lines.last_mut() {
+                Some(line) if (text.min[1] - line[0].min[1]).abs() <= 4.0 => line.push(text),
+                _ => lines.push(vec![text]),
             }
-            let _ = write!(screen, "  [{}]", text.text);
         }
-        screen
+        for line in &mut lines {
+            line.sort_by(|a, b| a.min[0].total_cmp(&b.min[0]));
+        }
+        lines
+    }
+
+    /// The first line of the frame that shows the texts `texts` one after
+    /// the other (e.g. a row of a table): those texts.
+    pub fn find_line(&self, texts: &[&str]) -> Option<Vec<Text>> {
+        self.lines().iter().find_map(|line| {
+            line.windows(texts.len())
+                .find(|window| {
+                    window
+                        .iter()
+                        .zip(texts)
+                        .all(|(shown, text)| shown.text == *text)
+                })
+                .map(|window| window.iter().map(|&text| text.clone()).collect())
+        })
+    }
+
+    /// Whether a line of the frame shows the texts `texts` one after the
+    /// other.
+    pub fn shows_line(&self, texts: &[&str]) -> bool {
+        self.find_line(texts).is_some()
     }
 
     /// Whether a text of the frame contains `text`.
@@ -467,6 +507,24 @@ impl Robot {
     pub fn greyed(&self, text: &str) -> bool {
         let color = self.color_of(text);
         color == self.style_color(StyleColor::TextDisabled) || color[3] < 255
+    }
+
+    /// Whether the check box `label` is ticked: its box, left of the
+    /// label, shows the check mark.
+    pub fn ticked(&self, label: &str) -> bool {
+        let (text, offset) = self.locate(label);
+        let left = text.middle_at(offset, 0)[0] - text.char_width / 2.0;
+        let height = text.max[1] - text.min[1];
+        let check_mark = self.style_color(StyleColor::CheckMark);
+        self.shows_color_in(
+            check_mark,
+            [
+                left - 2.0 * height,
+                text.min[1] - 4.0,
+                left,
+                text.max[1] + 4.0,
+            ],
+        )
     }
 
     /// The texts in the column of the text that is exactly `name` (e.g. the
@@ -584,6 +642,29 @@ impl Robot {
     pub fn led(&self, bit: &str) -> bool {
         let (shapes, _) = self.shapes_below(bit, &[LED_ON_COLOR, LED_OFF_COLOR]);
         shapes[0].color == rgba(LED_ON_COLOR)
+    }
+
+    /// Where the vertical lines and narrow bars of the colour `color` in
+    /// `rect` (left, top, right, bottom) are, from the left (e.g. the edges
+    /// of a waveform).
+    pub fn vertical_lines(&self, color: [u8; 4], rect: [f32; 4]) -> Vec<f32> {
+        let mut lines: Vec<f32> = self
+            .triangles
+            .iter()
+            .filter(|triangle| triangle.color == color && in_rect(triangle.center(), rect))
+            .filter_map(|triangle| {
+                let xs = triangle.points.map(|point| point[0]);
+                let ys = triangle.points.map(|point| point[1]);
+                let width = xs.iter().copied().fold(f32::MIN, f32::max)
+                    - xs.iter().copied().fold(f32::MAX, f32::min);
+                let height = ys.iter().copied().fold(f32::MIN, f32::max)
+                    - ys.iter().copied().fold(f32::MAX, f32::min);
+                (height > 4.0 && height > 3.0 * width).then(|| triangle.center()[0])
+            })
+            .collect();
+        lines.sort_by(f32::total_cmp);
+        lines.dedup_by(|a, b| (*a - *b).abs() < 2.0);
+        lines
     }
 
     /// Whether a shape of the colour `color` is drawn in `rect` (left, top,
@@ -728,6 +809,37 @@ impl Robot {
         self.click_at(at);
     }
 
+    /// Clicks the tab of the window `title` (its label may be cut short):
+    /// a text on the colour of a tab.
+    pub fn click_tab(&mut self, title: &str) {
+        let tab_colors = [
+            StyleColor::Tab,
+            StyleColor::TabHovered,
+            StyleColor::TabSelected,
+            StyleColor::TabDimmed,
+            StyleColor::TabDimmedSelected,
+        ]
+        .map(|color| self.style_color(color));
+        let tabs: Vec<[f32; 2]> = self
+            .texts
+            .iter()
+            .filter(|text| title.starts_with(&text.text))
+            .filter(|text| {
+                self.color_at(text.middle())
+                    .is_some_and(|color| tab_colors.contains(&color))
+            })
+            .map(Text::middle)
+            .collect();
+        match tabs.as_slice() {
+            [one] => self.click_at(*one),
+            _ => panic!(
+                "the tab `{title}` is shown {} times; the frame:{}",
+                tabs.len(),
+                self.screen()
+            ),
+        }
+    }
+
     /// Clicks the button `label` of the toolbar.
     pub fn click_toolbar(&mut self, label: &str) {
         let toolbar = self.find("Step into");
@@ -738,6 +850,97 @@ impl Robot {
             .unwrap_or_else(|| panic!("no `{label}` in the toolbar `{}`", toolbar.text));
         let at = toolbar.middle_at(item.0, label.chars().count());
         self.click_at(at);
+    }
+
+    /// Drags with the left button from `from` to `to`, in ten steps.
+    pub fn drag(&mut self, from: [f32; 2], to: [f32; 2]) {
+        self.move_to(from);
+        self.press(MouseButton::Left);
+        for step in 1..=10 {
+            let part = step as f32 / 10.0;
+            self.move_to([
+                from[0] + (to[0] - from[0]) * part,
+                from[1] + (to[1] - from[1]) * part,
+            ]);
+        }
+        self.release(MouseButton::Left);
+        self.frames(2);
+    }
+
+    /// Right-clicks the text `text` (see [`Robot::place_of`]).
+    pub fn right_click(&mut self, text: &str) {
+        let at = self.place_of(text);
+        self.click_with(MouseButton::Right, at);
+    }
+
+    /// Right-clicks the dot of the pin `pin`.
+    pub fn right_click_dot(&mut self, pin: &str) {
+        let at = self.dot_place(pin);
+        self.click_with(MouseButton::Right, at);
+    }
+
+    /// Clicks at `at` with `keys` held (e.g. `Key::ModShift`).
+    pub fn click_holding(&mut self, keys: &[Key], at: [f32; 2]) {
+        self.move_to(at);
+        for &key in keys {
+            self.context.io_mut().add_key_event(key, true);
+        }
+        self.press(MouseButton::Left);
+        self.release(MouseButton::Left);
+        for &key in keys {
+            self.context.io_mut().add_key_event(key, false);
+        }
+        self.frames(2);
+    }
+
+    /// Moves the mouse to `at` and draws a frame more: a tooltip shows in
+    /// the second frame (Dear ImGui measures it first).
+    pub fn hover_at(&mut self, at: [f32; 2]) {
+        self.move_to(at);
+        self.frame();
+    }
+
+    /// Chooses `item` in the combo box that shows `shown`: opens it,
+    /// turns the mouse wheel over its list until `item` shows, clicks it.
+    pub fn pick(&mut self, shown: &str, item: &str) {
+        let combo = self.place_of(shown);
+        self.pick_at(combo, item);
+    }
+
+    /// Chooses `item` in the combo box at `combo` (see [`Robot::pick`]).
+    /// The list opens below the box or above it, scrolled to the item
+    /// chosen: it is turned to its start first.
+    pub fn pick_at(&mut self, combo: [f32; 2], item: &str) {
+        let preview = self
+            .texts
+            .iter()
+            .find(|text| in_rect(combo, [text.min[0], text.min[1], text.max[0], text.max[1]]))
+            .cloned()
+            .unwrap_or_else(|| panic!("no combo box at {combo:?}; the frame:{}", self.screen()));
+        let line = preview.max[1] - preview.min[1];
+        self.click_at(combo);
+        for turn in 0..60 {
+            let list: Vec<&Text> = self
+                .texts
+                .iter()
+                .filter(|text| {
+                    let distance = (text.middle()[1] - combo[1]).abs();
+                    (text.min[0] - preview.min[0]).abs() < 12.0
+                        && distance > 4.0
+                        && distance < 12.0 * line
+                })
+                .collect();
+            if let Some(found) = list.iter().find(|text| text.text == item) {
+                let at = found.middle();
+                self.click_at(at);
+                return;
+            }
+            let Some(middle) = list.get(list.len() / 2).map(|text| text.middle()) else {
+                break;
+            };
+            self.scroll_at(middle, if turn == 0 { 50.0 } else { -1.0 });
+        }
+        panic!("`{item}` is not in the list; the frame:{}", self.screen());
     }
 
     /// Clicks the dot of the pin `pin`.
@@ -811,9 +1014,6 @@ fn read_frame(
     sample: &[char],
     cell: [f32; 2],
 ) -> (Vec<Text>, Vec<Triangle>) {
-    // The sample: which quad of the font texture is which character, and
-    // how far each starts from its pen position and from the top of its line.
-    let mut chars: HashMap<[u32; 4], (char, [f32; 2])> = HashMap::new();
     let key = |a: [f32; 2], b: [f32; 2]| {
         [
             a[0].to_bits(),
@@ -822,9 +1022,9 @@ fn read_frame(
             b[1].to_bits(),
         ]
     };
-    let mut glyph_lists = Vec::new();
-    let mut triangles = Vec::new();
-    // The sample is all of its list (the background).
+    // The sample is all of its list (the background): which quad of the
+    // font texture is which character, and how far each starts from its pen
+    // position and from the top of its line.
     let is_sample = |vertices: &[dear_imgui_rs::DrawVert]| {
         vertices.len() >= 4 * (sample.len() / 2)
             && vertices
@@ -835,51 +1035,39 @@ fn read_frame(
         .draw_lists()
         .position(|list| is_sample(list.vtx_buffer()))
         .expect("the characters of the font are drawn");
+    let mut chars: HashMap<[u32; 4], (char, [f32; 2])> = HashMap::new();
+    if let Some(list) = data.draw_lists().nth(sample_list) {
+        for quad in list.vtx_buffer().chunks(4) {
+            let Some(index) = sample_index(quad[0].pos) else {
+                continue;
+            };
+            let place = sample_place(index);
+            let offset = [quad[0].pos[0] - place[0], quad[0].pos[1] - place[1]];
+            chars
+                .entry(key(quad[0].uv, quad[2].uv))
+                .or_insert((sample[index], offset));
+        }
+    }
+    let mut texts = Vec::new();
+    let mut triangles = Vec::new();
     for (number, list) in data.draw_lists().enumerate() {
-        let vertices = list.vtx_buffer();
-        let indices = list.idx_buffer();
         if number == sample_list {
-            for quad in vertices.chunks(4) {
-                let Some(index) = sample_index(quad[0].pos) else {
-                    continue;
-                };
-                let place = sample_place(index);
-                let offset = [quad[0].pos[0] - place[0], quad[0].pos[1] - place[1]];
-                chars
-                    .entry(key(quad[0].uv, quad[2].uv))
-                    .or_insert((sample[index], offset));
-            }
             continue;
         }
+        let vertices = list.vtx_buffer();
+        let indices = list.idx_buffer();
         // Which commands draw which vertices, with which clip rectangle.
         let mut clips: Vec<Option<[f32; 4]>> = vec![None; vertices.len()];
         for command in list.commands() {
             let DrawCmd::Elements { count, cmd_params } = command else {
                 continue;
             };
-            let clip = cmd_params.clip_rect;
-            let range = &indices[cmd_params.idx_offset..cmd_params.idx_offset + count];
-            for triple in range.chunks(3) {
-                let [a, b, c] = [0, 1, 2].map(|i| triple[i] as usize + cmd_params.vtx_offset);
-                for index in [a, b, c] {
-                    clips[index] = Some(clip);
-                }
-                let (va, vb, vc) = (vertices[a], vertices[b], vertices[c]);
-                let one_colour = va.col == vb.col && vb.col == vc.col;
-                let no_texture = va.uv == vb.uv && vb.uv == vc.uv;
-                if one_colour && no_texture && (va.col >> 24) > 0 {
-                    triangles.push(Triangle {
-                        points: [va.pos, vb.pos, vc.pos],
-                        color: unpack(va.col),
-                        clip,
-                    });
-                }
+            for &index in &indices[cmd_params.idx_offset..cmd_params.idx_offset + count] {
+                clips[index as usize + cmd_params.vtx_offset] = Some(cmd_params.clip_rect);
             }
         }
-        glyph_lists.push((vertices.to_vec(), clips));
-    }
-    let mut texts = Vec::new();
-    for (vertices, clips) in &glyph_lists {
+        // The characters.
+        let mut is_glyph = vec![false; vertices.len()];
         let mut glyphs = Vec::new();
         let mut index = 0;
         while index + 4 <= vertices.len() {
@@ -889,8 +1077,7 @@ fn read_frame(
                     let min = quad[0].pos;
                     let max = quad[2].pos;
                     let middle = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
-                    let visible = clips[index].is_some_and(|clip| in_rect(middle, clip));
-                    if visible {
+                    if clips[index].is_some_and(|clip| in_rect(middle, clip)) {
                         glyphs.push(Glyph {
                             char,
                             pen: min[0] - offset[0],
@@ -898,12 +1085,35 @@ fn read_frame(
                             color: unpack(quad[0].col),
                         });
                     }
+                    is_glyph[index..index + 4].fill(true);
                     index += 4;
                 }
                 None => index += 1,
             }
         }
         texts.extend(join_glyphs(&glyphs, cell));
+        // The shapes of one colour: filled ones, and lines (Dear ImGui draws
+        // some with a texture), not the characters.
+        for command in list.commands() {
+            let DrawCmd::Elements { count, cmd_params } = command else {
+                continue;
+            };
+            let range = &indices[cmd_params.idx_offset..cmd_params.idx_offset + count];
+            for triple in range.chunks(3) {
+                let corners = [0, 1, 2].map(|i| triple[i] as usize + cmd_params.vtx_offset);
+                if corners.iter().all(|&corner| is_glyph[corner]) {
+                    continue;
+                }
+                let [va, vb, vc] = corners.map(|corner| vertices[corner]);
+                if va.col == vb.col && vb.col == vc.col && (va.col >> 24) > 0 {
+                    triangles.push(Triangle {
+                        points: [va.pos, vb.pos, vc.pos],
+                        color: unpack(va.col),
+                        clip: cmd_params.clip_rect,
+                    });
+                }
+            }
+        }
     }
     (texts, triangles)
 }

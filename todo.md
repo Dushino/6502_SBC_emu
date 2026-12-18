@@ -9,9 +9,10 @@ Every new bug or requirement is written here first and only then worked on.
       of `docs/images/ex65c02sbc.png` (made without it, so the BIOS waits at `KBD init..`)
 - [ ] Manual check UI-4 steps 2 and 4 (the VGA picture, a window dragged out) by the author
 - [ ] SER-1 steps 5-7 (the ESP32) by the author
-- [ ] Manual check UI-11 (pin points) by the author
-- [ ] Manual check UI-12 (logic analyser) by the author; for its steps 11-12 install GTKWave
-      and PulseView (setup guide, section 11)
+- [ ] Manual check UI-11 step 13 (the speed with a pin point) by the author
+- [ ] Manual check UI-12 steps 2, 10-12 and 15 (a desktop window, GTKWave, PulseView, the
+      speed) by the author; for its steps 11-12 install GTKWave and PulseView (setup guide,
+      section 11)
 - [ ] Manual check UI-13 (pattern generator) by the author
 - [ ] Manual check UI-14 (keypad matrix) by the author
 - [ ] Manual check UI-15 (seven-segment display) by the author
@@ -27,7 +28,8 @@ Every new bug or requirement is written here first and only then worked on.
       author (2026-12-17): plan phase 9, steps 33-38 (also UI-10 and the rest of UI-3); the
       steps made automatic are taken out of `docs/manual-checks.md`, which names the tests.
       Step 33 done: the robot; UI-6, UI-8, UI-9 automatic. Step 34 done: UI-5, UI-7 and
-      UI-4 except its steps 2 and 4 automatic
+      UI-4 except its steps 2 and 4 automatic. Step 35 done: UI-11 except step 13, UI-12
+      except steps 2, 11, 12, 15
 
 ## Environment
 

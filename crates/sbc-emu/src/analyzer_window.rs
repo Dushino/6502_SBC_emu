@@ -25,7 +25,7 @@ use crate::panel;
 use crate::session::Session;
 
 /// Width of the column of lane names.
-const NAME_WIDTH: f32 = 130.0;
+pub const NAME_WIDTH: f32 = 130.0;
 /// Least space between two ticks of the time axis.
 const TICK_SPACING: f32 = 90.0;
 /// Cycles per pixel when the window opens: about 70 ms in the window at
@@ -34,8 +34,10 @@ const START_PER_PIXEL: f64 = 500.0;
 /// Title of the export window.
 const EXPORT_TITLE: &str = "Export the recording to VCD";
 
-const WAVE_COLOR: [f32; 4] = [0.3, 0.9, 0.45, 1.0];
-const BUSY_COLOR: [f32; 4] = [0.3, 0.9, 0.45, 0.55];
+/// The waveform of a pin, and a bar where it changes more than once in a
+/// pixel.
+pub const WAVE_COLOR: [f32; 4] = [0.3, 0.9, 0.45, 1.0];
+pub const BUSY_COLOR: [f32; 4] = [0.3, 0.9, 0.45, 0.55];
 const BUS_COLOR: [f32; 4] = [0.45, 0.8, 1.0, 1.0];
 const WRITE_COLOR: [f32; 4] = [1.0, 0.7, 0.3, 1.0];
 const READ_COLOR: [f32; 4] = [0.55, 0.7, 1.0, 1.0];

@@ -20,8 +20,8 @@ after changes to the user interface, and all of them before a release.
 | [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | automatic (plan step 33) |
 | [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
 | [UI-10](#ui-10-font) | Font and its size | not run yet |
-| [UI-11](#ui-11-pin-points) | Pin points | not run yet |
-| [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | not run yet |
+| [UI-11](#ui-11-pin-points) | Pin points | step 13 not run yet; the rest automatic (plan step 35) |
+| [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | steps 2, 11, 12, 15 not run yet; the rest automatic (plan step 35) |
 | [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | not run yet |
 | [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | not run yet |
 | [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | not run yet |
@@ -259,25 +259,22 @@ Results of the last run:
 
 ## UI-11: Pin points
 
-Start the test machine of UI-7 (`crates/sbc-emu/tests/data/ports/ports.cfg`),
-choose *View → Reset layout* and open the tab *6522 VIA ($8000-$80FF)*. The
-test program runs the 100 Hz timer of the VIA with its interrupt.
+Steps 1-12 are done by the test robot (plan step 35): the test
+`ui11_pin_points` in `crates/sbc-emu/src/main_window/checks/`, which starts
+`crates/sbc-emu/tests/data/ports/ports.cfg`, sets pin points from the menus
+of `PA0` and of the IRQ output of the VIA (and sees their rings and frames
+and the tooltip), lets them stop the program (also after a tick of the
+timer, measured with the stopwatch), switches one off and adds one on `D0`
+of `PORT_IN` in the breakpoints panel, power cycles, and removes them all.
+Run it alone with `cargo test -p sbc-emu ui11_pin_points`.
+
+What needs a person: the speed of the computer. Start the test machine of
+UI-7 (`crates/sbc-emu/tests/data/ports/ports.cfg`), choose *View → Reset
+layout* and open the tab *6522 VIA ($8000-$80FF)*.
 
 | # | Action | Expected result |
 | --- | --- | --- |
-| 1 | Right-click the dot of `PA0` | A menu: `Pin PA0`, *Stop on rising edge*, *Stop on falling edge*, *Stop on any change*, *Do not stop* (grey) |
-| 2 | Choose *Stop on falling edge*; hover over the dot | A red ring around the dot; the tooltip `PA0: input, 1; click to switch` and `Stops the program on a falling edge` |
-| 3 | Click the dot (the program runs) | The program pauses: `Paused: pin PA0 of 6522 VIA ($8000-$80FF) went low (changed from outside)` |
-| 4 | F5, click the dot again (rising edge) | The program keeps running |
-| 5 | F6, click the dot (falling edge while paused), F5 | The program keeps running (changes made while paused do not stop) |
-| 6 | Right-click `IRQ: …` at the top, choose *Stop on falling edge (becomes active)* | A red frame around the IRQ text; the program pauses: `Paused: pin IRQ of 6522 VIA ($8000-$80FF) went low (active)` |
-| 7 | *Registers*: *Reset* of the stopwatch; F5 | It stops again after about 61 250 cycles (one tick of the 100 Hz timer) |
-| 8 | *Breakpoints*, section *Pins* | Both points: `6522 VIA ($8000-$80FF)`, `PA0`, `falling` and `IRQ`, `falling` |
-| 9 | Uncheck *On* of the IRQ point; F5 | The frame turns grey; the program runs |
-| 10 | In *Pins* choose `PORT_IN ($8300-$8300)`, `D0`, `any change`, *Add*; open the *PORT_IN* tab | A red frame around the switch of D0; click the switch: `Paused: pin D0 of PORT_IN ($8300-$8300) went high (changed from outside)` |
-| 11 | *File → Power cycle* | The three points stay in *Pins*; the rings and frames are back in the windows |
-| 12 | Right-click the dot of `PA0`, *Do not stop*; *Delete* the other two in *Pins* | The ring is gone, the list is empty |
-| 13 | Set *Stop on any change* on `CB2` (never changes), F5 | The status bar shows the speed at 100 % as without the point |
+| 13 | Right-click the dot of `CB2` (never changes), *Stop on any change*; F5 | The status bar shows the speed at 100 % as without the point |
 
 Results of the last run:
 
@@ -287,27 +284,33 @@ Results of the last run:
 
 ## UI-12: Logic analyser (plan step 26)
 
-Start the test machine of UI-7 (`crates/sbc-emu/tests/data/ports/ports.cfg`),
-choose *View → Reset layout* and open the tab *6522 VIA ($8000-$80FF)*. The
-test program runs the 100 Hz timer of the VIA with its interrupt. For steps
-11 and 12 install GTKWave and PulseView (development setup, section 11).
+Steps 1-10, 13 and 14 are done by the test robot (plan step 35): the test
+`ui12_logic_analyser` in `crates/sbc-emu/src/main_window/checks/`, which
+starts `crates/sbc-emu/tests/data/ports/ports.cfg`, records IRQ of the VIA
+from the menu of its text, makes the main window and the analyser large
+(instead of a desktop window), finds the pulses of IRQ, zooms in on one and
+reads the tooltips of its edges (19 cycles), measures 10 ms with the
+cursors and steps with *Edge >*, adds port B as a bus and the registers of
+the VIA, triggers on the falling edge of IRQ and on the read of the timer,
+exports a VCD file (into a temporary directory), starts the emulator again
+and removes a lane. Run it alone with `cargo test -p sbc-emu
+ui12_logic_analyser`.
+
+What needs a person: a desktop window, GTKWave, PulseView and the speed of
+the computer. For steps 11 and 12 install GTKWave and PulseView (development
+setup, section 11). Start the test machine of UI-7
+(`crates/sbc-emu/tests/data/ports/ports.cfg`), choose *View → Reset layout*
+and open the tab *6522 VIA ($8000-$80FF)*. Prepare a recording: right-click
+`IRQ: …` at the top of the VIA window, choose *Record in analyser*; in the
+analyser open *Channels*, choose `PB (bus of 8 pins) - 6522 VIA
+($8000-$80FF)`, *Add*.
 
 | # | Action | Expected result |
 | --- | --- | --- |
-| 1 | Right-click `IRQ: …` at the top of the VIA window, choose *Record in analyser* | A light blue frame around the IRQ text; the tab *Logic analyser* opens with the lane `IRQ  VIA $8000` |
-| 2 | Drag the tab out of the main window and make it large; zoom out with the wheel until several pulses show | Short low pulses of IRQ, about 10 ms apart (narrow ones as light bars) |
-| 3 | Zoom in on one pulse with the wheel over it, then hover over its falling edge and its rising edge | The pulse is 19 cycles wide; the tooltips: the cycle, `IRQ = 0` or `1`, `IRQ fell at cycle …` `by the device, during … at $84FF check` (the CPU waits there after `WAI`), and `IRQ rose …` `by the program: LDA $8004 at $8534 irq+7` (the handler reads the timer) |
-| 4 | Click at a falling edge, Shift+click at the next one (zoom out between) | A yellow and a violet line; under the lanes `B - A: +61250 cycles (+10.00 ms)` (or close to it, as precise as the clicks) |
-| 5 | Click the name `IRQ`, then *Edge >* twice | Cursor A jumps to the next changes of IRQ (rising, then falling) |
-| 6 | *Channels*: choose `PB (bus of 8 pins) - 6522 VIA ($8000-$80FF)`, *Add*; in the VIA window click the dot of `PB0` | A lane `PB` with `$FF`, then `$FE`; light blue rings around PB0-PB7 in the VIA window; the tooltip of the change says `from outside` |
-| 7 | *Channels*: choose `6522 VIA ($8000-$80FF)`, *Add registers*; zoom in on an IRQ pulse | A lane `Registers` with two blue marks of the handler: `RD=C0` (IFR) and `R4=…` (timer 1) where the pulse ends |
-| 8 | *Trigger*: *Pins*, edge `IRQ - VIA $8000`, `falling`; *Record after the trigger* `2` `ms`, *Stop the program then*; *Arm* | `Armed: waiting for the trigger`, then within 10 ms `Complete: trigger at cycle …`; the program pauses with `Paused: the logic analyser's capture is complete (trigger at cycle …)`; the capture fills the window with a red line `T` at the falling edge and 2 ms after it |
-| 9 | F5, *Trigger*: *Register access*, address `$8004`, `read`, empty value; *Arm* | Complete again: the trigger is the read of the timer in the handler (a blue mark of the register lane at the red line) |
-| 10 | *Export VCD...*, *Save* | `Exported … entries to …/ports-analyser.vcd` |
+| 2 | Drag the tab *Logic analyser* out of the main window and make it large | A separate desktop window, still updated |
+| 10 | Export a capture for steps 11 and 12: *Trigger*: *Pins*, edge `IRQ - VIA $8000`, `falling`; *Record after the trigger* `2` `ms` (*Stop the program then* is ticked already); *Arm*; when it is complete, *Export VCD...*, *Save* | `Exported … entries to …/ports-analyser.vcd` |
 | 11 | In a terminal: `gtkwave crates/sbc-emu/tests/data/ports/ports-analyser.vcd`; open the scope `sbc` / `6522_VIA_8000`, add the signals | IRQ, PB0-PB7 and `trigger`; the IRQ pulses 10 ms apart, `trigger` high from the trigger on |
 | 12 | PulseView: *Open* (the arrow next to it) → *Import Value Change Dump data...*, the same file | The same waveforms |
-| 13 | Quit the emulator and start it again with the same configuration | The analyser opens with the lanes IRQ, PB and Registers; the trigger fields are as set |
-| 14 | Right-click the name `PB`, *Remove* | The lane and the light blue rings in the VIA window are gone |
 | 15 | With the channels recorded, look at the status bar | The speed stays at 100 % |
 
 Delete the exported file afterwards (`rm crates/sbc-emu/tests/data/ports/ports-analyser.vcd`).

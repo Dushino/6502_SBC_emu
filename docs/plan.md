@@ -78,7 +78,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 32 | KIM-1 machine | A9 | done |
 | 33 | Test robot for the main window; checks UI-6, UI-8, UI-9 | A9, A10 | done |
 | 34 | Automatic checks UI-4, UI-5, UI-7 | A9, A10 | done |
-| 35 | Automatic checks UI-11, UI-12 | A9, A10 | planned |
+| 35 | Automatic checks UI-11, UI-12 | A9, A10 | done |
 | 36 | Automatic checks UI-13, UI-14 | A9, A10 | planned |
 | 37 | Automatic checks UI-15, UI-16, UI-18; the list left for the author | A9, A10 | planned |
 | 38 | Automatic checks UI-10 and the rest of UI-3 | A9, A10 | planned |
@@ -586,6 +586,18 @@ show a held push-button, an error in *Load program* hid why loading waits,
 ### Step 35: Automatic checks UI-11, UI-12
 
 Pin points and the logic analyser.
+
+Done: the robot sees lines drawn with a texture too (the rings and frames
+of pin points, at a thickness of 2), ignores triangles without area, and
+can right-click, click with Shift held, click a tab (by the colour under
+its label, which may be cut short), drag (the splitter of the dock nodes,
+to make the analyser large), choose in a combo box (its list below or
+above it, turned with the wheel), tell a ticked check box, find a row of a
+table and the vertical lines of a waveform. `main_window/checks/` with
+`ui11_pin_points` (all steps but 13: the speed with a point set) and
+`ui12_logic_analyser` (all steps but 2, 11, 12 and 15: a desktop window,
+GTKWave, PulseView, the speed). The check UI-12 asked to tick *Stop the
+program then*, which is ticked from the start; it now says so.
 
 ### Step 36: Automatic checks UI-13, UI-14
 
