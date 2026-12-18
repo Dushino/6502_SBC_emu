@@ -289,6 +289,9 @@ the same when the adapter is plugged into another USB socket); `ls -l
 - The emulation never waits for the device: bytes to send wait in a queue.
   At maximum speed a program can send faster than the line; when 64 KiB
   wait, further bytes are dropped with a warning.
+- Slowed down (*Speed*), the ACIA takes the bytes of the device as slowly
+  as its program runs; they wait in a queue and none is lost, but the
+  device itself may give up waiting for an answer (its own time-outs).
 
 The VGA areas behave like VGA4: they only listen to writes. A write into a
 VGA area goes to the video RAM of VGA4 and to the memory under the area;
@@ -411,10 +414,11 @@ them wherever an address is entered, also with an offset (`_CH_PTR+1`).
 ![The main window with the Ex65C02SBC running its BIOS](images/ex65c02sbc.png)
 
 The window shows the menu, the toolbar, the panels and the status bar. The
-machine runs as soon as the window opens: in real time with `CLOCK`, at
-maximum speed without it. Sliders (the scales of the VGA window and of the
-displays, the font size) also follow the mouse wheel while the mouse is over
-them: up adds one, down takes one away.
+machine runs as soon as the window opens: in real time with `CLOCK` (or at
+the speed chosen last, see *Speed* below), at maximum speed without it.
+Sliders (the scales of the VGA window and of the displays, the font size)
+also follow the mouse wheel while the mouse is over them: up adds one, down
+takes one away.
 
 ### 3.1 Running the program
 
@@ -430,7 +434,7 @@ them: up adds one, down takes one away.
 | Reset | | The RES line: the program starts again at the reset vector; memory stays. A running program keeps running, a step still in progress is abandoned. |
 | NMI | | One NMI. |
 | IRQ | | The IRQ line is active while the button is held. |
-| Maximum speed | | Runs as fast as the computer can instead of in real time. Only with `CLOCK`; without it the emulator always runs at maximum speed. |
+| Speed (toolbar), Run → Speed | | *1× (real time)*: as fast as the real computer of `CLOCK`; *10× slower* … *1 000 000× slower*: that many times slower (with a 1 MHz clock 1000× slower runs 1000 cycles a second), to watch a program, its pins and displays at work; *Maximum speed*: as fast as the computer can. Everything that counts the cycles of the machine slows down with it: timers, the bit times of the ACIA, the brightness of the displays, the pattern generator, the logic analyser, the stopwatch. Only with `CLOCK`; without it the emulator always runs at maximum speed. |
 | File → Load program... | Ctrl+O | Opens the dialog for loading a program (section 3.7); only while paused. |
 | File → Power cycle | Ctrl+Shift+F5 | Switches the machine off and on, reading all files again (section 3.7). |
 | File → Save debug setup... | — | Saves the breakpoints, watchpoints, pin points, switches and locked keys into a file (section 3.11). |
@@ -438,7 +442,7 @@ them: up adds one, down takes one away.
 | File → Quit | Ctrl+Q | Ends the emulator, like closing the window. |
 
 The buttons that make no sense at the moment are greyed out: while the
-program runs only Pause, Reset, NMI, IRQ and the speed switch work.
+program runs only Pause, Reset, NMI, IRQ and the speed work.
 
 The shortcuts work also while typing into a field, e.g. into the terminal
 (section 3.6): none of them types a character.
@@ -447,9 +451,13 @@ The shortcuts work also while typing into a field, e.g. into the terminal
 
 From left to right: the state (`Running`, `Stepping over`, `Paused`, or
 `Paused:` with the reason, e.g. `Paused: breakpoint at $8524
-_RESET_HANDLER`), the program counter with its label, the cycles since
-power-on, the effective speed with the percentage of `CLOCK` while running,
-and what the CPU's own halt instructions do:
+_RESET_HANDLER`; while running also the speed if it is not real time, e.g.
+`Running 1000× slower`, `Running at maximum speed`), the program counter
+with its label, the cycles since power-on, the effective speed with the
+percentage of `CLOCK` while running (e.g. `6.125 MHz (100 %)`, `6.125 kHz
+(0.1 %)`, `6.125 Hz (0.0001 %)`; when few cycles run, it is measured over a
+longer time, up to half a minute), and what the CPU's own halt instructions
+do:
 
 - While the program runs, `CPU waiting 85 %`: the share of the time the CPU
   waited for an interrupt (`WAI`) since the last refresh; nothing when it
@@ -571,7 +579,7 @@ When the emulator ends, the windows are saved next to the configuration
 file, in a file of its name with the extension `.layout`
 (`machines/KIM-1/kim1.cfg` → `machines/KIM-1/kim1.layout`), and restored at
 the next start: the panels and their docking, which windows are open, the
-position, size and maximised state of the main window, *Maximum speed*,
+position, size and maximised state of the main window, the *Speed*,
 *Follow PC* and the address of the disassembly, the view and position of
 the memory panel, the *Go to* fields, the settings of stops and warnings,
 the VGA scale, the look of the seven-segment displays, the settings and

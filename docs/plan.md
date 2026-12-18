@@ -82,6 +82,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 36 | Automatic checks UI-13, UI-14 | A9, A10 | done |
 | 37 | Automatic checks UI-15, UI-16, UI-18; the list left for the author | A9, A10 | done |
 | 38 | Automatic checks UI-10 and the rest of UI-3 | A9, A10 | done |
+| 39 | Slowed-down run (10× to 1 000 000× slower) | A7, A9 | done |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -647,6 +648,41 @@ shows, some frames later). `main_window/checks/` with `ui3_debugger_panels`
 and `ui10_font`, all their steps (the font one needs a monospaced font of
 the system for steps 2-6). The robot found a bug, fixed (`todo.md`): Enter
 in the memory panel did not go on with the next byte.
+
+## Phase 10 — Slowed-down run
+
+Requested by the author (todo.md, 2026-12-18): besides real time and
+maximum speed, the machine runs 10×, 100×, … 1 000 000× slower than its
+`CLOCK`, to watch a program, the pins and the displays at work.
+
+### Step 39: Slowed-down run (10× to 1 000 000× slower)
+
+The pacer of the machine takes a slowdown: the cycles owed are those of the
+clock divided by it, so everything that counts the cycles of the machine
+(timers, bit times, the brightness of displays, the pattern generator, the
+logic analyser, the stopwatch) slows down with it. The session keeps a
+speed (maximum, 1×, 10× … 1 000 000× slower) instead of the maximum speed
+switch; the toolbar shows it as a combo box *Speed*, the menu *Run* as a
+submenu; without `CLOCK` it is greyed out. The layout keeps it (`speed`;
+the old `max_speed=1` reads as maximum speed). The status bar says the
+slowdown in the state and shows the speed down to hertz with the
+percentage, measured over a longer time when few cycles run.
+
+- **Tests:** the pacer at every slowdown (also below one cycle per frame),
+  the speed of the session, its control and its saving; the texts of the
+  status bar; the test robot: the combo box and the menu, the speed kept
+  after a restart (UI-18), a slow machine counting its cycles.
+
+Done: `Pacer::set_slowdown`, `SpeedMeter::set_window` (sbc-core);
+`controls::Speed` and `Control::Speed` in place of `Control::MaxSpeed`;
+`Session::speed` and `set_speed` (also after a power cycle);
+`status::format_speed` down to hertz, `percent_decimals`,
+`describe_command` with the speed; the combo box *Speed* of the toolbar,
+the submenu *Run → Speed*, the option `speed` of the layout (the old
+`max_speed` read too); `main_window/tests.rs` (the test robot: the combo
+box, the menu, a machine without `CLOCK`, an old layout); the robot clicks
+a menu of the menu bar (`click_menu`). The checks UI-15 and UI-18 choose
+the speed in the combo box.
 
 ## Later
 

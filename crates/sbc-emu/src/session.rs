@@ -20,9 +20,10 @@ use sbc_core::generator::{Generator, LoadError as StimuliError};
 use sbc_core::machine::{Machine, Pacer, SpeedMeter};
 use sbc_core::serial::{OfflinePorts, SerialPorts};
 
-use crate::controls::Control;
+use crate::controls::{Control, Speed};
 use crate::status::{
     STOPPED, WAITING, describe_command, describe_stop, format_address, format_cycles, format_speed,
+    percent_decimals,
 };
 use crate::stim_table::PinDevice;
 
@@ -32,6 +33,9 @@ pub const MAX_SPEED_TIME: Duration = Duration::from_millis(10);
 
 /// Cycles run between two looks at the clock at maximum speed.
 pub const MAX_SPEED_SLICE: u64 = 20_000;
+/// Cycles the speed meter averages over at least, when the machine runs so
+/// slowly that a second holds fewer.
+const METER_CYCLES: f64 = 100.0;
 
 /// The fields of the status bar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,9 +87,9 @@ pub struct Session {
     debugger: Debugger,
     /// Real-time pacing; `None` without `CLOCK` (always maximum speed).
     pacer: Option<Pacer>,
-    speed: SpeedMeter,
-    /// The maximum speed switch.
-    max_speed: bool,
+    meter: SpeedMeter,
+    /// The speed chosen (with a `CLOCK`).
+    speed: Speed,
     /// Why the debugger stopped last; cleared by the next command.
     last_stop: Option<Stop>,
     /// The IRQ button of the toolbar is held.
@@ -104,8 +108,8 @@ impl Session {
             setup,
             debugger: Debugger::new(),
             pacer,
-            speed: SpeedMeter::new(SpeedMeter::DEFAULT_WINDOW),
-            max_speed: false,
+            meter: SpeedMeter::new(SpeedMeter::DEFAULT_WINDOW),
+            speed: Speed::Slowed(1),
             last_stop: None,
             irq_button: false,
         };
@@ -448,10 +452,14 @@ impl Session {
         self.pacer.is_some()
     }
 
-    /// Whether the emulation runs at maximum speed: switched on, or no
-    /// `CLOCK` configured.
-    pub fn max_speed(&self) -> bool {
-        self.max_speed || self.pacer.is_none()
+    /// The speed of the emulation: the one chosen, or maximum speed without
+    /// a `CLOCK`.
+    pub fn speed(&self) -> Speed {
+        if self.pacer.is_some() {
+            self.speed
+        } else {
+            Speed::Maximum
+        }
     }
 
     /// Whether a command is being carried out.
@@ -469,7 +477,7 @@ impl Session {
     /// Pauses the running command.
     pub fn pause(&mut self) {
         self.debugger.pause();
-        self.speed.clear();
+        self.meter.clear();
     }
 
     /// The RES line. A running program goes on running from the reset
@@ -557,12 +565,31 @@ impl Session {
             .map(|(_, owner)| owner)
     }
 
-    /// Switches maximum speed on or off; without a `CLOCK` it stays on.
-    pub fn set_max_speed(&mut self, on: bool, now: Duration) {
-        if self.pacer.is_some() && on != self.max_speed {
-            self.max_speed = on;
-            self.restart_timing(now);
+    /// Runs at `speed` from `now` on; without a `CLOCK` the emulation stays
+    /// at maximum speed.
+    pub fn set_speed(&mut self, speed: Speed, now: Duration) {
+        if self.pacer.is_some() && speed != self.speed {
+            self.speed = speed;
+            self.slow_down(now);
         }
+    }
+
+    /// Gives the pacer the slowdown of the chosen speed and the speed meter
+    /// a window long enough to see some cycles (at least a second, at most
+    /// half a minute), and starts both again from `now`.
+    fn slow_down(&mut self, now: Duration) {
+        let cycles = self.setup.machine.cycles();
+        if let Some(pacer) = &mut self.pacer {
+            let slowdown = match self.speed {
+                Speed::Maximum => 1,
+                Speed::Slowed(slowdown) => slowdown,
+            };
+            pacer.set_slowdown(slowdown, now, cycles);
+            let hz = pacer.clock_hz() as f64 / slowdown as f64;
+            let window = Duration::from_secs_f64((METER_CYCLES / hz).clamp(1.0, 30.0));
+            self.meter.set_window(window);
+        }
+        self.restart_timing(now);
     }
 
     /// Carries out a control of the menu, toolbar or keyboard, if it is
@@ -579,7 +606,7 @@ impl Session {
             Control::StepOut => self.start(Command::StepOut, now),
             Control::Reset => self.reset(now),
             Control::Nmi => self.setup.machine.trigger_nmi(),
-            Control::MaxSpeed => self.set_max_speed(!self.max_speed, now),
+            Control::Speed(speed) => self.set_speed(speed, now),
             // They need the cursor of the disassembly, a dialog, the files
             // or the window: the window does them.
             Control::RunToCursor
@@ -640,6 +667,7 @@ impl Session {
             .config
             .clock_hz
             .map(|clock_hz| Pacer::new(clock_hz, now, self.setup.machine.cycles()));
+        self.slow_down(now);
         self.debugger
             .power_cycled(&self.setup.labels, &self.setup.machine);
         self.report_load_warnings();
@@ -699,7 +727,7 @@ impl Session {
         if let Some(pacer) = &mut self.pacer {
             pacer.restart(now, self.setup.machine.cycles());
         }
-        self.speed.clear();
+        self.meter.clear();
     }
 
     /// The emulation of one frame: in real time the cycles owed since the
@@ -714,7 +742,7 @@ impl Session {
             return;
         }
         let stop = match &mut self.pacer {
-            Some(pacer) if !self.max_speed => {
+            Some(pacer) if self.speed != Speed::Maximum => {
                 let owed = pacer.cycles_owed(now, machine.cycles());
                 self.debugger.run(machine, owed).stop
             }
@@ -728,10 +756,10 @@ impl Session {
                 }
             }
         };
-        self.speed.record(clock(), machine.cycles());
+        self.meter.record(clock(), machine.cycles());
         if let Some(stop) = stop {
             self.last_stop = Some(stop);
-            self.speed.clear();
+            self.meter.clear();
         }
     }
 
@@ -739,7 +767,7 @@ impl Session {
     pub fn status(&self) -> StatusLine {
         let labels = &self.setup.labels;
         let state = match self.debugger.command() {
-            Some(command) => describe_command(command, self.max_speed(), labels),
+            Some(command) => describe_command(command, self.speed(), labels),
             None => match self
                 .last_stop
                 .as_ref()
@@ -750,12 +778,12 @@ impl Session {
             },
         };
         let machine = &self.setup.machine;
-        let speed = self.speed.hz().filter(|_| self.is_running()).map(|hz| {
+        let speed = self.meter.hz().filter(|_| self.is_running()).map(|hz| {
             let percent = self
                 .pacer
                 .as_ref()
-                .and_then(|pacer| self.speed.percent_of(pacer.clock_hz()));
-            format_speed(hz, percent)
+                .and_then(|pacer| self.meter.percent_of(pacer.clock_hz()));
+            format_speed(hz, percent, percent_decimals(self.speed()))
         });
         StatusLine {
             state,

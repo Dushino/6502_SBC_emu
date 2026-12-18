@@ -547,7 +547,7 @@ fn the_options_of_the_panels_are_read_and_saved_again() {
     for line in [
         "open.registers=1\n",
         "open.vga=1\n",
-        "max_speed=0\n",
+        "speed=1\n",
         "disassembly.follow_pc=1\n",
         "memory.view=0\n",
         "event.RomWrite=message=1 stop=0\n",
@@ -559,7 +559,7 @@ fn the_options_of_the_panels_are_read_and_saved_again() {
     let changed = defaults
         .replace("open.registers=1\n", "open.registers=0\n")
         .replace("open.vga=1\n", "open.vga=0\n")
-        .replace("max_speed=0\n", "max_speed=1\n")
+        .replace("speed=1\n", "speed=1000\n")
         .replace("disassembly.follow_pc=1\n", "disassembly.follow_pc=0\n")
         .replace("memory.view=0\n", "memory.view=2\n")
         .replace(
@@ -583,7 +583,7 @@ fn the_options_of_the_panels_are_read_and_saved_again() {
     for line in [
         "open.registers=0\n",
         "open.vga=0\n",
-        "max_speed=1\n",
+        "speed=1000\n",
         "disassembly.follow_pc=0\n",
         "disassembly.top=$8524\n",
         "disassembly.goto=_RESET\n",

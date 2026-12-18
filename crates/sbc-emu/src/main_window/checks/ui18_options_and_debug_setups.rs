@@ -56,8 +56,8 @@ fn ui18_options_and_debug_setups() {
     robot.click_near("Go to address or label", "CPU view");
     robot.type_text("$0200");
     robot.key(Key::Enter);
-    robot.click("Maximum speed");
-    assert!(robot.ticked("Maximum speed"));
+    robot.pick("1× (real time)", "Maximum speed");
+    assert!(robot.shows_line(&["Maximum speed", "Speed"]));
     robot.click("View");
     robot.click_near("Stack", "Logic analyser");
     robot.expect_not(&["S = $"]);
@@ -82,13 +82,13 @@ fn ui18_options_and_debug_setups() {
     assert!(!robot.ticked("Follow PC"));
     assert_eq!(disassembly_top(&robot), top);
     assert!(robot.shows("0200 "), "{}", robot.screen());
-    assert!(robot.ticked("Maximum speed"));
+    assert!(robot.shows_line(&["Maximum speed", "Speed"]));
     robot.expect_not(&["S = $"]);
     // (Whether the section is open is not kept.)
     robot.click("Stops and warnings");
     assert!(stop(&robot));
     robot.click("Stops and warnings");
-    robot.click("Maximum speed");
+    robot.pick("Maximum speed", "1× (real time)");
 
     // 2. Points: a breakpoint at a label, a disabled one at an address, a
     //    watchpoint, a pin point at IRQ of the VIA.

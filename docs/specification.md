@@ -595,7 +595,10 @@ lines).
 - With `CLOCK`, the emulator runs in **real time**: it executes the number of
   cycles corresponding to the elapsed wall-clock time and then waits, so the
   emulated machine never runs faster than the real one.
-- A **maximum speed** switch in the GUI turns the limit off.
+- The **speed** chosen in the GUI turns the limit off (*maximum speed*) or
+  slows the clock down 10×, 100×, … 1 000 000× (plan step 39): the cycles
+  of that slower clock are run, so everything derived from the cycles
+  slows down with it.
 - The status bar shows the effective clock frequency and the percentage of
   the configured clock. If the PC cannot keep up, the emulation runs slower
   and the percentage shows it.
@@ -893,7 +896,8 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
 ## 11. User interface
 
 - **Main window:** menu, toolbar with execution control (section 9.1) and the
-  maximum speed switch, status bar (state, PC, cycles, effective speed, the
+  speed (real time, slower, maximum), status bar (state, PC, cycles,
+  effective speed, the
   share of time the CPU waits with `WAI`; refreshed a few times per second
   while running, so that it can be read) and
   the debugger panels (section 9.5).
@@ -909,7 +913,7 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   (`~/.config/sbc-emu/settings` on Linux).
 - **Layout** (window positions, sizes, docking, which windows are open,
   the position, size and maximised state of the main window, and all
-  options of the windows and panels: *Maximum speed*, *Follow PC* and the
+  options of the windows and panels: the speed, *Follow PC* and the
   address of the disassembly, the view and position of the memory panel,
   the *Go to* fields, the settings of stops and warnings, the VGA scale, the
   look of the displays, the logic analyser's lanes, buffer size, units,

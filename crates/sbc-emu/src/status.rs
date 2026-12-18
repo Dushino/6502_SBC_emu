@@ -8,6 +8,7 @@ use sbc_core::debugger::{Command, Debugger, Stop};
 use sbc_core::formats::Labels;
 use sbc_core::machine::Origin;
 
+use crate::controls::Speed;
 use crate::session::StatusLine;
 
 /// The CPU's own halt, as the status bar shows it when it is exact.
@@ -94,17 +95,36 @@ pub fn format_cycles(cycles: u64) -> String {
 }
 
 /// The effective clock frequency, with the percentage of the configured
-/// clock if there is one, e.g. `6.125 MHz (100 %)`.
-pub fn format_speed(hz: f64, percent: Option<f64>) -> String {
-    // In MHz also what would be rounded up to 1000.0 kHz.
-    let frequency = if hz >= 999_950.0 {
-        format!("{:.3} MHz", hz / 1e6)
+/// clock if there is one, with `decimals` decimals, e.g. `6.125 MHz
+/// (100 %)` or `6.125 kHz (0.1 %)`.
+pub fn format_speed(hz: f64, percent: Option<f64>, decimals: usize) -> String {
+    // In a unit also what would be rounded up to 1000 of the one below.
+    let (value, unit) = if hz >= 999_950.0 {
+        (hz / 1e6, "MHz")
+    } else if hz >= 999.95 {
+        (hz / 1e3, "kHz")
     } else {
-        format!("{:.1} kHz", hz / 1e3)
+        (hz, "Hz")
+    };
+    // Four digits: 6.125, 61.25, 612.5; MHz always with three decimals.
+    let frequency = match (unit, value) {
+        ("MHz", _) => format!("{value:.3} {unit}"),
+        (_, value) if value >= 99.95 => format!("{value:.1} {unit}"),
+        (_, value) if value >= 9.995 => format!("{value:.2} {unit}"),
+        _ => format!("{value:.3} {unit}"),
     };
     match percent {
-        Some(percent) => format!("{frequency} ({percent:.0} %)"),
+        Some(percent) => format!("{frequency} ({percent:.decimals$} %)"),
         None => frequency,
+    }
+}
+
+/// The decimals of the percentage of the clock at `speed`: as many as its
+/// slowdown needs (1000× slower: 0.1 %).
+pub fn percent_decimals(speed: Speed) -> usize {
+    match speed {
+        Speed::Maximum => 0,
+        Speed::Slowed(slowdown) => (slowdown.max(1).ilog10() as usize).saturating_sub(2),
     }
 }
 
@@ -117,7 +137,7 @@ pub fn format_address(address: u16, labels: &Labels) -> String {
 }
 
 /// What a running command is doing, for the state field.
-pub fn describe_command(command: Command, max_speed: bool, labels: &Labels) -> String {
+pub fn describe_command(command: Command, speed: Speed, labels: &Labels) -> String {
     let doing = match command {
         Command::Run => "Running".to_string(),
         Command::StepInto => "Stepping into".to_string(),
@@ -127,10 +147,10 @@ pub fn describe_command(command: Command, max_speed: bool, labels: &Labels) -> S
             format!("Running to {}", format_address(address, labels))
         }
     };
-    if max_speed {
-        format!("{doing} at maximum speed")
-    } else {
-        doing
+    match speed {
+        Speed::Maximum => format!("{doing} at maximum speed"),
+        Speed::Slowed(1) => doing,
+        Speed::Slowed(_) => format!("{doing} {}", speed.label()),
     }
 }
 
@@ -227,12 +247,36 @@ mod tests {
 
     #[test]
     fn speeds() {
-        assert_eq!(format_speed(6_125_000.0, Some(100.0)), "6.125 MHz (100 %)");
-        assert_eq!(format_speed(3_062_500.0, Some(50.0)), "3.062 MHz (50 %)");
-        assert_eq!(format_speed(48_300_000.0, None), "48.300 MHz");
-        assert_eq!(format_speed(500_000.0, None), "500.0 kHz");
-        assert_eq!(format_speed(999_949.0, None), "999.9 kHz");
-        assert_eq!(format_speed(999_990.0, Some(100.0)), "1.000 MHz (100 %)");
+        assert_eq!(
+            format_speed(6_125_000.0, Some(100.0), 0),
+            "6.125 MHz (100 %)"
+        );
+        assert_eq!(format_speed(3_062_500.0, Some(50.0), 0), "3.062 MHz (50 %)");
+        assert_eq!(format_speed(48_300_000.0, None, 0), "48.300 MHz");
+        assert_eq!(format_speed(500_000.0, None, 0), "500.0 kHz");
+        assert_eq!(format_speed(999_949.0, None, 0), "999.9 kHz");
+        assert_eq!(format_speed(999_990.0, Some(100.0), 0), "1.000 MHz (100 %)");
+    }
+
+    #[test]
+    fn slow_speeds_down_to_hertz() {
+        let speed = |slowdown: u64| {
+            let hz = 6_125_000.0 / slowdown as f64;
+            format_speed(
+                hz,
+                Some(100.0 / slowdown as f64),
+                percent_decimals(Speed::Slowed(slowdown)),
+            )
+        };
+        assert_eq!(speed(1), "6.125 MHz (100 %)");
+        assert_eq!(speed(10), "612.5 kHz (10 %)");
+        assert_eq!(speed(100), "61.25 kHz (1 %)");
+        assert_eq!(speed(1_000), "6.125 kHz (0.1 %)");
+        assert_eq!(speed(10_000), "612.5 Hz (0.01 %)");
+        assert_eq!(speed(100_000), "61.25 Hz (0.001 %)");
+        assert_eq!(speed(1_000_000), "6.125 Hz (0.0001 %)");
+        assert_eq!(format_speed(999.96, None, 0), "1.000 kHz");
+        assert_eq!(percent_decimals(Speed::Maximum), 0);
     }
 
     #[test]
@@ -244,13 +288,21 @@ mod tests {
     #[test]
     fn commands() {
         let labels = labels();
-        assert_eq!(describe_command(Command::Run, false, &labels), "Running");
+        let real_time = Speed::Slowed(1);
         assert_eq!(
-            describe_command(Command::Run, true, &labels),
+            describe_command(Command::Run, real_time, &labels),
+            "Running"
+        );
+        assert_eq!(
+            describe_command(Command::Run, Speed::Maximum, &labels),
             "Running at maximum speed"
         );
         assert_eq!(
-            describe_command(Command::StepOver, false, &labels),
+            describe_command(Command::Run, Speed::Slowed(1000), &labels),
+            "Running 1000× slower"
+        );
+        assert_eq!(
+            describe_command(Command::StepOver, real_time, &labels),
             "Stepping over"
         );
         let to = Command::RunTo {
@@ -258,7 +310,7 @@ mod tests {
             bank: None,
         };
         assert_eq!(
-            describe_command(to, false, &labels),
+            describe_command(to, real_time, &labels),
             "Running to $8524 _RESET_HANDLER"
         );
     }

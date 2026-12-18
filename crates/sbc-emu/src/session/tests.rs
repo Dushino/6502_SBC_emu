@@ -89,7 +89,7 @@ fn starts_running_after_power_on() {
     let session = session(Some("1MHz"));
     assert!(session.is_running());
     assert!(session.has_clock());
-    assert!(!session.max_speed());
+    assert_eq!(session.speed(), Speed::Slowed(1), "real time");
     let status = session.status();
     assert_eq!(status.state, "Running");
     assert_eq!(status.pc, "$F000 start");
@@ -179,9 +179,10 @@ fn controls_that_are_disabled_do_nothing() {
 fn maximum_speed_fills_the_frame_time() {
     let mut session = session(None);
     assert!(!session.has_clock());
-    assert!(session.max_speed(), "without CLOCK always");
-    session.set_max_speed(false, ms(0));
-    assert!(session.max_speed(), "cannot be switched off");
+    assert_eq!(session.speed(), Speed::Maximum, "without CLOCK always");
+    session.set_speed(Speed::Slowed(1), ms(0));
+    session.apply(Control::Speed(Speed::Slowed(10)), ms(0));
+    assert_eq!(session.speed(), Speed::Maximum, "cannot be changed");
     assert_eq!(session.status().state, "Running at maximum speed");
 
     // Every look at the clock takes 1 ms: ten slices fit into 10 ms.
@@ -201,8 +202,8 @@ fn maximum_speed_fills_the_frame_time() {
 #[test]
 fn maximum_speed_switch_with_a_clock() {
     let mut session = session(Some("1MHz"));
-    session.apply(Control::MaxSpeed, ms(0));
-    assert!(session.max_speed());
+    session.apply(Control::Speed(Speed::Maximum), ms(0));
+    assert_eq!(session.speed(), Speed::Maximum);
     let mut now = Duration::ZERO;
     session.frame(&mut || {
         now += ms(1);
@@ -213,8 +214,8 @@ fn maximum_speed_switch_with_a_clock() {
         "far more than real time"
     );
 
-    session.apply(Control::MaxSpeed, ms(20));
-    assert!(!session.max_speed());
+    session.apply(Control::Speed(Speed::Slowed(1)), ms(20));
+    assert_eq!(session.speed(), Speed::Slowed(1));
     let cycles = session.setup.machine.cycles();
     frame_at(&mut session, ms(30));
     let run = session.setup.machine.cycles() - cycles;
@@ -222,6 +223,35 @@ fn maximum_speed_switch_with_a_clock() {
         run.abs_diff(10_000) < 8,
         "real time again from the switch: {run}"
     );
+}
+
+#[test]
+fn slowed_down_runs_the_cycles_of_the_slower_clock() {
+    let mut session = session(Some("1MHz"));
+    session.apply(Control::Speed(Speed::Slowed(1000)), ms(0));
+    assert_eq!(session.speed(), Speed::Slowed(1000));
+    assert_eq!(session.status().state, "Running 1000× slower");
+    // A second at 1 kHz: a thousand cycles, give or take an instruction.
+    let start = session.setup.machine.cycles();
+    for frame in 1..=60 {
+        frame_at(&mut session, Duration::from_nanos(16_666_667 * frame));
+    }
+    let run = session.setup.machine.cycles() - start;
+    assert!(run.abs_diff(1000) < 8, "{run}");
+    // The speed down to hertz.
+    let speed = session.status().speed.expect("measured");
+    assert!(speed.ends_with("kHz (0.1 %)"), "{speed}");
+
+    session.apply(Control::Speed(Speed::Slowed(1_000_000)), ms(2000));
+    let start = session.setup.machine.cycles();
+    for frame in 1..=600 {
+        frame_at(
+            &mut session,
+            ms(2000) + Duration::from_nanos(16_666_667 * frame),
+        );
+    }
+    let run = session.setup.machine.cycles() - start;
+    assert!(run.abs_diff(10) < 8, "ten seconds at 1 Hz: {run}");
 }
 
 #[test]
@@ -458,10 +488,12 @@ fn power_cycle_reads_everything_again_and_runs() {
         "",
         "al 00F000 .start\nal 00F004 .loop\n",
     );
+    session.set_speed(Speed::Slowed(100), ms(2));
     session
         .power_cycle(&options(), &rebuilt, &NoSerialPorts, ms(2))
         .unwrap();
     assert!(session.is_running(), "runs again");
+    assert_eq!(session.speed(), Speed::Slowed(100), "the speed stays");
     let bus = session.machine().bus();
     assert_eq!(bus.peek(0x0300), 0x00, "RAM as at power-on");
     assert_eq!(bus.peek(0xF000), 0xEA, "the new ROM");

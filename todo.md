@@ -25,9 +25,8 @@ Every new bug or requirement is written here first and only then worked on.
       do not need a monospaced one (the tabs of the windows, labels, menus, buttons, …); the
       columns of values (memory, disassembly, registers, …) keep the monospaced font. To be
       specified with the author.
-- [ ] Requirement (author, 2026-12-18): run slowed down by powers of ten: 10×, 100×, 1000×,
-      10 000×, 100 000× and 1 000 000× slower than the clock of the machine. To be specified
-      with the author (e.g. where it is chosen, together with *Maximum speed*).
+- [ ] Requirement (author, 2026-12-18): keyboard shortcuts for the speed (e.g. Ctrl+Minus one
+      step slower, Ctrl+Plus one step faster). To be specified with the author.
 
 ## Environment
 
@@ -51,6 +50,15 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-18): run slowed down by powers of ten: 10×, 100×, 1000×,
+      10 000×, 100 000× and 1 000 000× slower than the clock of the machine. Decided by the
+      author (2026-12-18): a combo box *Speed* in the toolbar in place of the check box
+      *Maximum speed* (Maximum speed, 1×, 10× slower … 1 000 000× slower) and a submenu
+      *Run → Speed* with the same; no keyboard shortcuts yet (see below); greyed out without
+      `CLOCK`; kept with the layout (`speed`; an old `max_speed=1` reads as maximum speed);
+      the state says the slowdown (`Running 1000× slower`), the speed is shown down to Hz
+      with the percentage; a serial device on a real port: only a note in the manual (it may
+      time out). Plan step 39, done
 - [x] Requirement (author, 2026-12-17): go through the manual checks UI-4 to UI-9, UI-11 to
       UI-16 and UI-18 and turn what can be checked without a screen into automatic tests; a
       short list of what needs a person or hardware stays for the author. Decided by the

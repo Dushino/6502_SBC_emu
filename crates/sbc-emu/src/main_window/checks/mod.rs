@@ -26,7 +26,7 @@ use crate::test_support::TempDir;
 /// A copy of the test machine of UI-7 (`tests/data/ports/ports.cfg`) named
 /// `name` in `temp`, with `more` at its end; its ROM is named by its full
 /// path, so the copy works in any directory.
-fn ports_copy(temp: &TempDir, name: &str, more: &str) -> PathBuf {
+pub fn ports_copy(temp: &TempDir, name: &str, more: &str) -> PathBuf {
     let text = std::fs::read_to_string(emu_data("ports/ports.cfg")).unwrap();
     let rom = core_data("g3/g3test.bin");
     let text = text.replace(

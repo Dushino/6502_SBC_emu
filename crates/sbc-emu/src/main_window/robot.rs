@@ -1003,6 +1003,24 @@ impl Robot {
         }
     }
 
+    /// Clicks the menu `name` of the menu bar (the item of that name at the
+    /// top; the toolbar has a `Run` too).
+    pub fn click_menu(&mut self, name: &str) {
+        let at = self
+            .texts
+            .iter()
+            .flat_map(|text| {
+                text.items()
+                    .into_iter()
+                    .filter(|(_, item)| *item == name)
+                    .map(|(offset, item)| text.middle_at(offset, item.chars().count()))
+                    .collect::<Vec<_>>()
+            })
+            .min_by(|a, b| a[1].total_cmp(&b[1]))
+            .unwrap_or_else(|| panic!("no menu `{name}`; the frame:{}", self.screen()));
+        self.click_at(at);
+    }
+
     /// Clicks the button `label` of the toolbar.
     pub fn click_toolbar(&mut self, label: &str) {
         let toolbar = self.find("Step into");

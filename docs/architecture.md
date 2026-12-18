@@ -103,10 +103,11 @@ SER-1).
 | `fonts.rs` | The font settings of the program (`FontSettings`, file `~/.config/sbc-emu/settings`) and the monospaced fonts of the system (`fc-list`, `parse_fc_list`: the regular cut of each family, a static file rather than a variable one) |
 | `font_window.rs` | *View → Font...*: the list, the size, a preview; a change is a request to the platform, saved by the main window |
 | `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar, the window of a failed power cycle; `run` starts it from the command line, `restore` takes over the saved layout and `layout_file` makes the one to save (both also for the test robot); `draw` draws a frame with or without OpenGL (without it the VGA window keeps the place of its picture empty); the time comes from a `Clock`: real time, or in tests a time the test sets (`Clock::Set`, which within one frame at maximum speed lets 1 ms pass per reading, so the frame ends) |
-| `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan steps 33-38) |
+| `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan steps 33-39) |
+| `main_window/tests.rs` | Tests only: features of the main window driven by the robot (the speed) |
 | `main_window/checks/` | Tests only: the manual checks done by the robot, one module and one test per check (`ui6_via_control_lines`, …), the steps numbered as in [manual-checks.md](manual-checks.md); `mod.rs`: `ports_copy` (the test machine of UI-7 with more lines, in a temporary directory), `enlarge_bottom` |
-| `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the maximum speed switch; `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar; `power_cycle`, `load_program` |
-| `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts |
+| `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the speed (`speed`, `set_speed`: the slowdown of the pacer, and a window of the meter of at least 100 cycles, 1 to 30 s; kept through a power cycle); `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar; `power_cycle`, `load_program` |
+| `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts; `Speed` (maximum, 1×, 10× … 1 000 000× slower: its label, its key in the layout file) |
 | `status.rs` | Texts of the status bar: cycles, speed, address with label, command, reason of a stop; `StatusDisplay`: what the bar shows, refreshed `STATUS_REFRESH` (250 ms) apart while running, at once on a new state, with `WAI` as the share of cycles waited since the last refresh (`Machine::waiting_cycles`) |
 | `messages_panel.rs` | The messages panel and the settings of the automatic stops and warnings |
 | `panel.rs` | What the panels share: their window (`PanelWindow`: closable, `PANEL_MIN_SIZE`, the size given back after being collapsed, as Dear ImGui takes the size the window manager reports for a collapsed desktop window as its full size), `slider` (whole numbers, also by the mouse wheel, which it then owns so that the window does not scroll; `wheel_step`), `parse_hex` for values, cell editing (`Editing`, `edit_field`); `px`: a pixel size meant for the built-in 13 px font, at the size of the current font (all fixed widths of the panels go through it) |
@@ -189,10 +190,11 @@ per second):
    frame.
 2. `Session::frame` runs the emulation: in real time the cycles the `Pacer`
    owes since the last frame (the backlog is limited to 100 ms, so a slow
-   frame makes the emulation slower, not jerky); at maximum speed slices of
-   20,000 cycles until 10 ms of the frame are used. Both go through
-   `Debugger::run`, which stops at breakpoints and writes messages; while
-   paused, pending events are only turned into messages.
+   frame makes the emulation slower, not jerky; slowed down, a frame may
+   owe nothing, and the debugger then only looks at the pins); at maximum
+   speed slices of 20,000 cycles until 10 ms of the frame are used. Both go
+   through `Debugger::run`, which stops at breakpoints and writes messages;
+   while paused, pending events are only turned into messages.
 3. The menu, toolbar, dockspace, status bar and panels are drawn; their
    controls are carried out after drawing. The IRQ button is held while
    the mouse button is down on it.
@@ -578,11 +580,15 @@ wait then. A run that went over by part of an instruction is simply owed
 less next time. If the machine falls behind by more than 100 ms
 (`DEFAULT_MAX_LAG`), the backlog is dropped: a slow computer makes the
 emulation slower, not jerky. `restart` starts afresh after a pause or after
-running at maximum speed.
+running at maximum speed. `set_slowdown` makes the clock run 10×, 100×, …
+slower than real time: the cycles owed are those of the slower clock
+(computed from nanoseconds, so a frame may owe less than a cycle and the
+fractions add up), and the wait while ahead is as many times longer; the
+backlog limit stays in the time of the machine.
 
 `SpeedMeter` records (time, cycles) samples and reports the effective clock
-frequency over the last second, and the percentage of the configured clock,
-for the status bar.
+frequency over a window (a second; `set_window` makes it longer), and the
+percentage of the configured clock, for the status bar.
 
 ## Peripheral chips (`sbc-core::devices`)
 
@@ -1229,7 +1235,8 @@ of the layout file), without a file.
   `glyph_size` the size of the picture of one (two fonts of one size differ
   in it).
 - **Doing.** `click` (an item: a part of a text two spaces or more from the
-  rest, else the text containing it; fails if not unique), `click_near`,
+  rest, else the text containing it; fails if not unique), `click_menu` (a
+  menu of the menu bar), `click_near`,
   `click_tab` (a text on the colour of a tab; its label may be cut short),
   `click_toolbar`, `click_dot`, `click_holding` (keys held, e.g. Shift),
   `right_click`, `right_click_dot`, `double_click`, `double_click_at`,

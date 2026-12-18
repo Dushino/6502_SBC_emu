@@ -2,6 +2,59 @@
 //! what the menu, the toolbar and the keyboard shortcuts can do, and when.
 //! The IRQ button is not here: it is held, not clicked.
 
+/// How fast the machine runs: as fast as the computer can, or its clock
+/// slowed down so many times (1: real time).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Speed {
+    /// As fast as the computer can.
+    Maximum,
+    /// The clock slowed down this many times (1, 10, … 1 000 000).
+    Slowed(u64),
+}
+
+impl Speed {
+    /// The speeds to choose from, fastest first.
+    pub const ALL: [Speed; 8] = [
+        Speed::Maximum,
+        Speed::Slowed(1),
+        Speed::Slowed(10),
+        Speed::Slowed(100),
+        Speed::Slowed(1_000),
+        Speed::Slowed(10_000),
+        Speed::Slowed(100_000),
+        Speed::Slowed(1_000_000),
+    ];
+
+    /// The name shown in the toolbar and the menu.
+    pub fn label(self) -> &'static str {
+        match self {
+            Speed::Maximum => "Maximum speed",
+            Speed::Slowed(1) => "1× (real time)",
+            Speed::Slowed(10) => "10× slower",
+            Speed::Slowed(100) => "100× slower",
+            Speed::Slowed(1_000) => "1000× slower",
+            Speed::Slowed(10_000) => "10 000× slower",
+            Speed::Slowed(100_000) => "100 000× slower",
+            Speed::Slowed(_) => "1 000 000× slower",
+        }
+    }
+
+    /// As the layout file keeps it: `max`, `1`, `10`, … `1000000`.
+    pub fn key(self) -> String {
+        match self {
+            Speed::Maximum => "max".to_string(),
+            Speed::Slowed(slowdown) => slowdown.to_string(),
+        }
+    }
+
+    /// The speed of a [`Speed::key`]; `None` if it is none of them.
+    pub fn from_key(key: &str) -> Option<Speed> {
+        Speed::ALL
+            .into_iter()
+            .find(|speed| speed.key() == key.trim())
+    }
+}
+
 /// Something the user can do from the menu, the toolbar or the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Control {
@@ -24,8 +77,8 @@ pub enum Control {
     Reset,
     /// One NMI edge.
     Nmi,
-    /// Switch between real time and maximum speed.
-    MaxSpeed,
+    /// Run at this speed.
+    Speed(Speed),
     /// Open the *Load program* dialog.
     LoadProgram,
     /// Switch the machine off and on, reading all files again.
@@ -58,7 +111,7 @@ impl Control {
             Control::ToggleBreakpoint => "Toggle breakpoint",
             Control::Reset => "Reset",
             Control::Nmi => "NMI",
-            Control::MaxSpeed => "Maximum speed",
+            Control::Speed(speed) => speed.label(),
             Control::LoadProgram => "Load program...",
             Control::PowerCycle => "Power cycle",
             Control::Quit => "Quit",
@@ -78,16 +131,15 @@ impl Control {
             Control::LoadProgram => Some("Ctrl+O"),
             Control::PowerCycle => Some("Ctrl+Shift+F5"),
             Control::Quit => Some("Ctrl+Q"),
-            Control::Reset | Control::Nmi | Control::MaxSpeed => None,
+            Control::Reset | Control::Nmi | Control::Speed(_) => None,
         }
     }
 
     /// Whether the control can be used now: while the program runs, only
-    /// pausing, reset, NMI, power cycle and the speed switch make sense;
-    /// while it is paused, everything but pausing. Maximum speed can be
-    /// switched only
-    /// with a configured clock (without one the emulator always runs at
-    /// maximum speed).
+    /// pausing, reset, NMI, power cycle and the speed make sense; while it
+    /// is paused, everything but pausing. The speed can be chosen only with
+    /// a configured clock (without one the emulator always runs at maximum
+    /// speed).
     pub fn is_enabled(self, running: bool, has_clock: bool) -> bool {
         match self {
             Control::Pause => running,
@@ -97,7 +149,7 @@ impl Control {
             | Control::StepOut
             | Control::RunToCursor
             | Control::LoadProgram => !running,
-            Control::MaxSpeed => has_clock,
+            Control::Speed(_) => has_clock,
             Control::Reset
             | Control::Nmi
             | Control::ToggleBreakpoint
@@ -210,10 +262,36 @@ mod tests {
     }
 
     #[test]
-    fn maximum_speed_needs_a_clock() {
-        assert!(Control::MaxSpeed.is_enabled(true, true));
-        assert!(!Control::MaxSpeed.is_enabled(false, false));
+    fn the_speed_needs_a_clock() {
+        for speed in Speed::ALL {
+            assert!(Control::Speed(speed).is_enabled(true, true));
+            assert!(!Control::Speed(speed).is_enabled(false, false));
+        }
         assert!(Control::Quit.is_enabled(true, false));
+    }
+
+    #[test]
+    fn speeds_by_name_and_key() {
+        let labels = Speed::ALL.map(Speed::label);
+        assert_eq!(
+            labels,
+            [
+                "Maximum speed",
+                "1× (real time)",
+                "10× slower",
+                "100× slower",
+                "1000× slower",
+                "10 000× slower",
+                "100 000× slower",
+                "1 000 000× slower"
+            ]
+        );
+        for speed in Speed::ALL {
+            assert_eq!(Speed::from_key(&speed.key()), Some(speed));
+        }
+        assert_eq!(Speed::Maximum.key(), "max");
+        assert_eq!(Speed::Slowed(1000).key(), "1000");
+        assert_eq!(Speed::from_key("3"), None);
     }
 
     #[test]
@@ -227,7 +305,7 @@ mod tests {
     #[test]
     fn labels() {
         assert_eq!(Control::StepOut.label(), "Step out");
-        assert_eq!(Control::MaxSpeed.label(), "Maximum speed");
+        assert_eq!(Control::Speed(Speed::Maximum).label(), "Maximum speed");
         assert_eq!(Control::Reset.shortcut(), None);
     }
 }

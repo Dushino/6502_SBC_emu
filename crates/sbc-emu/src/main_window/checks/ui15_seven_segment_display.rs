@@ -160,7 +160,7 @@ fn ui15_seven_segment_display() {
     // 12. At maximum speed it still changes from frame to frame: the
     //     brightness counts the time of the machine, not frames.
     robot.key(Key::F5);
-    robot.click("Maximum speed");
+    robot.pick("1× (real time)", "Maximum speed");
     let mut pictures = Vec::new();
     for _ in 0..5 {
         robot.frame();
@@ -172,7 +172,7 @@ fn ui15_seven_segment_display() {
         pictures.windows(2).any(|pair| pair[0] != pair[1]),
         "{pictures:?}"
     );
-    robot.click("Maximum speed");
+    robot.pick("Maximum speed", "1× (real time)");
 
     // 13. Started again: scale 4 and the codes.
     let mut robot = robot.restart();

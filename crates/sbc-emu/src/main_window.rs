@@ -19,7 +19,7 @@ use sbc_host::HostSerialPorts;
 use crate::analyzer_settings::AnalyzerSettings;
 use crate::analyzer_window::AnalyzerWindow;
 use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
-use crate::controls::{Control, ShortcutKey, control_for_key};
+use crate::controls::{Control, ShortcutKey, Speed, control_for_key};
 use crate::debug_setup::DebugSetup;
 use crate::disassembly_panel::{DisassemblyPanel, Request};
 use crate::font_window::FontWindow;
@@ -363,7 +363,7 @@ impl MainWindow {
             options.set_flag(&format!("open.{id}"), *open);
         }
         self.peripherals.save_options(&mut options);
-        options.set_flag("max_speed", self.session.max_speed());
+        options.set("speed", self.session.speed().key());
         self.panels.disassembly.save_options(&mut options);
         self.panels.memory.save_options(&mut options);
         self.analyzer.save_options(&mut options);
@@ -391,9 +391,16 @@ impl MainWindow {
             }
         }
         self.peripherals.load_options(options);
-        if let Some(on) = options.flag("max_speed") {
+        // The speed; a layout of an earlier version has the switch of
+        // maximum speed.
+        let speed = options.get("speed").and_then(Speed::from_key).or_else(|| {
+            options
+                .flag("max_speed")
+                .map(|on| if on { Speed::Maximum } else { Speed::Slowed(1) })
+        });
+        if let Some(speed) = speed {
             let now = self.now();
-            self.session.set_max_speed(on, now);
+            self.session.set_speed(speed, now);
         }
         self.panels.disassembly.load_options(options);
         self.panels.memory.load_options(options);
@@ -570,8 +577,13 @@ impl MainWindow {
                     }
                 }
                 ui.separator();
-                if item(ui, Control::MaxSpeed, session.max_speed()) {
-                    controls.push(Control::MaxSpeed);
+                if let Some(_speeds) = ui.begin_menu_with_enabled("Speed", session.has_clock()) {
+                    for speed in Speed::ALL {
+                        let control = Control::Speed(speed);
+                        if item(ui, control, session.speed() == speed) {
+                            controls.push(control);
+                        }
+                    }
                 }
             }
             if let Some(_menu) = ui.begin_menu("View") {
@@ -729,9 +741,20 @@ fn toolbar(ui: &Ui, session: &Session, controls: &mut Vec<Control>) -> bool {
     }
     ui.same_line_with_spacing(0.0, panel::px(ui, 24.0));
     let _disabled = ui.begin_disabled_with_cond(!session.has_clock());
-    let mut max_speed = session.max_speed();
-    if ui.checkbox(Control::MaxSpeed.label(), &mut max_speed) {
-        controls.push(Control::MaxSpeed);
+    let mut chosen = Speed::ALL
+        .iter()
+        .position(|speed| *speed == session.speed())
+        .unwrap_or(0);
+    ui.set_next_item_width(panel::px(ui, 150.0));
+    if ui.combo_simple_string("Speed", &mut chosen, &Speed::ALL.map(Speed::label)) {
+        controls.push(Control::Speed(Speed::ALL[chosen]));
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(if session.has_clock() {
+            "Real time, slower, or as fast as the computer can"
+        } else {
+            "Without CLOCK the machine always runs at maximum speed"
+        });
     }
     irq
 }
@@ -875,6 +898,8 @@ impl MainWindow {
 mod checks;
 #[cfg(test)]
 mod robot;
+#[cfg(test)]
+mod tests;
 
 /// Runs the emulator in its window (`sbc-emu <config-file>`).
 pub fn run(options: &RunOptions) -> Outcome {

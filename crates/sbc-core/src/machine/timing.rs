@@ -10,14 +10,17 @@ use std::time::Duration;
 /// Nanoseconds per second.
 const NANOS_PER_SECOND: u128 = 1_000_000_000;
 
-/// Number of cycles of a `clock_hz` clock in `time`.
-fn cycles_in(time: Duration, clock_hz: u64) -> u64 {
-    (time.as_nanos() * u128::from(clock_hz) / NANOS_PER_SECOND) as u64
+/// Number of cycles of a `clock_hz` clock in `time`, the clock slowed down
+/// `slowdown` times.
+fn cycles_in(time: Duration, clock_hz: u64, slowdown: u64) -> u64 {
+    (time.as_nanos() * u128::from(clock_hz) / (NANOS_PER_SECOND * u128::from(slowdown))) as u64
 }
 
-/// Time `cycles` cycles of a `clock_hz` clock take, rounded up.
-fn time_of(cycles: u64, clock_hz: u64) -> Duration {
-    let nanos = (u128::from(cycles) * NANOS_PER_SECOND).div_ceil(u128::from(clock_hz));
+/// Time `cycles` cycles of a `clock_hz` clock slowed down `slowdown` times
+/// take, rounded up.
+fn time_of(cycles: u64, clock_hz: u64, slowdown: u64) -> Duration {
+    let nanos = (u128::from(cycles) * NANOS_PER_SECOND * u128::from(slowdown))
+        .div_ceil(u128::from(clock_hz));
     Duration::from_nanos(nanos as u64)
 }
 
@@ -34,9 +37,13 @@ fn time_of(cycles: u64, clock_hz: u64) -> Duration {
 /// computer, or the program was paused), the pacer forgets the backlog
 /// instead of racing to catch up: the emulation then runs slower than real
 /// time, which the speed meter shows.
+///
+/// A slowdown makes the clock run that many times slower than real time
+/// (e.g. 1000: a 1 MHz machine runs 1000 cycles a second).
 #[derive(Debug, Clone)]
 pub struct Pacer {
     clock_hz: u64,
+    slowdown: u64,
     max_lag: Duration,
     origin_time: Duration,
     origin_cycles: u64,
@@ -56,6 +63,7 @@ impl Pacer {
         assert!(clock_hz > 0, "the clock frequency must not be zero");
         Self {
             clock_hz,
+            slowdown: 1,
             max_lag: Self::DEFAULT_MAX_LAG,
             origin_time: now,
             origin_cycles: machine_cycles,
@@ -73,6 +81,23 @@ impl Pacer {
         self.clock_hz
     }
 
+    /// How many times slower than real time the clock runs (1: real time).
+    pub fn slowdown(&self) -> u64 {
+        self.slowdown
+    }
+
+    /// Makes the clock run `slowdown` times slower than real time (1: real
+    /// time), from `now` with the machine at `machine_cycles`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `slowdown` is zero.
+    pub fn set_slowdown(&mut self, slowdown: u64, now: Duration, machine_cycles: u64) {
+        assert!(slowdown > 0, "the slowdown must not be zero");
+        self.slowdown = slowdown;
+        self.restart(now, machine_cycles);
+    }
+
     /// Starts again from `now`, forgetting the past: use it after a pause,
     /// after running at maximum speed, or after a change of the clock.
     pub fn restart(&mut self, now: Duration, machine_cycles: u64) {
@@ -83,7 +108,7 @@ impl Pacer {
     /// Cycle count the machine should have reached at `now`.
     fn target(&self, now: Duration) -> u64 {
         let elapsed = now.saturating_sub(self.origin_time);
-        self.origin_cycles + cycles_in(elapsed, self.clock_hz)
+        self.origin_cycles + cycles_in(elapsed, self.clock_hz, self.slowdown)
     }
 
     /// Cycles the machine, now at `machine_cycles`, should run at `now`.
@@ -94,7 +119,8 @@ impl Pacer {
             return 0;
         }
         let owed = target - machine_cycles;
-        let max = cycles_in(self.max_lag, self.clock_hz);
+        // The backlog is counted in the time of the machine.
+        let max = cycles_in(self.max_lag, self.clock_hz, 1);
         if owed > max {
             // Too far behind: keep only the allowed backlog.
             self.origin_time = now;
@@ -111,7 +137,7 @@ impl Pacer {
         if machine_cycles <= target {
             return Duration::ZERO;
         }
-        time_of(machine_cycles - target, self.clock_hz)
+        time_of(machine_cycles - target, self.clock_hz, self.slowdown)
     }
 }
 
@@ -133,6 +159,11 @@ impl SpeedMeter {
             window,
             samples: VecDeque::new(),
         }
+    }
+
+    /// Averages over `window` from now on.
+    pub fn set_window(&mut self, window: Duration) {
+        self.window = window;
     }
 
     /// Records the machine's cycle count at `now`.
@@ -247,6 +278,49 @@ mod tests {
     }
 
     #[test]
+    fn a_slowed_clock_owes_fewer_cycles() {
+        let mut pacer = Pacer::new(1_000_000, ms(0), 0);
+        pacer.set_slowdown(1000, ms(100), 500);
+        assert_eq!(pacer.slowdown(), 1000);
+        // From then on 1000 cycles a second.
+        assert_eq!(pacer.cycles_owed(ms(100), 500), 0);
+        assert_eq!(pacer.cycles_owed(ms(110), 500), 10);
+        assert_eq!(pacer.cycles_owed(ms(1100), 510), 990);
+        // Ahead: the wait is 1000 times as long.
+        assert_eq!(pacer.time_ahead(ms(1100), 1_502), ms(2));
+        pacer.set_slowdown(1, ms(2000), 2000);
+        assert_eq!(pacer.cycles_owed(ms(2001), 2000), 1000);
+    }
+
+    #[test]
+    fn a_million_times_slower_runs_a_cycle_now_and_then() {
+        // 6.125 Hz: a frame of 1/60 s owes less than a cycle; the fractions
+        // add up, and a second owes 6 cycles.
+        let mut pacer = Pacer::new(G3_CLOCK, ms(0), 0);
+        pacer.set_slowdown(1_000_000, ms(0), 0);
+        let frame = Duration::from_nanos(16_666_667);
+        let mut machine = 0;
+        let mut owed_frames = 0;
+        for number in 1..=60 {
+            let owed = pacer.cycles_owed(frame * number, machine);
+            if owed > 0 {
+                owed_frames += 1;
+            }
+            machine += owed;
+        }
+        assert_eq!(machine, 6);
+        assert_eq!(owed_frames, 6);
+        // The backlog limit (100 ms of the machine) is not reached.
+        assert_eq!(pacer.cycles_owed(ms(60_000), 6), 361);
+    }
+
+    #[test]
+    #[should_panic(expected = "must not be zero")]
+    fn zero_slowdown_is_rejected() {
+        Pacer::new(1_000_000, ms(0), 0).set_slowdown(0, ms(0), 0);
+    }
+
+    #[test]
     #[should_panic(expected = "must not be zero")]
     fn zero_clock_is_rejected() {
         Pacer::new(0, ms(0), 0);
@@ -289,5 +363,16 @@ mod tests {
         assert_eq!(meter.hz(), Some(2_000_000.0));
         meter.clear();
         assert_eq!(meter.hz(), None);
+    }
+
+    #[test]
+    fn a_longer_window_keeps_more() {
+        let mut meter = SpeedMeter::new(ms(1000));
+        meter.set_window(ms(10_000));
+        // 6 cycles a second, one cycle now and then.
+        for second in 0..=10 {
+            meter.record(ms(1000 * second), 6 * second);
+        }
+        assert_eq!(meter.hz(), Some(6.0));
     }
 }
