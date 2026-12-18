@@ -96,7 +96,8 @@ pub fn format_cycles(cycles: u64) -> String {
 /// The effective clock frequency, with the percentage of the configured
 /// clock if there is one, e.g. `6.125 MHz (100 %)`.
 pub fn format_speed(hz: f64, percent: Option<f64>) -> String {
-    let frequency = if hz >= 1e6 {
+    // In MHz also what would be rounded up to 1000.0 kHz.
+    let frequency = if hz >= 999_950.0 {
         format!("{:.3} MHz", hz / 1e6)
     } else {
         format!("{:.1} kHz", hz / 1e3)
@@ -230,6 +231,8 @@ mod tests {
         assert_eq!(format_speed(3_062_500.0, Some(50.0)), "3.062 MHz (50 %)");
         assert_eq!(format_speed(48_300_000.0, None), "48.300 MHz");
         assert_eq!(format_speed(500_000.0, None), "500.0 kHz");
+        assert_eq!(format_speed(999_949.0, None), "999.9 kHz");
+        assert_eq!(format_speed(999_990.0, Some(100.0)), "1.000 MHz (100 %)");
     }
 
     #[test]

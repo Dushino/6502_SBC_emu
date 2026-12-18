@@ -17,7 +17,8 @@ use crate::session::Session;
 const TITLE: &str = "Load program";
 /// Size when it opens.
 const SIZE: [f32; 2] = [600.0, 440.0];
-const ERROR_COLOR: [f32; 4] = [1.0, 0.4, 0.4, 1.0];
+/// The colour of the error under the list.
+pub const ERROR_COLOR: [f32; 4] = [1.0, 0.4, 0.4, 1.0];
 
 /// The choices of the bank field.
 pub fn bank_names(bank_count: usize) -> Vec<String> {
@@ -254,11 +255,14 @@ impl LoadDialog {
             ui.combo_simple_string("##bank", &mut self.bank, &bank_names(bank_count));
         }
 
-        if let Some(error) = self.browser.error().or(self.error.as_deref()) {
+        // Two lines: the error, and why nothing can be loaded now.
+        let error = self.browser.error().or(self.error.as_deref());
+        if let Some(error) = error {
             ui.text_colored(ERROR_COLOR, error);
-        } else if running {
+        }
+        if running {
             ui.text_disabled("Pause the program (F6) to load.");
-        } else {
+        } else if error.is_none() {
             ui.text_disabled("Double-click a file, or select it and press Load.");
         }
 

@@ -31,3 +31,27 @@ pub fn headless_context() -> Context {
         .build();
     context
 }
+
+/// A directory of its own for a test, removed at the end.
+pub struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    /// An empty directory named after `name` and the process.
+    pub fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("sbc-emu-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        Self(dir)
+    }
+
+    /// Its path.
+    pub fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

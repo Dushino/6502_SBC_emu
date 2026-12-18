@@ -102,8 +102,8 @@ SER-1).
 | `platform.rs` | SDL3 window, OpenGL, Dear ImGui with docking and multi-viewport, the frame loop; runs an `App` (`start`, `frame`, `stop`); textures for pictures (`create_texture`, `update_texture`, `sharp_image`); the style (`apply_style`: frames with a border); `StartupFocus`: the main window keeps the keyboard focus while the desktop windows of dragged-out panels appear at the start (on X11 the window manager focuses them although Dear ImGui asks not to); the font: exactly one font of ours in the atlas (the built-in one as bitmap at 13 px, scalable at other sizes, or a TTF read from its file), pushed for every frame; the style scaled from its unscaled base (`scale_all_sizes`, `set_font_size_base`); a change asked for by the `App` (`font_request`) is loaded between frames, and only the size changes when the font can stay (`reload_needed`) |
 | `fonts.rs` | The font settings of the program (`FontSettings`, file `~/.config/sbc-emu/settings`) and the monospaced fonts of the system (`fc-list`, `parse_fc_list`: the regular cut of each family, a static file rather than a variable one) |
 | `font_window.rs` | *View → Font...*: the list, the size, a preview; a change is a request to the platform, saved by the main window |
-| `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar, the window of a failed power cycle; `run` starts it from the command line, `restore` takes over the saved layout (also for the test robot); `draw` draws a frame with or without OpenGL (without it the VGA window keeps the place of its picture empty); the time comes from a `Clock`: real time, or in tests a time the test sets (`Clock::Set`, which within one frame at maximum speed lets 1 ms pass per reading, so the frame ends) |
-| `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan step 33) |
+| `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar, the window of a failed power cycle; `run` starts it from the command line, `restore` takes over the saved layout and `layout_file` makes the one to save (both also for the test robot); `draw` draws a frame with or without OpenGL (without it the VGA window keeps the place of its picture empty); the time comes from a `Clock`: real time, or in tests a time the test sets (`Clock::Set`, which within one frame at maximum speed lets 1 ms pass per reading, so the frame ends) |
+| `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan steps 33 and 34) |
 | `main_window/checks/` | Tests only: the manual checks done by the robot, one module and one test per check (`ui6_via_control_lines`, …), the steps numbered as in [manual-checks.md](manual-checks.md) |
 | `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the maximum speed switch; `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar; `power_cycle`, `load_program` |
 | `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts |
@@ -1172,7 +1172,7 @@ is sound.
 | Kind | Where | Example |
 | --- | --- | --- |
 | Unit tests | `#[cfg(test)] mod tests` at the end of each source file | `crates/sbc-emu/src/cli.rs` |
-| User interface unit tests | Dear ImGui frames without a window (`crates/sbc-emu/src/test_support.rs`: `headless_context`; `imgui_lock`, as Dear ImGui allows contexts on one thread at a time), with simulated mouse and keys | `label_field.rs`: a click on a listed label, Down and Enter |
+| User interface unit tests | Dear ImGui frames without a window (`crates/sbc-emu/src/test_support.rs`: `headless_context`; `imgui_lock`, as Dear ImGui allows contexts on one thread at a time; `TempDir`, a directory of a test removed at its end), with simulated mouse and keys | `label_field.rs`: a click on a listed label, Down and Enter |
 | Integration tests | `tests/` directory of a crate | `crates/sbc-emu/tests/cli.rs` starts the real program |
 | CPU test suites | `crates/sbc-core/tests/klaus_functional.rs`, `single_step.rs` | Every documented instruction against public test suites (see the CPU section) |
 | Disassembler against ca65 | `crates/sbc-core/tests/disassembler.rs` | Every opcode of both CPUs |
@@ -1191,26 +1191,44 @@ context without a window (1280 × 800, docking, the style of the program,
 the built-in font), as `sbc-emu <config>` the first time
 (`Robot::start_with` takes a saved `LayoutFile` too). Every `frame` moves
 the clock by 1/60 s, so the machine runs the cycles of that time, and draws
-the whole window without OpenGL. Nothing is written: the layout is not
-saved.
+the whole window without OpenGL. Nothing is written: `restart` closes the
+emulator and starts it again with the layout it would have saved
+(`MainWindow::layout_file` and the settings of Dear ImGui, through the text
+of the layout file), without a file.
 
 - **Reading.** After each frame the robot reads the vertices Dear ImGui
   made. Every frame also draws each character of `sample_chars` in a cell of
-  its own on the background (hidden under the window): the part of the
-  font texture a quad uses tells its character, also after the texture
-  changed. The characters of the other draw lists, where their command's
-  clip rectangle lets them be seen, are joined into `Text`s line by line;
-  the font is monospaced, so the spaces are counted from the positions.
-  `shows`, `find` (exactly one), `expect`, and `screen` (all texts line by
-  line, in the message of a failed test). The triangles of one colour give
-  `color_at`; `dot` tells the level of a pin by the colour of the dot under
-  its name.
+  its own on the background (hidden under the window, small enough for a
+  narrow window): the part of the font texture a quad uses tells its
+  character, also after the texture changed, and where the quad lies in its
+  cell tells where the character cell and its line start. The characters of
+  the other draw lists, where their command's clip rectangle lets them be
+  seen, are joined into `Text`s line by line, each character with its
+  colour; the font is monospaced, so the spaces are counted from the
+  positions. `shows`, `find` (exactly one), `find_all`, `find_near` (the one
+  nearest to another text, e.g. a field of one panel), `expect`,
+  `expect_not`, `below` (the texts in the column under a heading),
+  `color_of` and `greyed` (disabled text, or faded as a disabled widget),
+  `Text::words` with their colours, and `screen` (all texts line by line, in
+  the message of a failed test). The triangles of one colour give
+  `color_at` and `shows_color_in` (e.g. a scroll bar); `dot` tells the level
+  of a pin by the colour of the dot under its name, `switch` and `led` the
+  state of a switch of `PORT_IN` (colour and knob) and of an LED of
+  `PORT_OUT`.
 - **Doing.** `click` (an item: a part of a text two spaces or more from the
-  rest, else the text containing it; fails if not unique), `click_toolbar`,
-  `click_dot`, `hover_dot`, `scroll_over`, `press`, `release`, `key`,
-  `key_with` (modifiers), `wait`. The events go straight into Dear ImGui:
-  SDL, X11 and the window manager are not tested (desktop windows, the
-  focus of the window manager stay manual).
+  rest, else the text containing it; fails if not unique), `click_near`,
+  `click_toolbar`, `click_dot`, `hover_dot`, `double_click`, `scroll_over`,
+  `scroll_at`, `press`, `release`, `key`, `key_with` (modifiers),
+  `type_text`, `resize` (the main window), `wait`. Like a person, the robot
+  looks a moment after doing: a click draws two frames after the release (a
+  window opened by it shows in the second), a key three after its release
+  (a field that takes the focus back after Enter has it only in the next
+  frame). The events go straight into Dear ImGui: SDL, X11 and the window
+  manager are not tested (desktop windows, the focus of the window manager
+  stay manual).
+- **Limits.** The robot does not see the picture of the VGA window (a test
+  can render the picture of the `Vga` itself) and does not know what a
+  window covers: a text under another window counts as shown.
 
 All automated tests run with `cargo test --workspace`, as part of
 `scripts/check.sh`. The user interface smoke test needs the packages from

@@ -21,7 +21,7 @@ use std::rc::Rc;
 use std::sync::MutexGuard;
 use std::time::Duration;
 
-use dear_imgui_rs::{ConfigFlags, Context, DrawCmd, Key, MouseButton};
+use dear_imgui_rs::{ConfigFlags, Context, DrawCmd, Key, MouseButton, StyleColor};
 use sbc_core::config::{DiskFiles, StartupOptions, power_on};
 use sbc_core::serial::NoSerialPorts;
 
@@ -29,6 +29,7 @@ use super::{Clock, MainWindow};
 use crate::layout::LayoutFile;
 use crate::platform;
 use crate::port_view::{INPUT_COLOR_HIGH, LOW_COLOR, OUTPUT_COLOR};
+use crate::port_window::{KNOB_COLOR, LED_OFF_COLOR, LED_ON_COLOR, OFF_COLOR, ON_COLOR};
 use crate::session::Session;
 use crate::test_support::{headless_context, imgui_lock};
 
@@ -39,10 +40,11 @@ const STARTING_FRAMES: usize = 3;
 /// The time of one frame: 60 frames per second.
 const FRAME_TIME: Duration = Duration::from_nanos(16_666_667);
 /// Where the characters of the font are drawn, hidden under the window:
-/// each in a cell of this size, so many in a row.
+/// each in a cell of this size, so many in a row (they must fit also into a
+/// narrow window: Dear ImGui leaves out what is outside).
 const SAMPLE_POS: [f32; 2] = [8.0, 240.0];
-const SAMPLE_CELL: [f32; 2] = [32.0, 40.0];
-const SAMPLE_COLUMNS: usize = 36;
+const SAMPLE_CELL: [f32; 2] = [16.0, 20.0];
+const SAMPLE_COLUMNS: usize = 16;
 
 /// The place of the character number `index` of the sample.
 fn sample_place(index: usize) -> [f32; 2] {
@@ -55,7 +57,7 @@ fn sample_place(index: usize) -> [f32; 2] {
 /// The number of the cell of the sample at `at`, if it is in one.
 fn sample_index(at: [f32; 2]) -> Option<usize> {
     // A character may start a little left of its place.
-    let column = ((at[0] - SAMPLE_POS[0] + 8.0) / SAMPLE_CELL[0]).floor();
+    let column = ((at[0] - SAMPLE_POS[0] + 4.0) / SAMPLE_CELL[0]).floor();
     let row = ((at[1] - SAMPLE_POS[1]) / SAMPLE_CELL[1]).floor();
     (column >= 0.0 && row >= 0.0 && column < SAMPLE_COLUMNS as f32)
         .then(|| row as usize * SAMPLE_COLUMNS + column as usize)
@@ -76,10 +78,14 @@ fn sample_chars() -> Vec<char> {
 pub struct Text {
     /// The characters, with the spaces between them.
     pub text: String,
-    /// The top left corner of its first character cell.
+    /// The top left corner of its first character cell (the top of the
+    /// line).
     pub min: [f32; 2],
-    /// The bottom right corner of its last character cell.
+    /// The bottom right corner of its last character cell (the bottom of
+    /// the line).
     pub max: [f32; 2],
+    /// The colour of each character (a space has that of the next one).
+    pub colors: Vec<[u8; 4]>,
     /// The width of one character.
     char_width: f32,
 }
@@ -98,6 +104,43 @@ impl Text {
     /// The middle of the first `part` of the text.
     fn middle_of(&self, part: &str) -> [f32; 2] {
         self.middle_at(self.text.find(part).unwrap_or(0), part.chars().count())
+    }
+
+    /// The middle of the whole text.
+    pub fn middle(&self) -> [f32; 2] {
+        [
+            (self.min[0] + self.max[0]) / 2.0,
+            (self.min[1] + self.max[1]) / 2.0,
+        ]
+    }
+
+    /// The colour of the character at the byte offset `offset`.
+    fn color_at(&self, offset: usize) -> [u8; 4] {
+        self.colors[self.text[..offset].chars().count()]
+    }
+
+    /// The colour of the first `part` of the text (of its first
+    /// character).
+    pub fn color_of(&self, part: &str) -> [u8; 4] {
+        self.color_at(self.text.find(part).unwrap_or(0))
+    }
+
+    /// The words of the text (apart by spaces), each with the colour of its
+    /// first character.
+    pub fn words(&self) -> Vec<(&str, [u8; 4])> {
+        let mut words = Vec::new();
+        let mut start = None;
+        for (offset, char) in self.text.char_indices().chain([(self.text.len(), ' ')]) {
+            match (start, char == ' ') {
+                (None, false) => start = Some(offset),
+                (Some(first), true) => {
+                    words.push((&self.text[first..offset], self.color_at(first)));
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        words
     }
 
     /// The items of the text, as widgets put them side by side: parts
@@ -165,13 +208,19 @@ pub fn rgba(color: [f32; 4]) -> [u8; 4] {
     color.map(|channel| (channel.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
 }
 
-/// A character found in the frame: its quad and the pen position.
+/// A character found in the frame: where its cell is, its colour.
 struct Glyph {
     char: char,
-    min: [f32; 2],
-    max: [f32; 2],
     /// Where the character cell starts (the quad minus its bearing).
     pen: f32,
+    /// The top of the line (the quad minus its offset from the top).
+    top: f32,
+    color: [u8; 4],
+}
+
+/// A packed colour of Dear ImGui (`ImU32`, red in the lowest byte).
+fn unpack(color: u32) -> [u8; 4] {
+    color.to_le_bytes()
 }
 
 /// The emulator's main window driven by a test.
@@ -186,6 +235,8 @@ pub struct Robot {
     triangles: Vec<Triangle>,
     /// The window did not ask to close.
     pub open: bool,
+    /// The layout the emulator started with.
+    saved: LayoutFile,
     _lock: MutexGuard<'static, ()>,
 }
 
@@ -250,6 +301,7 @@ impl Robot {
             texts: Vec::new(),
             triangles: Vec::new(),
             open: true,
+            saved: saved.clone(),
             _lock: lock,
         };
         // The layout is applied in the first frame, the panels show in the
@@ -258,9 +310,40 @@ impl Robot {
         robot
     }
 
+    /// Closes the emulator and starts it again with the layout it saved,
+    /// as a person would.
+    pub fn restart(mut self) -> Self {
+        let mut imgui = String::new();
+        self.context.save_ini_settings(&mut imgui);
+        let startup = self.window.startup.clone();
+        let layout_dir = startup
+            .config
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let file = self
+            .window
+            .layout_file(imgui, None, &self.saved, &layout_dir);
+        let text = file.to_text("robot.cfg");
+        // Dear ImGui allows one context at a time: this one goes first.
+        drop(self);
+        Self::start_with(startup, &LayoutFile::parse(&text))
+    }
+
     /// The session of the window.
     pub fn session(&self) -> &Session {
         &self.window.session
+    }
+
+    /// The colour `color` of the style.
+    pub fn style_color(&self, color: StyleColor) -> [u8; 4] {
+        rgba(self.context.style().color(color))
+    }
+
+    /// Makes the main window `size` pixels large and draws two frames.
+    pub fn resize(&mut self, size: [f32; 2]) {
+        self.context.io_mut().set_display_size(size);
+        self.frames(2);
     }
 
     /// Draws one frame, 1/60 s after the last one; the machine runs the
@@ -269,7 +352,7 @@ impl Robot {
         self.time.set(self.time.get() + FRAME_TIME);
         let sample = sample_chars();
         let ui = self.context.frame();
-        let char_width = ui.calc_text_size("0")[0];
+        let [char_width, line_height] = ui.calc_text_size("0");
         let background = ui.get_background_draw_list();
         for (index, char) in sample.iter().enumerate() {
             background.add_text(sample_place(index), [1.0, 1.0, 1.0, 1.0], char.to_string());
@@ -278,7 +361,8 @@ impl Robot {
         // SAFETY: no OpenGL is given.
         self.open = unsafe { self.window.draw(ui, None) };
         let frame = self.context.render_legacy();
-        let (texts, triangles) = read_frame(frame.draw_data(), &sample, char_width);
+        let cell = [char_width, line_height];
+        let (texts, triangles) = read_frame(frame.draw_data(), &sample, cell);
         self.texts = texts;
         self.triangles = triangles;
     }
@@ -325,6 +409,15 @@ impl Robot {
         self.texts.iter().any(|shown| shown.text.contains(text))
     }
 
+    /// All texts of the frame that contain `text`.
+    pub fn find_all(&self, text: &str) -> Vec<Text> {
+        self.texts
+            .iter()
+            .filter(|shown| shown.text.contains(text))
+            .cloned()
+            .collect()
+    }
+
     /// The one text of the frame that contains `text`; fails if there is
     /// none or more than one.
     pub fn find(&self, text: &str) -> Text {
@@ -350,6 +443,61 @@ impl Robot {
         }
     }
 
+    /// Fails if the frame shows any of `texts`.
+    #[track_caller]
+    pub fn expect_not(&self, texts: &[&str]) {
+        for text in texts {
+            assert!(
+                !self.shows(text),
+                "`{text}` is shown; the frame:{}",
+                self.screen()
+            );
+        }
+    }
+
+    /// The colour of the text `text` (see [`Robot::place_of`]): that of its
+    /// first character.
+    pub fn color_of(&self, text: &str) -> [u8; 4] {
+        let (shown, offset) = self.locate(text);
+        shown.color_at(offset)
+    }
+
+    /// Whether the text `text` is greyed out: drawn in the colour of
+    /// disabled text, or faded as a disabled widget.
+    pub fn greyed(&self, text: &str) -> bool {
+        let color = self.color_of(text);
+        color == self.style_color(StyleColor::TextDisabled) || color[3] < 255
+    }
+
+    /// The texts in the column of the text that is exactly `name` (e.g. the
+    /// heading of a table), below it, from the top, as long as they follow
+    /// one another (at most three lines apart).
+    pub fn below(&self, name: &str) -> Vec<Text> {
+        let heading = self.find_exact(name);
+        let middle = heading.middle()[0];
+        let line = heading.max[1] - heading.min[1];
+        let mut texts: Vec<&Text> = self
+            .texts
+            .iter()
+            .filter(|text| {
+                (text.middle()[0] - middle).abs() < 2.0 * heading.char_width
+                    && text.min[1] >= heading.max[1] - 1.0
+                    && **text != heading
+            })
+            .collect();
+        texts.sort_by(|a, b| a.min[1].total_cmp(&b.min[1]));
+        let mut bottom = heading.max[1];
+        texts
+            .into_iter()
+            .take_while(|text| {
+                let follows = text.min[1] - bottom < 3.0 * line;
+                bottom = text.max[1];
+                follows
+            })
+            .cloned()
+            .collect()
+    }
+
     /// Fails unless the frame shows every one of `texts`.
     #[track_caller]
     pub fn expect(&self, texts: &[&str]) {
@@ -372,34 +520,78 @@ impl Robot {
             .map(|triangle| triangle.color)
     }
 
+    /// The shapes of the colours `colors` right under the text that is
+    /// exactly `name` (a pin, a bit), and the middle of all of them.
+    fn shapes_below(&self, name: &str, colors: &[[f32; 4]]) -> (Vec<Triangle>, [f32; 2]) {
+        let heading = self.find_exact(name);
+        let middle = heading.middle()[0];
+        let colors: Vec<[u8; 4]> = colors.iter().map(|color| rgba(*color)).collect();
+        let shapes: Vec<Triangle> = self
+            .triangles
+            .iter()
+            .filter(|triangle| {
+                let center = triangle.center();
+                (center[0] - middle).abs() < 12.0
+                    && center[1] > heading.max[1]
+                    && center[1] < heading.max[1] + 24.0
+                    && colors.contains(&triangle.color)
+            })
+            .copied()
+            .collect();
+        assert!(
+            !shapes.is_empty(),
+            "nothing under `{name}`; the frame:{}",
+            self.screen()
+        );
+        let count = shapes.len() as f32;
+        let sum = shapes.iter().fold([0.0, 0.0], |sum, shape| {
+            let center = shape.center();
+            [sum[0] + center[0], sum[1] + center[1]]
+        });
+        (shapes, [sum[0] / count, sum[1] / count])
+    }
+
     /// Where the dot under the pin name `pin` is (the pin's level in the
     /// windows of the VIA, PIA, CIA, RRIOT).
     pub fn dot_place(&self, pin: &str) -> [f32; 2] {
-        let name = self.find_exact(pin);
-        let middle = (name.min[0] + name.max[0]) / 2.0;
-        let below = |triangle: &&Triangle| {
-            let center = triangle.center();
-            (center[0] - middle).abs() < 8.0
-                && center[1] > name.max[1]
-                && center[1] < name.max[1] + 24.0
-        };
-        let dots: Vec<[f32; 2]> = self
-            .triangles
-            .iter()
-            .filter(below)
-            .filter(|triangle| self.dot_of(triangle.color).is_some())
-            .map(Triangle::center)
-            .collect();
-        assert!(
-            !dots.is_empty(),
-            "no dot under `{pin}`; the frame:{}",
-            self.screen()
+        self.shapes_below(pin, &[INPUT_COLOR_HIGH, OUTPUT_COLOR, LOW_COLOR])
+            .1
+    }
+
+    /// Whether the switch under the bit name `bit` of a `PORT_IN` is on:
+    /// blue with the knob on the right; off is grey with the knob on the
+    /// left.
+    pub fn switch(&self, bit: &str) -> bool {
+        let (track, middle) = self.shapes_below(bit, &[ON_COLOR, OFF_COLOR]);
+        let (_, knob) = self.shapes_below(bit, &[KNOB_COLOR]);
+        let on = track[0].color == rgba(ON_COLOR);
+        assert_eq!(
+            on,
+            knob[0] > middle[0],
+            "the switch of `{bit}` is {} with the knob on the {}",
+            if on { "blue" } else { "grey" },
+            if knob[0] > middle[0] { "right" } else { "left" }
         );
-        let count = dots.len() as f32;
-        let sum = dots
+        on
+    }
+
+    /// Where the switch under the bit name `bit` is.
+    pub fn switch_place(&self, bit: &str) -> [f32; 2] {
+        self.shapes_below(bit, &[ON_COLOR, OFF_COLOR]).1
+    }
+
+    /// Whether the LED under the bit name `bit` of a `PORT_OUT` is on.
+    pub fn led(&self, bit: &str) -> bool {
+        let (shapes, _) = self.shapes_below(bit, &[LED_ON_COLOR, LED_OFF_COLOR]);
+        shapes[0].color == rgba(LED_ON_COLOR)
+    }
+
+    /// Whether a shape of the colour `color` is drawn in `rect` (left, top,
+    /// right, bottom), e.g. a scroll bar.
+    pub fn shows_color_in(&self, color: [u8; 4], rect: [f32; 4]) -> bool {
+        self.triangles
             .iter()
-            .fold([0.0, 0.0], |sum, dot| [sum[0] + dot[0], sum[1] + dot[1]]);
-        [sum[0] / count, sum[1] / count]
+            .any(|triangle| triangle.color == color && in_rect(triangle.center(), rect))
     }
 
     /// What the dot under the pin name `pin` shows.
@@ -429,12 +621,14 @@ impl Robot {
         self.frame();
     }
 
-    /// Clicks with `button` at `at`: moves there, presses, releases.
+    /// Clicks with `button` at `at`: moves there, presses, releases; draws
+    /// two frames more, as a window opened by the click shows only in the
+    /// second one (Dear ImGui measures a window of automatic size first).
     pub fn click_with(&mut self, button: MouseButton, at: [f32; 2]) {
         self.move_to(at);
         self.press(button);
         self.release(button);
-        self.frame();
+        self.frames(2);
     }
 
     /// Clicks at `at` with the left button.
@@ -447,7 +641,13 @@ impl Robot {
     /// exactly `text`, or else the text that contains it. Fails if there is
     /// none or more than one.
     pub fn place_of(&self, text: &str) -> [f32; 2] {
-        let items: Vec<[f32; 2]> = self
+        let (shown, offset) = self.locate(text);
+        shown.middle_at(offset, text.chars().count())
+    }
+
+    /// The text of [`Robot::place_of`] and where in it `text` starts.
+    fn locate(&self, text: &str) -> (Text, usize) {
+        let items: Vec<(&Text, usize)> = self
             .texts
             .iter()
             .flat_map(|shown| {
@@ -455,19 +655,71 @@ impl Robot {
                     .items()
                     .into_iter()
                     .filter(|(_, item)| *item == text)
-                    .map(|(offset, item)| shown.middle_at(offset, item.chars().count()))
-                    .collect::<Vec<_>>()
+                    .map(move |(offset, _)| (shown, offset))
             })
             .collect();
         match items.as_slice() {
-            [one] => *one,
-            [] => self.find(text).middle_of(text),
+            [(shown, offset)] => ((*shown).clone(), *offset),
+            [] => {
+                let shown = self.find(text);
+                let offset = shown.text.find(text).unwrap_or(0);
+                (shown, offset)
+            }
             _ => panic!(
                 "`{text}` is shown {} times; the frame:{}",
                 items.len(),
                 self.screen()
             ),
         }
+    }
+
+    /// Of the texts that contain `text`, the one nearest to the one text
+    /// that contains `anchor`, e.g. in the panel the anchor is in.
+    pub fn find_near(&self, text: &str, anchor: &str) -> Text {
+        let anchor = self.find(anchor).middle();
+        let distance = |shown: &Text| {
+            let at = shown.middle_of(text);
+            (at[0] - anchor[0]).hypot(at[1] - anchor[1])
+        };
+        self.texts
+            .iter()
+            .filter(|shown| shown.text.contains(text))
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+            .cloned()
+            .unwrap_or_else(|| panic!("`{text}` is not shown; the frame:{}", self.screen()))
+    }
+
+    /// Where the text `text` nearest to `anchor` is (see
+    /// [`Robot::find_near`]).
+    pub fn place_near(&self, text: &str, anchor: &str) -> [f32; 2] {
+        self.find_near(text, anchor).middle_of(text)
+    }
+
+    /// Clicks the text `text` nearest to `anchor` (see
+    /// [`Robot::place_near`]).
+    pub fn click_near(&mut self, text: &str, anchor: &str) {
+        let at = self.place_near(text, anchor);
+        self.click_at(at);
+    }
+
+    /// Double-clicks the text `text` (see [`Robot::place_of`]).
+    pub fn double_click(&mut self, text: &str) {
+        let at = self.place_of(text);
+        self.move_to(at);
+        for _ in 0..2 {
+            self.press(MouseButton::Left);
+            self.release(MouseButton::Left);
+        }
+        self.frame();
+    }
+
+    /// Types `text` into the field that has the keyboard focus, and draws a
+    /// frame.
+    pub fn type_text(&mut self, text: &str) {
+        for char in text.chars() {
+            self.context.io_mut().add_input_character(char);
+        }
+        self.frame();
     }
 
     /// Clicks the text `text` (see [`Robot::place_of`]).
@@ -505,6 +757,12 @@ impl Robot {
     /// [`Robot::place_of`]): `notches` up (positive) or down (negative).
     pub fn scroll_over(&mut self, text: &str, notches: f32) {
         let at = self.place_of(text);
+        self.scroll_at(at, notches);
+    }
+
+    /// Turns the mouse wheel at `at`: `notches` up (positive) or down
+    /// (negative).
+    pub fn scroll_at(&mut self, at: [f32; 2], notches: f32) {
         self.move_to(at);
         self.context.io_mut().add_mouse_wheel_event([0.0, notches]);
         self.frames(2);
@@ -523,7 +781,9 @@ impl Robot {
     }
 
     /// Presses and releases `key`, with `modifiers` held (`Key::ModCtrl`,
-    /// `Key::ModShift`).
+    /// `Key::ModShift`). A person presses the next key a few frames later:
+    /// e.g. a field that takes the focus back after Enter gets it only in
+    /// the next frame.
     pub fn key_with(&mut self, modifiers: &[Key], key: Key) {
         for &modifier in modifiers {
             self.context.io_mut().add_key_event(modifier, true);
@@ -534,7 +794,7 @@ impl Robot {
         for &modifier in modifiers {
             self.context.io_mut().add_key_event(modifier, false);
         }
-        self.frame();
+        self.frames(3);
     }
 
     /// Presses and releases `key`.
@@ -544,15 +804,16 @@ impl Robot {
 }
 
 /// The texts and the triangles of one colour of a frame; `sample` are the
-/// characters drawn at [`sample_place`], `char_width` the width of one.
+/// characters drawn at [`sample_place`], `cell` the size of one (its width
+/// and the height of a line).
 fn read_frame(
     data: &dear_imgui_rs::DrawData,
     sample: &[char],
-    char_width: f32,
+    cell: [f32; 2],
 ) -> (Vec<Text>, Vec<Triangle>) {
     // The sample: which quad of the font texture is which character, and
-    // how far each starts from its pen position.
-    let mut chars: HashMap<[u32; 4], (char, f32)> = HashMap::new();
+    // how far each starts from its pen position and from the top of its line.
+    let mut chars: HashMap<[u32; 4], (char, [f32; 2])> = HashMap::new();
     let key = |a: [f32; 2], b: [f32; 2]| {
         [
             a[0].to_bits(),
@@ -582,10 +843,11 @@ fn read_frame(
                 let Some(index) = sample_index(quad[0].pos) else {
                     continue;
                 };
-                let bearing = quad[0].pos[0] - sample_place(index)[0];
+                let place = sample_place(index);
+                let offset = [quad[0].pos[0] - place[0], quad[0].pos[1] - place[1]];
                 chars
                     .entry(key(quad[0].uv, quad[2].uv))
-                    .or_insert((sample[index], bearing));
+                    .or_insert((sample[index], offset));
             }
             continue;
         }
@@ -606,15 +868,9 @@ fn read_frame(
                 let one_colour = va.col == vb.col && vb.col == vc.col;
                 let no_texture = va.uv == vb.uv && vb.uv == vc.uv;
                 if one_colour && no_texture && (va.col >> 24) > 0 {
-                    let col = va.col;
                     triangles.push(Triangle {
                         points: [va.pos, vb.pos, vc.pos],
-                        color: [
-                            col as u8,
-                            (col >> 8) as u8,
-                            (col >> 16) as u8,
-                            (col >> 24) as u8,
-                        ],
+                        color: unpack(va.col),
                         clip,
                     });
                 }
@@ -629,7 +885,7 @@ fn read_frame(
         while index + 4 <= vertices.len() {
             let quad = &vertices[index..index + 4];
             match chars.get(&key(quad[0].uv, quad[2].uv)) {
-                Some(&(char, bearing)) => {
+                Some(&(char, offset)) => {
                     let min = quad[0].pos;
                     let max = quad[2].pos;
                     let middle = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
@@ -637,9 +893,9 @@ fn read_frame(
                     if visible {
                         glyphs.push(Glyph {
                             char,
-                            min,
-                            max,
-                            pen: min[0] - bearing,
+                            pen: min[0] - offset[0],
+                            top: min[1] - offset[1],
+                            color: unpack(quad[0].col),
                         });
                     }
                     index += 4;
@@ -647,7 +903,7 @@ fn read_frame(
                 None => index += 1,
             }
         }
-        texts.extend(join_glyphs(&glyphs, char_width));
+        texts.extend(join_glyphs(&glyphs, cell));
     }
     (texts, triangles)
 }
@@ -655,21 +911,22 @@ fn read_frame(
 /// The texts of a list of characters in the order drawn: a text goes on
 /// while the next character is in the same line, after at most two spaces
 /// (widgets side by side are farther apart, unless they are close: then
-/// they are items of one text).
-fn join_glyphs(glyphs: &[Glyph], char_width: f32) -> Vec<Text> {
+/// they are items of one text). `cell` is the size of a character.
+fn join_glyphs(glyphs: &[Glyph], cell: [f32; 2]) -> Vec<Text> {
+    let [char_width, line_height] = cell;
     let mut texts: Vec<Text> = Vec::new();
     let mut last_pen = 0.0;
     for glyph in glyphs {
-        let middle = (glyph.min[1] + glyph.max[1]) / 2.0;
         if let Some(text) = texts.last_mut() {
-            let line_middle = text.min[1] + char_width;
             let cells = ((glyph.pen - last_pen) / char_width).round();
-            if (middle - line_middle).abs() < char_width && (1.0..=3.0).contains(&cells) {
+            if (glyph.top - text.min[1]).abs() < 2.0 && (1.0..=3.0).contains(&cells) {
                 for _ in 1..cells as usize {
                     text.text.push(' ');
+                    text.colors.push(glyph.color);
                 }
                 text.text.push(glyph.char);
-                text.max = [glyph.pen + char_width, text.max[1].max(glyph.max[1])];
+                text.colors.push(glyph.color);
+                text.max[0] = glyph.pen + char_width;
                 last_pen = glyph.pen;
                 continue;
             }
@@ -677,8 +934,9 @@ fn join_glyphs(glyphs: &[Glyph], char_width: f32) -> Vec<Text> {
         last_pen = glyph.pen;
         texts.push(Text {
             text: glyph.char.to_string(),
-            min: [glyph.pen, middle - char_width],
-            max: [glyph.pen + char_width, glyph.max[1]],
+            min: [glyph.pen, glyph.top],
+            max: [glyph.pen + char_width, glyph.top + line_height],
+            colors: vec![glyph.color],
             char_width,
         });
     }

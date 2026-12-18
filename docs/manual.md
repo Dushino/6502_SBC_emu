@@ -775,8 +775,9 @@ the PC in the *Registers* panel and run it. If it cannot be loaded (e.g. a
 segment touches ROM), nothing is loaded, the dialog shows why and the
 *Messages* panel gets the message too; the dialog stays open. The window can
 stay open while the program runs (to pause it with F6), but loading waits
-for the pause. The dialog first shows the directory of the configuration
-file, later the directory where it was last.
+for the pause: *Load* is greyed out and the line under the list (below an
+error, if one is shown) says so. The dialog first shows the directory of the
+configuration file, later the directory where it was last.
 
 **File → Power cycle** (Ctrl+Shift+F5) switches the machine off and on, as
 after rebuilding the BIOS:

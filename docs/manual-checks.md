@@ -12,10 +12,10 @@ after changes to the user interface, and all of them before a release.
 | [UI-1](#ui-1-user-interface-libraries-plan-step-2) | SDL, OpenGL, Dear ImGui docking and desktop windows | 2026-12-15, passed |
 | [UI-2](#ui-2-main-window-plan-step-16) | Main window, run control, layout | 2026-12-16, passed after fixes |
 | [UI-3](#ui-3-debugger-panels-plan-step-17) | Debugger panels | 2026-12-16, partly run |
-| [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | not run yet |
-| [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | not run yet |
+| [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | steps 2 and 4 not run yet; the rest automatic (plan step 34) |
+| [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | automatic (plan step 34) |
 | [UI-6](#ui-6-via-control-lines-plan-step-21) | VIA control lines | automatic (plan step 33) |
-| [UI-7](#ui-7-input-and-output-ports-plan-step-22) | Input and output ports | not run yet |
+| [UI-7](#ui-7-input-and-output-ports-plan-step-22) | Input and output ports | automatic (plan step 34) |
 | [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | automatic (plan step 33) |
 | [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | automatic (plan step 33) |
 | [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
@@ -142,8 +142,19 @@ Results of the last run:
 
 ## UI-4: Peripheral windows (plan step 18)
 
-Start the test machine as for UI-2 and choose *View → Reset layout* first
-(a layout saved by an older version does not dock the new windows):
+Steps 1, 3, 3a and 5-18 are done by the test robot (plan step 34): the test
+`ui4_peripheral_windows` in `crates/sbc-emu/src/main_window/checks/`, which
+starts the G3 test machine, checks the tabs of the windows, changes the VGA
+scale (and starts the emulator again), types into the ACIA terminal and
+looks at the new characters of the VGA picture, clicks a pin of the VIA,
+makes the window narrow, stops at a breakpoint in the interrupt, steps
+through the markers the program writes into the banks and hides and shows
+the VIA window. Run it alone with `cargo test -p sbc-emu
+ui4_peripheral_windows`.
+
+What needs a person: start the test machine as for UI-2 and choose *View →
+Reset layout* first (a layout saved by an older version does not dock the
+new windows):
 
 ```bash
 cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
@@ -154,25 +165,8 @@ on the VGA picture are patterns.
 
 | # | Action | Expected result |
 | --- | --- | --- |
-| 1 | Look at the window | *VGA4 (320 x 240)* in front of *Memory* on the right; at the bottom the tabs *Messages* (in front), *6551 ACIA ($8100-$81FF)*, *6522 VIA ($8000-$80FF)*, *MBANK ($8200-$82FF)*, *Trace*, *Breakpoints* |
 | 2 | Look at the VGA picture | Top left the title `G3 TEST` as yellow-on-blue patterns, the rest of the screen light patterns on dark teal; the pixels are sharp squares |
-| 3 | Move *Scale* to 1, then to 4 | The picture shrinks to 320 × 240 pixels, then grows to 1280 × 960 (scroll bars appear) |
-| 3a | Close the emulator and start it again | *Scale* is still 4 (added after a bug report, 2026-12-16) |
 | 4 | Drag the VGA tab out of the main window and enlarge it | A separate desktop window with the picture, still updated |
-| 5 | Open the *6551 ACIA* tab | Registers, `Line 19200 baud, 8N1`, `Device terminal`, an empty text area and the input line |
-| 6 | Click the input line and type `Hello` | `Hello` appears in the text area (the echo of the test program), the input line stays empty; five new patterns appear in row 2 of the VGA picture |
-| 7 | Press Enter, type `ab` | `abllo`: CR returned to the start of the line |
-| 8 | With the input line still active, press F6, type `x`, press F5 | F6 pauses the program, `x` does not appear while paused; after F5 it appears |
-| 9 | Type `č` | `?` appears |
-| 10 | Press *Clear* | The text area is empty |
-| 11 | Open the *6522 VIA* tab | `IRQ: inactive`, ports A and B with eight `In` pins each, all dots green, `$FF` next to each port; `ACR $40`, `IER $C0` |
-| 12 | Click the dot under `PA0`; hover over it | The dot turns grey, port A shows `$FE`; the tooltip says `PA0: input, 0; click to switch` |
-| 13 | Click it again | Green again, `$FF` |
-| 14 | Make the window narrow | Port B moves under port A |
-| 15 | Set a breakpoint at `irq` (*Disassembly*: *Go to* `irq`, select the first line, F9), press F5 | The program stops at `irq`; the VIA window shows `IRQ: active` and `IFR $C0`. Press F11 five times: after `LDA VIA_T1CL` it shows `IRQ: inactive`. Remove the breakpoint (F9) |
-| 16 | Open the *MBANK* tab | `Selected bank 0 of 8`, `Register $8200-$82FF, window $0000-$3FFF`, `Banks [0] 1  2 ...` |
-| 17 | Press F6, then *Reset*, then F11 repeatedly | After the first `STX MBANK` the MBANK window shows bank 7, then 6, 5, … as the program writes its markers |
-| 18 | *View*: untick *6522 VIA*, then tick it again | The window disappears and comes back at its place |
 
 Results of the last run:
 
@@ -182,39 +176,15 @@ Results of the last run:
 
 ## UI-5: Loading a program and power cycle (plan step 19)
 
-Work on a copy of the test machine, so that its files can be changed, with
-the test program of the file formats next to it:
-
-```bash
-rm -rf /tmp/g3 && cp -r crates/sbc-core/tests/data/g3 /tmp/g3
-cp crates/sbc-core/tests/data/formats/program.com /tmp/g3/
-mkdir /tmp/g3/sub
-cargo run -p sbc-emu -- /tmp/g3/g3.cfg
-```
-
-`program.com` has the segments `$0300-$030B` (`A9 42 8D 0B 03 4C 05 03 53
-42 43 00`), `$4800-$4803` (`01 02 03 04`) and `$02E0-$02E1` (`00 03`).
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | Open *File* while running | *Load program...* is greyed out, *Power cycle* is not |
-| 2 | Press F6, then Ctrl+O | The window *Load program* in the middle, showing `/tmp/g3` with `sub/` and `program.com`; *Bank* offers `bank 0` |
-| 3 | Tick *All files* | Also `g3.cfg`, `g3test.bin`, `g3test.s`, … appear; untick it again |
-| 4 | Double-click `sub/`, then press *Up* | `/tmp/g3/sub` (empty: `(no programs: .com, .xex)`), then `/tmp/g3` again |
-| 5 | Choose `bank 3`, double-click `program.com` | The window closes; *Memory* in `Bank 3` shows the program at `$0300` and `00 03` at `$02E0`; the *CPU view* shows `B0` at `$0300` (bank 0) and `01 02 03 04` at `$4800` (the `RAM BANK 0` area keeps bank 0) |
-| 6 | Ctrl+O, tick *All files*, select `g3test.s`, press *Load* | A red error naming the file under the list; the dialog stays open; the same message in *Messages* |
-| 7 | Type `nothing.com` into the directory field, press Enter | `` `nothing.com` does not exist `` |
-| 8 | Press F5 with the dialog open | *Load* is greyed out, `Pause the program (F6) to load.`; press *Cancel* |
-| 9 | Type `abc` into the ACIA terminal, then press Ctrl+Shift+F5 | The machine starts again and runs: the cycle count starts again from 0, the trace is empty, `Bank 3` shows `B3` at `$0300` again (the loaded program is gone); the terminal still shows `abc`; the messages stay |
-| 10 | In a terminal: `mv /tmp/g3/g3test.bin /tmp/g3/x.bin`, then *File → Power cycle* | The window *Power cycle failed* names `g3.cfg`, the line and `g3test.bin`, and says nothing was changed; the machine runs on; the message is in *Messages* too. *Close* |
-| 11 | `mv /tmp/g3/x.bin /tmp/g3/g3test.bin`; in `/tmp/g3/g3.cfg` change `CLOCK 6.125MHz` to `CLOCK 1MHz` and delete the `VIA` line; power cycle | No error; the status bar shows about `1 MHz`; the *6522 VIA* window is gone; *Messages* reports accesses to unmapped addresses (the test program still uses the VIA) |
-| 12 | Restore the `CLOCK` and `VIA` lines, power cycle | 6.125 MHz again; the VIA window is back at its place |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 34): the test
+`ui5_load_and_power_cycle` in `crates/sbc-emu/src/main_window/checks/`,
+which copies the G3 test machine with `program.com` and an empty directory
+`sub` into a temporary directory, works the *Load program* dialog (*All
+files*, directories, the bank, a file that is not a program, a file that is
+not there, loading while running), reads the loaded program in the memory
+panel, power cycles with Ctrl+Shift+F5, with a ROM file missing, with
+another clock and without the VIA, and with the configuration back. Run it
+alone with `cargo test -p sbc-emu ui5_load_and_power_cycle`.
 
 ## UI-6: VIA control lines (plan step 21)
 
@@ -226,32 +196,12 @@ Run it alone with `cargo test -p sbc-emu ui6_via_control_lines`.
 
 ## UI-7: Input and output ports (plan step 22)
 
-The test machine with a `PORT_IN` at `$8300` and a `PORT_OUT` at `$8301`
-(the test program uses neither):
-
-```bash
-cargo run -p sbc-emu -- crates/sbc-emu/tests/data/ports/ports.cfg
-```
-
-Choose *View → Reset layout*, then open the tabs *PORT_IN ($8300-$8300)* and
-*PORT_OUT ($8301-$8301)*.
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | Look at *PORT_IN* | `$00  %00000000`; eight switches D7-D0, all off (grey, knob left), each with `SW` and `0` |
-| 2 | Click the switch of D7, then of D0 | They turn blue (knob right), `1`; `$81  %10000001` |
-| 3 | *Memory*: go to `$8300` | `81` (the memory view shows the port) |
-| 4 | Click `SW` under D1 (it becomes `PUSH`), then hold the mouse button on the switch of D1 | While held: D1 `1`, `$83`; released: `$81` again |
-| 5 | Make D0 a push-button too (click `SW` under D0), hold its switch | While held: D0 `0`, `$80` (it inverts the switch's level) |
-| 6 | *Memory*: look at `$8301` | `FF`, grey (the output port cannot be read) |
-| 7 | Look at *PORT_OUT* | `$00  %00000000`, eight dark LEDs |
-| 8 | *File → Power cycle* | *PORT_IN* keeps its switches and modes (`$81`) |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 34): the test `ui7_ports`
+in `crates/sbc-emu/src/main_window/checks/`, which starts
+`crates/sbc-emu/tests/data/ports/ports.cfg`, switches bits of `PORT_IN`,
+holds its push-buttons, reads the ports in the memory panel, checks the
+LEDs of `PORT_OUT` and power cycles. Run it alone with `cargo test -p
+sbc-emu ui7_ports`.
 
 ## UI-8: PIA window (plan step 23)
 

@@ -77,7 +77,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 31 | 6530 RRIOT and `MIRROR` | A2, A5, A9 | done |
 | 32 | KIM-1 machine | A9 | done |
 | 33 | Test robot for the main window; checks UI-6, UI-8, UI-9 | A9, A10 | done |
-| 34 | Automatic checks UI-4, UI-5, UI-7 | A9, A10 | planned |
+| 34 | Automatic checks UI-4, UI-5, UI-7 | A9, A10 | done |
 | 35 | Automatic checks UI-11, UI-12 | A9, A10 | planned |
 | 36 | Automatic checks UI-13, UI-14 | A9, A10 | planned |
 | 37 | Automatic checks UI-15, UI-16, UI-18; the list left for the author | A9, A10 | planned |
@@ -569,6 +569,19 @@ taken out of `docs/manual-checks.md`; architecture: *The test robot*.
 The peripheral windows of the G3 test machine, *Load program* and the
 power cycle (on a copy of the machine in a temporary directory), the
 input and output ports.
+
+Done: the robot reads the colours of texts (greyed out, errors), the
+columns under a heading, the switches of `PORT_IN` and the LEDs of
+`PORT_OUT`; it types, double-clicks, makes the main window narrow and
+starts the emulator again with the layout it saved (`MainWindow::layout_file`,
+taken out of `run`); characters are put in lines by the top of their line;
+it looks a moment after a click or a key. `main_window/checks/` with
+`ui4_peripheral_windows` (all steps but 2 and 4: the look of the VGA
+picture and a window dragged onto the desktop stay with a person),
+`ui5_load_and_power_cycle` and `ui7_ports`; `test_support::TempDir`. The
+robot found three bugs, fixed (`todo.md`): the value of `PORT_IN` did not
+show a held push-button, an error in *Load program* hid why loading waits,
+1 MHz was shown as `1000.0 kHz`.
 
 ### Step 35: Automatic checks UI-11, UI-12
 

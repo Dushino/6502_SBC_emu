@@ -14,10 +14,14 @@ use crate::session::Session;
 
 /// Width of the column of one bit.
 const BIT_WIDTH: f32 = 42.0;
-const ON_COLOR: [f32; 4] = [0.26, 0.59, 0.98, 1.0];
-const OFF_COLOR: [f32; 4] = [0.35, 0.35, 0.40, 1.0];
-const LED_ON_COLOR: [f32; 4] = [0.3, 0.9, 0.4, 1.0];
-const LED_OFF_COLOR: [f32; 4] = [0.22, 0.24, 0.26, 1.0];
+/// The track of a switch that is on, and off.
+pub const ON_COLOR: [f32; 4] = [0.26, 0.59, 0.98, 1.0];
+pub const OFF_COLOR: [f32; 4] = [0.35, 0.35, 0.40, 1.0];
+/// The knob of a switch.
+pub const KNOB_COLOR: [f32; 4] = [0.95, 0.95, 0.95, 1.0];
+/// An LED that is on, and off.
+pub const LED_ON_COLOR: [f32; 4] = [0.3, 0.9, 0.4, 1.0];
+pub const LED_OFF_COLOR: [f32; 4] = [0.22, 0.24, 0.26, 1.0];
 const HIGH_TEXT_COLOR: [f32; 4] = [0.3, 0.9, 0.4, 1.0];
 
 /// The names of the bits, bit 7 first.
@@ -145,7 +149,9 @@ impl PortInWindow {
     /// Draws the window and gives the port the levels of its switches and
     /// buttons (also while the window is hidden).
     pub fn draw(&mut self, ui: &Ui, session: &mut Session) {
-        self.held = 0;
+        // The value at the top is drawn before the buttons tell whether
+        // they are held: it shows those held in the last frame.
+        let held_before = std::mem::take(&mut self.held);
         // The bits the pattern generator drives keep its levels.
         let owners = session.pin_owners(self.item);
         let driven = (owners.iter().fold(0, |mask, (pins, _)| mask | pins) & 0xFF) as u8;
@@ -162,7 +168,7 @@ impl PortInWindow {
             .map_or(0, |device| device.pin_levels() as u8);
         let shown = |switched: u8| (switched & !driven) | (port_value & driven);
         if self.open {
-            let value = shown(input_value(self.switches, self.push, self.held));
+            let value = shown(input_value(self.switches, self.push, held_before));
             let watches = bit_watches(session, self.item);
             let mut request: Option<PinRequest> = None;
             let Self {
@@ -266,7 +272,7 @@ fn draw_switch(ui: &Ui, on: bool) {
         .filled(true)
         .rounding(radius)
         .build();
-        draw.add_circle([knob, y + radius], radius - 2.0, [0.95, 0.95, 0.95, 1.0])
+        draw.add_circle([knob, y + radius], radius - 2.0, KNOB_COLOR)
             .filled(true)
             .build();
     });

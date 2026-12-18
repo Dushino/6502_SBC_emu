@@ -7,9 +7,8 @@ Every new bug or requirement is written here first and only then worked on.
 
 - [ ] Optional, the author: a screenshot of the Ex65C02SBC with the ESP32 connected in place
       of `docs/images/ex65c02sbc.png` (made without it, so the BIOS waits at `KBD init..`)
-- [ ] Manual check UI-4 (peripheral windows) by the author
-- [ ] Manual check UI-5 (loading a program, power cycle) and SER-1 steps 5-7 by the author
-- [ ] Manual check UI-7 (input and output ports) by the author
+- [ ] Manual check UI-4 steps 2 and 4 (the VGA picture, a window dragged out) by the author
+- [ ] SER-1 steps 5-7 (the ESP32) by the author
 - [ ] Manual check UI-11 (pin points) by the author
 - [ ] Manual check UI-12 (logic analyser) by the author; for its steps 11-12 install GTKWave
       and PulseView (setup guide, section 11)
@@ -27,7 +26,8 @@ Every new bug or requirement is written here first and only then worked on.
       short list of what needs a person or hardware stays for the author. Decided by the
       author (2026-12-17): plan phase 9, steps 33-38 (also UI-10 and the rest of UI-3); the
       steps made automatic are taken out of `docs/manual-checks.md`, which names the tests.
-      Step 33 done: the robot; UI-6, UI-8, UI-9 automatic
+      Step 33 done: the robot; UI-6, UI-8, UI-9 automatic. Step 34 done: UI-5, UI-7 and
+      UI-4 except its steps 2 and 4 automatic
 
 ## Environment
 
@@ -51,6 +51,17 @@ _None open._
 
 ## Done
 
+- [x] Found by the test robot (UI-7, 2026-12-18): while a push-button of a `PORT_IN` is held,
+      the value at the top of its window (`$81  %10000001`) did not show it, though the level
+      below the button, the port and the memory panel did (`$83`): the value was made before
+      the window learned which button is held. Fixed: it shows the buttons held in the last
+      frame (one frame later)
+- [x] Found by the test robot (UI-5, 2026-12-18): in *Load program*, an error shown (e.g.
+      `` `nothing.com` does not exist ``) hid `Pause the program (F6) to load.` while the
+      program ran, so the dialog did not tell why *Load* is greyed out. Fixed: both are shown
+- [x] Found by the test robot (UI-5, 2026-12-18): a machine of 1 MHz showed `1000.0 kHz` in
+      the status bar instead of `1.000 MHz` (the speed measured is a little under 1 MHz and
+      was rounded up in kHz). Fixed: from 999.95 kHz on it is shown in MHz
 - [x] Requirement (author, 2026-12-17): the messages panel counts accesses of one instruction
       to adjacent addresses in one message (`write to ROM at $F800-$F8FF`, ×256). Found with
       the BIOS of the Ex65C02SBC: its `_setfont` copies nine pages instead of eight, and the

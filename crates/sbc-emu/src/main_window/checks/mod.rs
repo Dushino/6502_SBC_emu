@@ -2,6 +2,9 @@
 //! (plan phase 9): one module per check, one test per check, its steps
 //! numbered as in the check.
 
+mod ui4_peripheral_windows;
+mod ui5_load_and_power_cycle;
 mod ui6_via_control_lines;
+mod ui7_ports;
 mod ui8_pia_window;
 mod ui9_cia_window;

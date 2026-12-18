@@ -25,7 +25,9 @@ use crate::disassembly_panel::{DisassemblyPanel, Request};
 use crate::font_window::FontWindow;
 use crate::fonts::{FontSettings, settings_file};
 use crate::generator_window::GeneratorWindow;
-use crate::layout::{LayoutFile, Options, SavedScale, WindowFile, layout_path, settings_home};
+use crate::layout::{
+    LayoutFile, Options, SavedScale, WindowFile, WindowGeometry, layout_path, settings_home,
+};
 use crate::load_dialog::LoadDialog;
 use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
@@ -239,6 +241,45 @@ impl MainWindow {
             let _ = self.generator.open_file(&file, &DiskFiles, false);
         }
         self.load_options(&saved.options);
+    }
+
+    /// What is saved with the layout when the window closes: `imgui` (the
+    /// settings of Dear ImGui), the place of the main window, what
+    /// [`MainWindow::restore`] takes back. `saved` is the layout read at the
+    /// start from `layout_dir`: what it had stays saved.
+    pub fn layout_file(
+        &mut self,
+        imgui: String,
+        geometry: Option<WindowGeometry>,
+        saved: &LayoutFile,
+        layout_dir: &Path,
+    ) -> LayoutFile {
+        let options = self.save_options();
+        let analyzer = self.analyzer.settings(&self.session);
+        let generator = self.generator.path();
+        LayoutFile {
+            options,
+            window: WindowFile {
+                geometry,
+                vga_scale: self.peripherals.vga_scale().map(|scale| SavedScale {
+                    scale,
+                    configured: self.session.config().vga_scale,
+                }),
+                displays: self.peripherals.display_looks(),
+            },
+            analyzer: (analyzer != AnalyzerSettings::default() || saved.analyzer.is_some())
+                .then(|| analyzer.to_text()),
+            // Relative to the layout when it lies in its directory, so that
+            // a versioned layout works in any copy of the files.
+            generator: (generator.exists() || saved.generator.is_some()).then(|| {
+                generator
+                    .strip_prefix(layout_dir)
+                    .ok()
+                    .filter(|_| !layout_dir.as_os_str().is_empty())
+                    .map_or_else(|| generator.to_path_buf(), Path::to_path_buf)
+            }),
+            imgui,
+        }
     }
 
     /// Carries out controls; returns false when the window must close.
@@ -907,33 +948,9 @@ pub fn run(options: &RunOptions) -> Outcome {
     window.saved_font = font;
     match platform::run(&settings, &mut window) {
         Ok(finished) => {
-            let ui_options = window.save_options();
-            let analyzer = window.analyzer.settings(&window.session);
-            let generator = window.generator.path();
-            let file = LayoutFile {
-                options: ui_options,
-                window: WindowFile {
-                    // A minimised window keeps the place it had.
-                    geometry: finished.geometry.or(saved.window.geometry),
-                    vga_scale: window.peripherals.vga_scale().map(|scale| SavedScale {
-                        scale,
-                        configured: window.session.config().vga_scale,
-                    }),
-                    displays: window.peripherals.display_looks(),
-                },
-                analyzer: (analyzer != AnalyzerSettings::default() || saved.analyzer.is_some())
-                    .then(|| analyzer.to_text()),
-                // Relative to the layout when it lies in its directory, so
-                // that a versioned layout works in any copy of the files.
-                generator: (generator.exists() || saved.generator.is_some()).then(|| {
-                    generator
-                        .strip_prefix(&layout_dir)
-                        .ok()
-                        .filter(|_| !layout_dir.as_os_str().is_empty())
-                        .map_or_else(|| generator.to_path_buf(), Path::to_path_buf)
-                }),
-                imgui: finished.layout,
-            };
+            // A minimised window keeps the place it had.
+            let geometry = finished.geometry.or(saved.window.geometry);
+            let file = window.layout_file(finished.layout, geometry, &saved, &layout_dir);
             if let Err(error) = std::fs::write(&layout_file, file.to_text(&name)) {
                 stderr.push_str(&format!(
                     "warning: the window layout is not saved in `{}`: {error}\n",
