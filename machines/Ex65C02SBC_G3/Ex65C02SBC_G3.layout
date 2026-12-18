@@ -1,0 +1,193 @@
+; The windows of sbc-emu for Ex65C02SBC_G3.cfg; written by the emulator.
+[sbc-emu][window]
+x=0
+y=49
+width=1920
+height=1151
+maximized=1
+vga_scale=2
+vga_scale_config=3
+[sbc-emu][options]
+open.registers=1
+open.disassembly=1
+open.source=1
+open.memory=1
+open.stack=1
+open.breakpoints=1
+open.trace=1
+open.messages=1
+open.analyzer=0
+open.generator=0
+open.vga=1
+open.acia 8100=1
+open.via 8000=1
+open.mbank=1
+speed=1
+run_after_start=0
+disassembly.follow_pc=1
+disassembly.source=1
+disassembly.top=$8582
+disassembly.goto=
+source.follow_pc=0
+source.file=system.zap
+source.top=143
+source.level=zap
+memory.view=0
+memory.top=$0000
+memory.goto=
+analyzer.follow=1
+analyzer.export=machines/Ex65C02SBC_G3/Ex65C02SBC_G3-analyser.vcd
+load.dir=/home/dusan/src/6502_SBC_emu/machines/Ex65C02SBC_G3
+load.all_files=0
+event.InvalidOpcode=message=1 stop=1
+event.Stp=message=1 stop=0
+event.AciaTransmitOverrun=message=1 stop=0
+event.AciaUnsupportedSettings=message=1 stop=0
+event.AciaCommandNotAllowed=message=1 stop=0
+event.SerialDeviceError=message=1 stop=0
+event.UnmappedAccess=message=1 stop=0
+event.RomWrite=message=1 stop=0
+event.Brk=message=0 stop=0
+event.LoadFailed=message=1 stop=0
+event.LoadWarning=message=1 stop=0
+event.GeneratorBreak=message=1 stop=1
+event.GeneratorError=message=1 stop=1
+event.GeneratorDrivesOutput=message=1 stop=0
+
+[Window][messages]
+Pos=9,790
+Size=1902,322
+Collapsed=0
+DockId=0x00000011,2
+LastUsed=20261218
+
+[Window][Debug##Default]
+Pos=397,1
+Size=400,400
+Collapsed=0
+LastUsed=20261218
+
+[Window][About sbc-emu]
+Pos=492,347
+Size=296,105
+Collapsed=0
+LastUsed=20261216
+
+[Window][registers]
+Pos=9,62
+Size=308,470
+Collapsed=0
+DockId=0x0000000C,0
+LastUsed=20261218
+
+[Window][disassembly]
+Pos=319,62
+Size=1010,726
+Collapsed=0
+DockId=0x0000000F,0
+LastUsed=20261218
+
+[Window][memory]
+Pos=1331,62
+Size=580,726
+Collapsed=0
+DockId=0x00000010,0
+LastUsed=20261218
+
+[Window][stack]
+Pos=9,534
+Size=308,254
+Collapsed=0
+DockId=0x0000000D,0
+LastUsed=20261218
+
+[Window][breakpoints]
+Pos=9,790
+Size=1902,322
+Collapsed=0
+DockId=0x00000011,0
+LastUsed=20261218
+
+[Window][trace]
+Pos=9,790
+Size=1902,322
+Collapsed=0
+DockId=0x00000011,1
+LastUsed=20261218
+
+[Window][acia 8100]
+Pos=9,790
+Size=1902,322
+Collapsed=0
+DockId=0x00000011,4
+LastUsed=20261218
+
+[Window][via 8000]
+Pos=9,790
+Size=1902,322
+Collapsed=0
+DockId=0x00000011,5
+LastUsed=20261218
+
+[Window][mbank]
+Pos=9,790
+Size=1902,322
+Collapsed=0
+DockId=0x00000011,3
+LastUsed=20261218
+
+[Window][vga]
+Pos=1331,62
+Size=580,726
+Collapsed=0
+DockId=0x00000010,1
+LastUsed=20261218
+
+[Window][Load program]
+Pos=303,184
+Size=600,440
+Collapsed=0
+LastUsed=20261216
+
+[Window][Font]
+Pos=954,227
+Size=460,420
+Collapsed=0
+LastUsed=20261218
+
+[Window][source]
+Pos=319,62
+Size=1010,726
+Collapsed=0
+DockId=0x0000000F,1
+LastUsed=20261218
+
+[Table][0x80B983B5,4]
+RefScale=16
+Column 0  Width=145 ID=0x4FCC24C2
+Column 1  Width=211 ID=0x6398AE1F
+Column 2  Weight=1.0000 ID=0xA5F9976D
+Column 3  Width=78 ID=0x068E7892
+LastUsed=20261218
+
+[Table][0xB0106225,6]
+RefScale=16
+Column 0  Width=122 ID=0x4FCC24C2
+Column 1  Width=43 ID=0x53CE51C7
+Column 2  Width=184 ID=0x6398AE1F
+Column 3  Width=109 ID=0x7177C99B
+Column 4  Width=85 ID=0x08F8C603
+Column 5  Weight=1.0000 ID=0x54B805DE
+LastUsed=20261218
+
+[Docking][Data]
+DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=9,111 Size=1902,1050 Split=Y
+  DockNode      ID=0x0000000A Parent=0x52BE8703 SizeRef=1278,726 Split=X
+    DockNode    ID=0x0000000B Parent=0x0000000A SizeRef=308,488 Split=Y
+      DockNode  ID=0x0000000C Parent=0x0000000B SizeRef=280,470 Selected=0x3E5464B1
+      DockNode  ID=0x0000000D Parent=0x0000000B SizeRef=280,254 Selected=0xBF1A71F8
+    DockNode    ID=0x0000000E Parent=0x0000000A SizeRef=1513,488 Split=X
+      DockNode  ID=0x0000000F Parent=0x0000000E SizeRef=931,488 CentralNode=1 Selected=0x3ADC91B2
+      DockNode  ID=0x00000010 Parent=0x0000000E SizeRef=580,488 Selected=0x48981C3D
+  DockNode      ID=0x00000011 Parent=0x52BE8703 SizeRef=1278,322 Selected=0xDFA24411
+
