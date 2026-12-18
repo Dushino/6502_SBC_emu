@@ -226,6 +226,21 @@ fn maximum_speed_switch_with_a_clock() {
 }
 
 #[test]
+fn run_to_cursor_while_running_stops_there() {
+    // LDA #0; loop: INC $10; BRA loop.
+    let mut session = session(Some("1MHz"));
+    frame_at(&mut session, ms(1));
+    assert!(session.is_running());
+    session.run_to(0xF004, ms(1));
+    assert!(session.is_running(), "runs on to the cursor");
+    frame_at(&mut session, ms(2));
+    assert!(!session.is_running(), "stopped at the cursor");
+    assert_eq!(session.machine().cpu().registers().pc, 0xF004);
+    // Without a pause or a breakpoint as the reason.
+    assert_eq!(session.status().state, "Paused");
+}
+
+#[test]
 fn slower_and_faster_step_along_the_speeds() {
     let mut session = session(Some("1MHz"));
     session.apply(Control::Slower, ms(0));
@@ -372,8 +387,11 @@ fn breakpoint_toggles_and_run_to_cursor() {
     session.run_to(0xF004, ms(0));
     assert_eq!(
         session.debugger.command(),
-        Some(Command::Run),
-        "only while paused"
+        Some(Command::RunTo {
+            address: 0xF004,
+            bank: None
+        }),
+        "also while running"
     );
     session.apply(Control::Pause, ms(0));
     session.run_to(0xF004, ms(0));

@@ -429,7 +429,7 @@ takes one away.
 | Step into | F11 | Executes one instruction; an interrupt that comes first is entered. |
 | Step over | F10 | Like step into, but `JSR` and `BRK` are executed as a whole, and so are interrupts. |
 | Step out | Shift+F11 | Runs until the current subroutine or interrupt handler returns. |
-| Run to cursor | Ctrl+F10 | Runs until the instruction selected in the disassembly. In the `MBANK` window it stops in the bank shown now. |
+| Run to cursor | Ctrl+F10 | Runs until the instruction selected in the disassembly; chosen while the program runs, it stops there next time. In the `MBANK` window it stops in the bank shown now. |
 | Toggle breakpoint | F9 | Sets or removes a breakpoint at the instruction selected in the disassembly. |
 | Reset | | The RES line: the program starts again at the reset vector; memory stays. A running program keeps running, a step still in progress is abandoned. |
 | NMI | | One NMI. |

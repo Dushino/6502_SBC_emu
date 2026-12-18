@@ -48,6 +48,11 @@ _None open._
 
 ## Done
 
+- [x] Bug (author, 2026-12-18): Run to cursor did not stop at the cursor when it was chosen
+      while the program ran: the session ignored it while running (from the menu of a line
+      of the disassembly and Ctrl+F10; the item of the menu *Run* was greyed out). Fixed:
+      the running command gives way to the run to the cursor, which stops there next time;
+      the item of *Run* is no longer greyed out while running
 - [x] Requirement (author, 2026-12-18): a choice of a proportional font for the places that
       do not need a monospaced one (the tabs of the windows, labels, menus, buttons, …); the
       columns of values (memory, disassembly, registers, …) keep the monospaced font. Decided

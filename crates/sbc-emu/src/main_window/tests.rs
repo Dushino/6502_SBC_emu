@@ -2,11 +2,11 @@
 
 use std::time::Duration;
 
-use dear_imgui_rs::Key;
+use dear_imgui_rs::{Key, MouseButton};
 use sbc_core::config::StartupOptions;
 
 use super::checks::ports_copy;
-use super::robot::{Robot, emu_data};
+use super::robot::{Robot, core_data, emu_data};
 use crate::controls::Speed;
 use crate::layout::LayoutFile;
 use crate::test_support::TempDir;
@@ -77,6 +77,37 @@ fn the_keys_of_the_speed() {
     assert!(robot.shows_line(&["Faster", "Ctrl+PgUp, Ctrl+Keypad +"]));
     robot.click("Slower");
     assert_eq!(robot.session().speed(), Speed::Slowed(10));
+}
+
+#[test]
+fn run_to_cursor_while_the_program_runs() {
+    // The G3 test machine: the handler of the timer's interrupt runs 100
+    // times a second.
+    let mut robot = Robot::start(core_data("g3/g3.cfg"));
+    robot.click_near("Go to address or label", "Follow PC");
+    robot.type_text("irq");
+    robot.key(Key::Enter);
+    assert!(robot.session().is_running());
+    // From the menu of a line of the handler.
+    let line = robot
+        .find_all("8534  ")
+        .into_iter()
+        .find(|text| text.text.starts_with("8534  "))
+        .expect("the line of LDA $8004")
+        .middle();
+    robot.click_with(MouseButton::Right, line);
+    robot.click("Run to cursor");
+    robot.wait(Duration::from_millis(20));
+    assert!(!robot.session().is_running(), "stopped at the cursor");
+    robot.expect(&["PC $8534"]);
+    // Ctrl+F10 too: the cursor is on the line now.
+    robot.key(Key::F5);
+    robot.frames(3);
+    assert!(robot.session().is_running());
+    robot.key_with(&[Key::ModCtrl], Key::F10);
+    robot.wait(Duration::from_millis(20));
+    assert!(!robot.session().is_running());
+    robot.expect(&["PC $8534"]);
 }
 
 #[test]

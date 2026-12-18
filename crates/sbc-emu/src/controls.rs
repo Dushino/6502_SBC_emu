@@ -162,8 +162,8 @@ impl Control {
     }
 
     /// Whether the control can be used now: while the program runs, only
-    /// pausing, reset, NMI, power cycle and the speed make sense; while it
-    /// is paused, everything but pausing. The speed can be chosen only with
+    /// pausing, reset, NMI, run to cursor, breakpoints, power cycle and the
+    /// speed make sense; while it is paused, everything but pausing. The speed can be chosen only with
     /// a configured clock (without one the emulator always runs at maximum
     /// speed).
     pub fn is_enabled(self, running: bool, has_clock: bool) -> bool {
@@ -173,11 +173,11 @@ impl Control {
             | Control::StepInto
             | Control::StepOver
             | Control::StepOut
-            | Control::RunToCursor
             | Control::LoadProgram => !running,
             Control::Speed(_) | Control::Slower | Control::Faster => has_clock,
             Control::Reset
             | Control::Nmi
+            | Control::RunToCursor
             | Control::ToggleBreakpoint
             | Control::PowerCycle
             | Control::Quit => true,
@@ -293,7 +293,10 @@ mod tests {
     #[test]
     fn cursor_controls() {
         assert!(Control::RunToCursor.is_enabled(false, true));
-        assert!(!Control::RunToCursor.is_enabled(true, true));
+        assert!(
+            Control::RunToCursor.is_enabled(true, true),
+            "also while running"
+        );
         assert!(Control::ToggleBreakpoint.is_enabled(true, true));
     }
 

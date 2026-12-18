@@ -438,13 +438,12 @@ impl Session {
             .and_then(|_| bus.selected_bank())
     }
 
-    /// Runs to `address` (run to cursor); only while paused. In the `MBANK`
-    /// window it stops in the bank shown now.
+    /// Runs to `address` (run to cursor), also while running: the command
+    /// carried out now gives way to it. In the `MBANK` window it stops in
+    /// the bank shown now.
     pub fn run_to(&mut self, address: u16, now: Duration) {
-        if !self.is_running() {
-            let bank = self.bank_shown_at(address);
-            self.start(Command::RunTo { address, bank }, now);
-        }
+        let bank = self.bank_shown_at(address);
+        self.start(Command::RunTo { address, bank }, now);
     }
 
     /// Whether the configuration has a `CLOCK`, i.e. real time is possible.
