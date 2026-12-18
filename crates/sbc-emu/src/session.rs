@@ -9,7 +9,7 @@ use sbc_core::address::AddressRange;
 use sbc_core::bus::{Device, ItemId, LoadError};
 use sbc_core::config::{
     Config, DeviceKind, FileSource, KeyLine, LoadedDebugInfo, LoadedProgram, MachineSetup, MapItem,
-    NOMINAL_CLOCK_HZ, StartupOptions, Symbols, line_starts, power_on,
+    NOMINAL_CLOCK_HZ, StartupOptions, Symbols, line_stops, power_on,
 };
 use sbc_core::cpu::{Halt, Registers};
 use sbc_core::debugger::{
@@ -22,7 +22,7 @@ use sbc_core::machine::{Machine, Pacer, SpeedMeter};
 use sbc_core::serial::{OfflinePorts, SerialPorts};
 
 use crate::controls::{Control, Speed};
-use crate::source_files::{SourceLevel, SourceRef, Sources, zap_level};
+use crate::source_files::{SourceLevel, SourceRef, Sources, with_assembly, zap_level};
 use crate::status::{
     STOPPED, WAITING, describe_command, describe_stop, format_address, format_cycles, format_speed,
     percent_decimals,
@@ -108,11 +108,15 @@ pub struct Session {
     run_after_start: bool,
     /// The source files of the debug files, read at power-on.
     sources: Sources,
-    /// The `.zap` sources of the assembly in `sources` (empty without
-    /// comments of `zapc`).
+    /// The `.zap` sources of the assembly in `sources` (none without
+    /// comments of `zapc`), followed by the assembly files of the code
+    /// without `.zap` lines.
     zap_sources: Sources,
     /// The debug files of the `.zap` lines.
     zap_infos: Vec<LoadedDebugInfo>,
+    /// The debug files of the `.zap` level: `zap_infos` followed by the
+    /// assembly lines of the code without `.zap` lines.
+    zap_level_infos: Vec<LoadedDebugInfo>,
     /// The debug files of both levels, for locations of breakpoints.
     symbol_infos: Vec<LoadedDebugInfo>,
     /// The level of sources shown and stepped by.
@@ -132,6 +136,7 @@ impl Session {
             sources: Sources::default(),
             zap_sources: Sources::default(),
             zap_infos: Vec::new(),
+            zap_level_infos: Vec::new(),
             symbol_infos: Vec::new(),
             level: SourceLevel::default(),
             debugger: Debugger::new(),
@@ -152,8 +157,13 @@ impl Session {
     fn load_sources(&mut self) {
         self.sources = Sources::load(&self.setup.debug_infos);
         let (zap_infos, zap_sources) = zap_level(&self.setup.debug_infos, &self.sources);
+        let (level_infos, level_sources) = with_assembly(
+            (&zap_infos, &zap_sources),
+            (&self.setup.debug_infos, &self.sources),
+        );
         self.zap_infos = zap_infos;
-        self.zap_sources = zap_sources;
+        self.zap_level_infos = level_infos;
+        self.zap_sources = level_sources;
         self.symbol_infos = self
             .setup
             .debug_infos
@@ -164,10 +174,11 @@ impl Session {
         self.update_line_starts();
     }
 
-    /// Lets the debugger step by the lines of the level shown.
+    /// Lets the debugger step by the lines of the level shown, and by
+    /// instructions where there is no line.
     fn update_line_starts(&mut self) {
         self.debugger
-            .set_line_starts(line_starts(self.level_infos()));
+            .set_line_starts(line_stops(self.level_infos()));
     }
 
     /// Whether the program has a `.zap` level (its assembly was made by
@@ -196,7 +207,7 @@ impl Session {
     /// The debug files of the level shown.
     fn level_infos(&self) -> &[LoadedDebugInfo] {
         match self.source_level() {
-            SourceLevel::Zap => &self.zap_infos,
+            SourceLevel::Zap => &self.zap_level_infos,
             SourceLevel::Assembly => &self.setup.debug_infos,
         }
     }

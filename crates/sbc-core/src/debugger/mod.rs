@@ -68,7 +68,9 @@ pub enum Command {
     StepOut,
     /// Run until the PC reaches the start of a source line (of the debug
     /// files, see [`Debugger::set_line_starts`]): one line of the source,
-    /// into calls and interrupts. Code without source lines is run through.
+    /// into calls and interrupts. Code without source lines is run through,
+    /// unless the starts include it ([`crate::config::line_stops`]: then it
+    /// is stepped by instructions).
     StepLine,
     /// Like [`Command::StepLine`], but calls (`JSR`, `BRK`) and interrupts
     /// made meanwhile are executed as a whole.

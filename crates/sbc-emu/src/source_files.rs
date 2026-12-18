@@ -3,11 +3,13 @@
 //! relative to the directory it ran in), read when the machine is powered
 //! on, with a note when one is missing or newer than the build. And the
 //! `.zap` level (plan step 49): the `.zap` sources whose lines `zapc` wrote
-//! as comments into the assembly, as debug files of their own.
+//! as comments into the assembly, as debug files of their own, followed by
+//! the assembly of the code without `.zap` lines (plan step 50).
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use sbc_core::address::AddressRange;
 use sbc_core::config::LoadedDebugInfo;
 use sbc_core::formats::{SourceFile, SourceLine, zap_debug_info, zap_lines};
 
@@ -80,6 +82,9 @@ pub struct Source {
     /// Why it may not match the program: missing, or changed since the
     /// build.
     pub note: Option<String>,
+    /// An assembly file at the `.zap` level, for the code without `.zap`
+    /// lines.
+    pub fallback: bool,
 }
 
 /// The source files of the debug files of the machine.
@@ -220,6 +225,7 @@ pub fn zap_level(
                 path,
                 lines,
                 note,
+                fallback: false,
             });
         }
         infos.push(LoadedDebugInfo {
@@ -229,6 +235,79 @@ pub fn zap_level(
         });
     }
     (infos, Sources { files })
+}
+
+/// The parts of `range` whose addresses are not `covered`.
+fn uncovered(range: AddressRange, covered: &[bool]) -> Vec<AddressRange> {
+    let mut parts = Vec::new();
+    let mut start = None;
+    for address in range.start()..=range.end() {
+        match (covered[usize::from(address)], start) {
+            (false, None) => start = Some(address),
+            (true, Some(first)) => {
+                parts.extend(AddressRange::new(first, address - 1));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(first) = start {
+        parts.extend(AddressRange::new(first, range.end()));
+    }
+    parts
+}
+
+/// The `.zap` level with the assembly of the code without `.zap` lines
+/// (plan step 50): the debug files `zap_infos` followed by `debug_infos`
+/// keeping only the code that no `.zap` line covers (a block `asm`, a
+/// routine in assembly), and the sources `zap_sources` followed by the
+/// assembly files of that code, marked [`Source::fallback`].
+pub fn with_assembly(
+    (zap_infos, zap_sources): (&[LoadedDebugInfo], &Sources),
+    (debug_infos, assembly): (&[LoadedDebugInfo], &Sources),
+) -> (Vec<LoadedDebugInfo>, Sources) {
+    let mut covered = vec![false; 0x1_0000];
+    for range in zap_infos
+        .iter()
+        .flat_map(|debug| &debug.info.lines)
+        .flat_map(|line| &line.ranges)
+    {
+        for address in range.start()..=range.end() {
+            covered[usize::from(address)] = true;
+        }
+    }
+    let mut infos = zap_infos.to_vec();
+    let mut sources = zap_sources.clone();
+    for (debug, loaded) in debug_infos.iter().enumerate() {
+        let mut info = loaded.info.clone();
+        for line in &mut info.lines {
+            line.ranges = line
+                .ranges
+                .iter()
+                .flat_map(|range| uncovered(*range, &covered))
+                .collect();
+        }
+        info.lines.retain(|line| !line.ranges.is_empty());
+        let index = infos.len();
+        sources.files.extend(
+            assembly
+                .files
+                .iter()
+                .filter(|source| {
+                    source.debug == debug && info.lines_of(source.file).next().is_some()
+                })
+                .map(|source| Source {
+                    debug: index,
+                    fallback: true,
+                    ..source.clone()
+                }),
+        );
+        infos.push(LoadedDebugInfo {
+            info,
+            ..loaded.clone()
+        });
+    }
+    (infos, sources)
 }
 
 impl Sources {
@@ -270,6 +349,7 @@ impl Sources {
                     path,
                     lines,
                     note,
+                    fallback: false,
                 });
             }
         }
@@ -427,15 +507,14 @@ mod tests {
             zap.text(SourceRef { file: 0, line: 11 }).trim(),
             "counter += 1"
         );
-        // `_MAIN` starts with its prologue: no `.zap` line; then line 9.
+        // `_MAIN` starts with its prologue: it belongs to line 9.
         let main = debug_infos[0].info.labels.address_of("_MAIN").unwrap();
-        assert_eq!(zap.line_at(&infos, main), None);
         let call = zap
             .address_of(&infos, SourceRef { file: 0, line: 9 })
             .unwrap();
-        assert_eq!(call, main + 3, "after LDX #$FF and TXS");
+        assert_eq!(call, main, "LDX #$FF and TXS before the JSR");
         assert_eq!(
-            zap.line_at(&infos, call + 1).map(|line| line.line),
+            zap.line_at(&infos, call + 4).map(|line| line.line),
             Some(9),
             "inside the JSR"
         );
@@ -449,6 +528,55 @@ mod tests {
             Some(SourceLevel::Assembly)
         );
         assert_eq!(SourceLevel::default(), SourceLevel::Zap);
+
+        // With the assembly of the code without `.zap` lines: the block
+        // `asm` of `Store` and the `RTS` after it, in `prog.s`.
+        let (level, sources) = with_assembly((&infos, &zap), (&debug_infos, &assembly));
+        let names: Vec<&str> = sources
+            .files
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect();
+        assert_eq!(names, ["prog.zap", "prog.s"]);
+        assert!(!sources.files[0].fallback && sources.files[1].fallback);
+        let store = debug_infos[0].info.labels.address_of("_STORE").unwrap();
+        let line = |address| {
+            sources
+                .line_at(&level, address)
+                .map(|line| sources.place(line))
+        };
+        assert_eq!(line(store).as_deref(), Some("prog.zap:23"), "its start");
+        assert_eq!(line(store + 6).as_deref(), Some("prog.s:57"), "lda #$55");
+        assert_eq!(line(store + 8).as_deref(), Some("prog.s:58"), "jsr $E000");
+        assert_eq!(line(store + 11).as_deref(), Some("prog.s:61"), "RTS");
+        assert_eq!(line(0xE000), None, "no source");
+        assert_eq!(
+            sources.line_starting_at(&level, store + 2),
+            None,
+            "inside a `.zap` line, not an assembly line of its own"
+        );
+    }
+
+    #[test]
+    fn the_parts_of_a_range_not_covered() {
+        let range = |start, end| AddressRange::new(start, end).unwrap();
+        let mut covered = vec![false; 0x1_0000];
+        for address in [0x8002, 0x8003, 0x8006] {
+            covered[address] = true;
+        }
+        assert_eq!(
+            uncovered(range(0x8000, 0x8007), &covered),
+            [
+                range(0x8000, 0x8001),
+                range(0x8004, 0x8005),
+                range(0x8007, 0x8007)
+            ]
+        );
+        assert_eq!(uncovered(range(0x8002, 0x8003), &covered), []);
+        assert_eq!(
+            uncovered(range(0xFFFF, 0xFFFF), &covered),
+            [range(0xFFFF, 0xFFFF)]
+        );
     }
 
     #[test]

@@ -14,4 +14,15 @@ end
 
 proc Twice()
     counter += 2
+    Store(counter)
+end
+
+; Its parameter is stored before its first line; the block asm has no
+; comments of zapc and calls a routine without a source (nosrc.bin).
+proc Store(byte val)
+    copy = val
+    asm
+        lda #$55
+        jsr $E000
+    end
 end

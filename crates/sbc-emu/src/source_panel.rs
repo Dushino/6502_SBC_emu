@@ -4,13 +4,15 @@
 //! line of the PC marked as in the disassembly; *Follow PC*; breakpoints on
 //! lines (the margin, a double click, F9, the menu of a line), run to the
 //! line, set the PC there. A program of `zapc` is shown in its `.zap` files
-//! or in its assembly (the combo of the level).
+//! or in its assembly (the combo of the level). Code without a `.zap` line
+//! is shown in its assembly, code without any source line as disassembly
+//! (plan step 50).
 
 use std::time::Duration;
 
 use dear_imgui_rs::{MouseButton, SelectableFlags, StyleColor, Ui, WindowFlags, WindowKey};
 
-use crate::disassembly_panel::BREAKPOINT_COLOR;
+use crate::disassembly_panel::{self as code, BREAKPOINT_COLOR, Marker, PcWatch};
 
 use crate::layout::Options;
 use crate::panel;
@@ -51,12 +53,25 @@ pub fn shows(top: usize, count: usize, line: usize) -> bool {
     line >= top && line + 1 < top + count
 }
 
+/// The last entry of the list of files: the disassembly around the PC.
+const DISASSEMBLY: &str = "(disassembly)";
+
+/// The selected line: a source line, or an instruction of the disassembly
+/// shown for code without a source (plan step 50).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cursor {
+    /// A line of a source file.
+    Line(SourceRef),
+    /// The instruction at an address.
+    Address(u16),
+}
+
 /// The panel and what it remembers between frames.
 pub struct SourcePanel {
     /// Whether the panel is shown.
     pub open: bool,
     key: WindowKey,
-    /// The view keeps the line of the PC visible.
+    /// While the program runs, the view keeps the line of the PC visible.
     follow_pc: bool,
     /// The file shown (an index into the source files of the machine).
     file: usize,
@@ -64,8 +79,13 @@ pub struct SourcePanel {
     file_name: String,
     /// The first line of the view, from 0.
     top: usize,
+    /// The disassembly is shown instead of a file (the code at the PC has
+    /// no source line).
+    disassembly: bool,
+    /// The first address of the disassembly.
+    code_top: u16,
     /// The selected line.
-    cursor: Option<SourceRef>,
+    cursor: Option<Cursor>,
     /// The part of a turn of the mouse wheel not scrolled yet.
     wheel: f32,
     /// The panel had the keyboard focus in the last frame (F11, F10, F9
@@ -73,6 +93,8 @@ pub struct SourcePanel {
     focused: bool,
     /// The context menu of a line was open in the last frame.
     menu_open: bool,
+    /// The last stop of the program the view went to.
+    pc_watch: PcWatch,
     /// Where the tests put the window.
     #[cfg(test)]
     placement: Option<[[f32; 2]; 2]>,
@@ -87,10 +109,13 @@ impl Default for SourcePanel {
             file: 0,
             file_name: String::new(),
             top: 0,
+            disassembly: false,
+            code_top: 0,
             cursor: None,
             wheel: 0.0,
             focused: false,
             menu_open: false,
+            pc_watch: PcWatch::default(),
             #[cfg(test)]
             placement: None,
         }
@@ -138,14 +163,26 @@ impl SourcePanel {
     }
 
     /// The selected line, for F9 and Ctrl+F10.
-    pub fn cursor(&self) -> Option<SourceRef> {
+    pub fn cursor(&self) -> Option<Cursor> {
         self.cursor
     }
 
     /// Selects `line` (as a click on it does).
     #[cfg(test)]
     pub fn select(&mut self, line: SourceRef) {
-        self.cursor = Some(line);
+        self.cursor = Some(Cursor::Line(line));
+    }
+
+    /// Whether *Follow PC* is on.
+    #[cfg(test)]
+    pub fn follows(&self) -> bool {
+        self.follow_pc
+    }
+
+    /// Whether the disassembly is shown instead of a file.
+    #[cfg(test)]
+    pub fn shows_disassembly(&self) -> bool {
+        self.disassembly
     }
 
     /// Draws the panel; a breakpoint toggled, a run to a line or the PC set
@@ -163,10 +200,13 @@ impl SourcePanel {
             file,
             file_name,
             top,
+            disassembly,
+            code_top,
             cursor,
             wheel,
             focused,
             menu_open,
+            pc_watch,
             #[cfg(test)]
             placement,
         } = self;
@@ -217,53 +257,110 @@ impl SourcePanel {
                 }
                 ui.same_line();
             }
-            let names: Vec<&str> = sources
+            let mut names: Vec<&str> = sources
                 .files
                 .iter()
                 .map(|source| source.name.as_str())
                 .collect();
+            names.push(DISASSEMBLY);
+            let mut chosen = if *disassembly {
+                sources.files.len()
+            } else {
+                *file
+            };
             ui.set_next_item_width(panel::px(ui, 220.0));
-            if ui.combo_simple_string("##source file", file, &names) {
-                *top = 0;
-                *follow_pc = false;
-            }
-            ui.same_line();
-            ui.checkbox("Follow PC", follow_pc);
-            let source = &sources.files[*file];
-            if let Some(note) = &source.note {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text_colored(palette().notice, note);
-            }
-
-            // As in the disassembly: the mouse holds the view only while the
-            // program runs, a step moves it to the PC.
-            let held =
-                (ui.is_window_hovered() && session.is_running()) || std::mem::take(menu_open);
-            let line_height = ui.text_line_height_with_spacing();
-            let count = ((ui.content_region_avail()[1] / line_height) as usize).max(4);
-            let length = source.lines.len();
-            if ui.is_window_hovered() {
-                let lines = panel::wheel_lines(wheel, ui.io().mouse_wheel());
-                if lines != 0 {
-                    let moved = (*top as i64 + i64::from(lines)).max(0) as usize;
-                    *top = moved.min(length.saturating_sub(count));
-                    *follow_pc = false;
+            // Choosing a file does not switch *Follow PC* off: the next
+            // step or stop goes back to the PC.
+            let picked = ui.combo_simple_string("##source file", &mut chosen, &names);
+            if picked {
+                *disassembly = chosen == sources.files.len();
+                if !*disassembly {
+                    if chosen != *file {
+                        *top = 0;
+                    }
+                    *file = chosen;
                 }
             }
+            ui.same_line();
+            if ui.checkbox("Follow PC", follow_pc) && *follow_pc {
+                pc_watch.reset();
+            }
+
+            // As in the disassembly: after a step or a stop the view goes
+            // to the PC; while the program runs it follows the PC with
+            // *Follow PC*, unless the user works in the panel.
+            let running = session.is_running();
             let pc = session.machine().cpu().registers().pc;
+            let stopped = pc_watch.stopped(running, pc, session.machine().cycles());
+            let held = (ui.is_window_hovered() && running) || std::mem::take(menu_open) || picked;
+            let reveal = stopped || (*follow_pc && running && !held);
             let pc_line = session.source_line_at(pc);
-            if let Some(line) = pc_line
-                && *follow_pc
-                && !held
-                && (line.file != *file || !shows(*top, count, line.line as usize - 1))
+            // The disassembly only at a stop: while running, the PC may
+            // pass through code without a source many times a frame.
+            let mut to_line = None;
+            match pc_line {
+                Some(line) if reveal => {
+                    if *disassembly || line.file != *file {
+                        *disassembly = false;
+                        *file = line.file;
+                        *top = usize::MAX;
+                    }
+                    to_line = Some(line);
+                }
+                None if stopped => *disassembly = true,
+                _ => {}
+            }
+
+            if *disassembly {
+                ui.text_disabled("Code without a source line: its disassembly");
+            } else {
+                let source = &sources.files[*file];
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                if let Some(note) = &source.note {
+                    ui.text_colored(palette().notice, note);
+                }
+                if source.fallback {
+                    ui.text_disabled(
+                        "The assembly of code without `.zap` lines (a block `asm`, a routine \
+                         written in assembly)",
+                    );
+                }
+            }
+
+            let line_height = ui.text_line_height_with_spacing();
+            let count = ((ui.content_region_avail()[1] / line_height) as usize).max(4);
+            let wheel_lines = if ui.is_window_hovered() {
+                panel::wheel_lines(wheel, ui.io().mouse_wheel())
+            } else {
+                0
+            };
+            if *disassembly {
+                draw_code(
+                    ui,
+                    session,
+                    (code_top, count, wheel_lines),
+                    reveal && pc_line.is_none(),
+                    cursor,
+                    menu_open,
+                    &mut action,
+                );
+                return;
+            }
+
+            let source = &sources.files[*file];
+            let length = source.lines.len();
+            if wheel_lines != 0 {
+                let from = (*top).min(length);
+                let moved = (from as i64 + i64::from(wheel_lines)).max(0) as usize;
+                *top = moved.min(length.saturating_sub(count));
+            }
+            if let Some(line) = to_line
+                && (*top == usize::MAX || !shows(*top, count, line.line as usize - 1))
             {
-                *file = line.file;
-                let length = sources.files[line.file].lines.len();
                 *top = top_with(line.line as usize - 1, count / 4, count, length);
             }
-            let source = &sources.files[*file];
             file_name.clone_from(&source.name);
-            *top = (*top).min(source.lines.len().saturating_sub(1));
+            *top = (*top).min(length.saturating_sub(1));
 
             // The source in the font of the values.
             let _values = panel::values_font(ui);
@@ -286,65 +383,38 @@ impl SourcePanel {
                 // `###`: the ID of the line alone (the mark of the PC changes).
                 let clicked = ui
                     .selectable_config(format!("{text}###{index}"))
-                    .selected(*cursor == Some(line))
+                    .selected(*cursor == Some(Cursor::Line(line)))
                     .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
                     .build();
                 drop(color);
-                let [left, top_edge] = ui.item_rect_min();
-                let marker_width = ui.calc_text_size("  ")[0];
-                if clicked {
-                    *cursor = Some(line);
-                    let on_marker = ui.io().mouse_pos()[0] < left + marker_width;
-                    if on_marker || ui.is_mouse_double_clicked(MouseButton::Left) {
-                        action = Some(Action::Toggle(line));
+                let this = Cursor::Line(line);
+                if let Some(chosen) = line_events(ui, clicked, session.source_marker(line)) {
+                    *cursor = Some(this);
+                    if chosen {
+                        action = Some(Action::Toggle(this));
                     }
                 }
-                if let Some(enabled) = session.source_marker(line) {
-                    let color = if enabled {
-                        BREAKPOINT_COLOR
-                    } else {
-                        DISABLED_COLOR
-                    };
-                    let radius = line_height * 0.3;
-                    let center = [
-                        left + marker_width / 2.0,
-                        top_edge + line_height / 2.0 - 1.0,
-                    ];
-                    ui.with_window_draw_list(|draw| {
-                        draw.add_circle(center, radius, color).filled(true).build();
-                    });
-                }
-                if let Some(_popup) = ui.begin_popup_context_item() {
-                    *menu_open = true;
-                    *cursor = Some(line);
-                    let _text = panel::text_font(ui);
-                    if ui.menu_item_with_shortcut("Run to cursor", "Ctrl+F10") {
-                        action = Some(Action::RunTo(line));
-                    }
-                    if ui.menu_item_with_shortcut("Toggle breakpoint", "F9") {
-                        action = Some(Action::Toggle(line));
-                    }
-                    let paused = !session.is_running();
-                    if ui.menu_item_enabled_selected("Set PC here", None::<&str>, false, paused) {
-                        action = Some(Action::SetPc(line));
-                    }
+                if let Some(choice) = line_menu(ui, session, this, cursor, menu_open) {
+                    action = Some(choice);
                 }
             }
         });
         match action {
             Some(Action::Level(level)) => {
-                // Other files: the view starts anew (at the PC with Follow
-                // PC).
+                // Other files: the view starts anew (at the PC when paused
+                // or with Follow PC).
                 session.set_source_level(level);
                 self.file = 0;
                 self.file_name.clear();
                 self.top = 0;
+                self.disassembly = false;
                 self.cursor = None;
+                self.pc_watch.reset();
             }
-            Some(Action::Toggle(line)) => session.toggle_source_breakpoint(line),
-            Some(Action::RunTo(line)) => run_to_line(session, line, now),
-            Some(Action::SetPc(line)) => {
-                if let Some(address) = session.source_line_address(line) {
+            Some(Action::Toggle(cursor)) => toggle_breakpoint(session, cursor),
+            Some(Action::RunTo(cursor)) => run_to_cursor(session, cursor, now),
+            Some(Action::SetPc(cursor)) => {
+                if let Some(address) = cursor_address(session, cursor) {
                     let mut registers = session.machine().cpu().registers();
                     registers.pc = address;
                     session.set_registers(registers);
@@ -355,26 +425,161 @@ impl SourcePanel {
     }
 }
 
+/// Draws the disassembly from `*top` in `count` rows instead of a file
+/// (code without a source line, plan step 50), scrolled by `wheel_lines`;
+/// with `reveal`, the view goes to the PC when it does not show it.
+fn draw_code(
+    ui: &Ui,
+    session: &Session,
+    (top, count, wheel_lines): (&mut u16, usize, i32),
+    reveal: bool,
+    cursor: &mut Option<Cursor>,
+    menu_open: &mut bool,
+    action: &mut Option<Action>,
+) {
+    let kind = session.machine().cpu().kind();
+    let pc = session.machine().cpu().registers().pc;
+    let bus = session.machine().bus();
+    let read = |address: u16| bus.peek(address);
+    let marker = |address: u16| code::marker_at(session, address);
+    let view_at = |top: u16| {
+        let mut view = code::lines(kind, &read, session.labels(), &marker, pc, top, count);
+        view.truncate(code::fitting(&view, count));
+        view
+    };
+    if wheel_lines != 0 {
+        *top = code::scroll(kind, &read, *top, wheel_lines);
+    }
+    let mut view = view_at(*top);
+    if reveal && !code::shows(&view, pc) {
+        *top = code::top_with(kind, &read, pc, count / 4);
+        view = view_at(*top);
+    }
+    let _values = panel::values_font(ui);
+    for line in &view {
+        for label in &line.labels {
+            ui.text_colored(palette().label, format!("     {label}:"));
+        }
+        let mark = if line.is_pc { '>' } else { ' ' };
+        let text = format!(
+            "  {mark} {:04X}  {:<8}  {}",
+            line.address, line.bytes, line.text
+        );
+        let color = line
+            .is_pc
+            .then(|| ui.push_style_color(StyleColor::Text, palette().pc));
+        let this = Cursor::Address(line.address);
+        let clicked = ui
+            .selectable_config(format!("{text}###code{:04X}", line.address))
+            .selected(*cursor == Some(this))
+            .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
+            .build();
+        drop(color);
+        let marker = match line.marker {
+            Marker::None => None,
+            Marker::Enabled => Some(true),
+            Marker::Disabled => Some(false),
+        };
+        if let Some(toggle) = line_events(ui, clicked, marker) {
+            *cursor = Some(this);
+            if toggle {
+                *action = Some(Action::Toggle(this));
+            }
+        }
+        if let Some(choice) = line_menu(ui, session, this, cursor, menu_open) {
+            *action = Some(choice);
+        }
+    }
+}
+
+/// Draws the breakpoint dot of the line just drawn (`marker`: enabled, or
+/// only disabled breakpoints); for a click on it (`clicked`), whether it
+/// was on the margin or a double click (toggle the breakpoint).
+fn line_events(ui: &Ui, clicked: bool, marker: Option<bool>) -> Option<bool> {
+    let [left, top_edge] = ui.item_rect_min();
+    let marker_width = ui.calc_text_size("  ")[0];
+    if let Some(enabled) = marker {
+        let color = if enabled {
+            BREAKPOINT_COLOR
+        } else {
+            code::DISABLED_COLOR
+        };
+        let line_height = ui.text_line_height_with_spacing();
+        let radius = line_height * 0.3;
+        let center = [
+            left + marker_width / 2.0,
+            top_edge + line_height / 2.0 - 1.0,
+        ];
+        ui.with_window_draw_list(|draw| {
+            draw.add_circle(center, radius, color).filled(true).build();
+        });
+    }
+    clicked.then(|| {
+        ui.io().mouse_pos()[0] < left + marker_width
+            || ui.is_mouse_double_clicked(MouseButton::Left)
+    })
+}
+
+/// The menu of the line just drawn (`this`), selecting it while open.
+fn line_menu(
+    ui: &Ui,
+    session: &Session,
+    this: Cursor,
+    cursor: &mut Option<Cursor>,
+    menu_open: &mut bool,
+) -> Option<Action> {
+    let _popup = ui.begin_popup_context_item()?;
+    *menu_open = true;
+    *cursor = Some(this);
+    let _text = panel::text_font(ui);
+    let mut action = None;
+    if ui.menu_item_with_shortcut("Run to cursor", "Ctrl+F10") {
+        action = Some(Action::RunTo(this));
+    }
+    if ui.menu_item_with_shortcut("Toggle breakpoint", "F9") {
+        action = Some(Action::Toggle(this));
+    }
+    let paused = !session.is_running();
+    if ui.menu_item_enabled_selected("Set PC here", None::<&str>, false, paused) {
+        action = Some(Action::SetPc(this));
+    }
+    action
+}
+
 /// What the user chose on a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
     /// Show the sources of another level.
     Level(SourceLevel),
     /// Toggle the breakpoint of the line.
-    Toggle(SourceRef),
+    Toggle(Cursor),
     /// Run to the line.
-    RunTo(SourceRef),
+    RunTo(Cursor),
     /// Set the PC to the first address of the line.
-    SetPc(SourceRef),
+    SetPc(Cursor),
 }
 
-/// The mark of a disabled breakpoint, as in the disassembly.
-const DISABLED_COLOR: dear_imgui_rs::ImColor32 =
-    dear_imgui_rs::ImColor32::from_rgba(150, 110, 110, 255);
+/// The address of the line `cursor`: of an instruction, or the first of a
+/// source line (or of the next line with code).
+fn cursor_address(session: &Session, cursor: Cursor) -> Option<u16> {
+    match cursor {
+        Cursor::Line(line) => session.source_line_address(line),
+        Cursor::Address(address) => Some(address),
+    }
+}
 
-/// Runs to the first address of `line` (or of the next line with code).
-pub fn run_to_line(session: &mut Session, line: SourceRef, now: Duration) {
-    if let Some(address) = session.source_line_address(line) {
+/// Toggles the breakpoint of the line `cursor` (F9, the margin).
+pub fn toggle_breakpoint(session: &mut Session, cursor: Cursor) {
+    match cursor {
+        Cursor::Line(line) => session.toggle_source_breakpoint(line),
+        Cursor::Address(address) => session.toggle_breakpoint(address),
+    }
+}
+
+/// Runs to the line `cursor` (Ctrl+F10): its first address, or that of the
+/// next line with code.
+pub fn run_to_cursor(session: &mut Session, cursor: Cursor, now: Duration) {
+    if let Some(address) = cursor_address(session, cursor) {
         session.run_to(address, now);
     }
 }

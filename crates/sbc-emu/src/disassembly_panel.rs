@@ -149,6 +149,8 @@ pub struct DisassemblyPanel {
     menu_open: bool,
     /// The part of a turn of the mouse wheel not scrolled yet.
     wheel: f32,
+    /// The last stop of the program the view went to.
+    pc_watch: PcWatch,
     /// Where the tests put the window.
     #[cfg(test)]
     placement: Option<[[f32; 2]; 2]>,
@@ -157,15 +159,61 @@ pub struct DisassemblyPanel {
     line_places: Vec<(u16, [f32; 2])>,
 }
 
-/// Whether the view moves to the PC: with *Follow PC*, when the PC is not
-/// shown, unless the user is working in the panel (`held`: the mouse is
-/// over it while the program runs, or the menu of a line is open).
-/// Otherwise, while the program runs, the lines would move under the mouse
-/// and a click (taken when the button is released on the same line) or the
-/// menu would be lost. A step moves the PC by itself: the view follows it
-/// also with the mouse over the panel.
-pub fn follows_pc(follow_pc: bool, held: bool, pc_shown: bool) -> bool {
-    follow_pc && !held && !pc_shown
+/// Notices a new stop of the program (plan step 50): it is paused at
+/// another PC or cycle than when the panel was drawn last (after a step, a
+/// breakpoint, a reset, the PC set), or the panel is drawn for the first
+/// time while it is paused.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PcWatch(Option<(u16, u64)>);
+
+impl PcWatch {
+    /// Whether the program stopped anew since the last call; `pc` and
+    /// `cycles` are those of the machine now.
+    pub fn stopped(&mut self, running: bool, pc: u16, cycles: u64) -> bool {
+        let now = Some((pc, cycles));
+        let changed = self.0 != now;
+        self.0 = now;
+        changed && !running
+    }
+
+    /// Forgets the last stop: the next frame while paused counts as a new
+    /// one (*Follow PC* ticked, another level of the sources).
+    pub fn reset(&mut self) {
+        self.0 = None;
+    }
+}
+
+/// Whether the view moves to the PC (plan step 50), when it does not show
+/// it: after a new stop of the program (`stopped`: a step, a breakpoint),
+/// with *Follow PC* off and the mouse over the panel too; while the program
+/// runs, with *Follow PC*, unless the user is working in the panel (`held`:
+/// the mouse is over it, or the menu of a line is open). Otherwise the lines
+/// would move under the mouse and a click (taken when the button is released
+/// on the same line) or the menu would be lost. While the program is
+/// paused, the view stays where the user put it: *Follow PC* is never
+/// switched off by scrolling or *Go to*.
+pub fn moves_to_pc(
+    follow_pc: bool,
+    running: bool,
+    held: bool,
+    stopped: bool,
+    pc_shown: bool,
+) -> bool {
+    !pc_shown && (stopped || (follow_pc && running && !held))
+}
+
+/// The breakpoint marker of `address`.
+pub fn marker_at(session: &Session, address: u16) -> Marker {
+    let (mut any, mut enabled) = (false, false);
+    for breakpoint in session.debugger().breakpoints().at(address) {
+        any = true;
+        enabled |= breakpoint.enabled;
+    }
+    match (any, enabled) {
+        (_, true) => Marker::Enabled,
+        (true, false) => Marker::Disabled,
+        (false, false) => Marker::None,
+    }
 }
 
 impl Default for DisassemblyPanel {
@@ -181,6 +229,7 @@ impl Default for DisassemblyPanel {
             error: None,
             menu_open: false,
             wheel: 0.0,
+            pc_watch: PcWatch::default(),
             #[cfg(test)]
             placement: None,
             #[cfg(test)]
@@ -191,7 +240,7 @@ impl Default for DisassemblyPanel {
 
 /// The mark of a breakpoint.
 pub const BREAKPOINT_COLOR: ImColor32 = ImColor32::from_rgba(230, 60, 60, 255);
-const DISABLED_COLOR: ImColor32 = ImColor32::from_rgba(150, 110, 110, 255);
+pub const DISABLED_COLOR: ImColor32 = ImColor32::from_rgba(150, 110, 110, 255);
 
 impl DisassemblyPanel {
     /// Its identity in the layout.
@@ -263,6 +312,7 @@ impl DisassemblyPanel {
             error,
             menu_open,
             wheel,
+            pc_watch,
             #[cfg(test)]
             placement,
             #[cfg(test)]
@@ -283,8 +333,8 @@ impl DisassemblyPanel {
             // The mouse over the panel holds the view only while the
             // program runs; a step moves the PC while the lines stand
             // still, and the view follows it.
-            let held =
-                (ui.is_window_hovered() && session.is_running()) || std::mem::take(menu_open);
+            let running = session.is_running();
+            let mut held = (ui.is_window_hovered() && running) || std::mem::take(menu_open);
             let kind = session.machine().cpu().kind();
             let pc = session.machine().cpu().registers().pc;
 
@@ -296,7 +346,10 @@ impl DisassemblyPanel {
                 panel::px(ui, 160.0),
             );
             ui.same_line();
-            ui.checkbox("Follow PC", follow_pc);
+            if ui.checkbox("Follow PC", follow_pc) && *follow_pc {
+                pc_watch.reset();
+            }
+            let stopped = pc_watch.stopped(running, pc, session.machine().cycles());
             let sources = session.sources();
             if !sources.files.is_empty() {
                 ui.same_line();
@@ -313,7 +366,8 @@ impl DisassemblyPanel {
                         let bus = session.machine().bus();
                         *top = top_with(kind, &|a| bus.peek(a), address, 4);
                         *cursor = Some(address);
-                        *follow_pc = false;
+                        // Not taken back at once while the program runs.
+                        held = true;
                         *error = None;
                     }
                     Err(message) => *error = Some(message),
@@ -331,22 +385,9 @@ impl DisassemblyPanel {
                 let lines = panel::wheel_lines(wheel, ui.io().mouse_wheel());
                 if lines != 0 {
                     *top = scroll(kind, &read, *top, lines);
-                    *follow_pc = false;
                 }
             }
-            let breakpoints = session.debugger().breakpoints();
-            let marker = |address: u16| {
-                let (mut any, mut enabled) = (false, false);
-                for breakpoint in breakpoints.at(address) {
-                    any = true;
-                    enabled |= breakpoint.enabled;
-                }
-                match (any, enabled) {
-                    (_, true) => Marker::Enabled,
-                    (true, false) => Marker::Disabled,
-                    (false, false) => Marker::None,
-                }
-            };
+            let marker = |address: u16| marker_at(session, address);
             let labels = session.labels();
             let show_source = *show_source;
             let view_at = |top: u16| {
@@ -366,7 +407,7 @@ impl DisassemblyPanel {
                 view
             };
             let mut view = view_at(*top);
-            if follows_pc(*follow_pc, held, shows(&view, pc)) {
+            if moves_to_pc(*follow_pc, running, held, stopped, shows(&view, pc)) {
                 *top = top_with(kind, &read, pc, count / 4);
                 view = view_at(*top);
             }
@@ -582,10 +623,40 @@ mod tests {
 
     #[test]
     fn the_view_holds_while_the_user_works_in_the_panel() {
-        assert!(follows_pc(true, false, false));
-        assert!(!follows_pc(true, true, false), "the mouse is over it");
-        assert!(!follows_pc(true, false, true), "the PC is shown");
-        assert!(!follows_pc(false, false, false));
+        // follow, running, held, stopped, shown
+        assert!(moves_to_pc(true, true, false, false, false));
+        assert!(
+            !moves_to_pc(true, true, true, false, false),
+            "the mouse is over it"
+        );
+        assert!(
+            !moves_to_pc(true, true, false, false, true),
+            "the PC is shown"
+        );
+        assert!(
+            !moves_to_pc(false, true, false, false, false),
+            "without Follow PC"
+        );
+        assert!(
+            !moves_to_pc(true, false, false, false, false),
+            "paused: scrolled"
+        );
+        // A step or a stop: to the PC, also without Follow PC and held.
+        assert!(moves_to_pc(false, false, true, true, false));
+        assert!(!moves_to_pc(false, false, true, true, true));
+    }
+
+    #[test]
+    fn a_new_stop_of_the_program() {
+        let mut watch = PcWatch::default();
+        assert!(watch.stopped(false, 0x8000, 10), "first drawn while paused");
+        assert!(!watch.stopped(false, 0x8000, 10));
+        assert!(!watch.stopped(true, 0x8003, 20), "running");
+        assert!(watch.stopped(false, 0x8003, 25), "stopped");
+        assert!(watch.stopped(false, 0x9000, 25), "the PC set");
+        assert!(watch.stopped(false, 0x9000, 27), "a loop on itself");
+        watch.reset();
+        assert!(watch.stopped(false, 0x9000, 27), "Follow PC ticked");
     }
 
     #[test]

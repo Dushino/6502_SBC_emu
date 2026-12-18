@@ -93,6 +93,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 47 | Source-level debugging, part 1: the debug file of ld65 and the panel *Source* | A3, A8, A9 | done (manual check UI-22 not run yet) |
 | 48 | Source-level debugging, part 2: breakpoints on source lines, stepping by lines | A8, A9 | done (manual check UI-22 steps 4-5 not run yet) |
 | 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | done (manual check UI-22 step 6 not run yet) |
+| 50 | Source-level debugging, part 4: code without a `.zap` line or a source; *Follow PC* stays on | A8, A9 | done (manual check UI-22 step 7 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -1080,6 +1081,51 @@ the level in the panel *Source*, kept in the layout (`source.level`); the
 test program `crates/sbc-emu/tests/data/zap` (written by hand as `zapc`
 writes it). Found on the way and fixed (todo.md): the dot of a breakpoint
 showed only on a line that starts at its address.
+
+### Step 50: Source-level debugging, part 4: code without a `.zap` line or a source; *Follow PC* stays on
+
+Found in manual check UI-22 (2026-12-18): after F11 from `bios.zap:16`
+(`CIO_Init()`) nothing showed what happened. The step was right (to
+`CIO.zap:224`), but the panel stayed on `bios.zap`: choosing the file had
+switched *Follow PC* off. Code without a `.zap` line (a block `asm ... end`,
+the start of a procedure) was passed by F11 and not shown.
+
+Decided by the author (2026-12-18):
+
+- *Follow PC* never switches itself off (panels *Source* and
+  *Disassembly*): not by the mouse wheel, *Go to* or choosing a file. While
+  the program runs, the view follows the PC unless the mouse is over the
+  panel; while it is paused, the view can be moved freely.
+- After a step (F11, F10, Shift+F11) or a stop, a view that does not show
+  the PC goes to it once (also to another file), with *Follow PC* off too.
+- Stepping goes on in the `.zap` source where there is a `.zap` line,
+  otherwise in the assembly source, and as the last resort in the
+  disassembly:
+  - at the level *Zap*, code without a `.zap` line (a block `asm ... end`,
+    `; ASM_BLOCK_BEGIN` in the assembly; the code after it up to the next
+    comment of `zapc`) is shown and stepped by its assembly lines; the list
+    of files has the assembly files after the `.zap` files, and the panel
+    says why an assembly file is shown;
+  - the start of a procedure before its first comment (storing the
+    parameters) belongs to the first `.zap` line of the procedure, so F11
+    into a call stops on that line (this changes step 49);
+  - code with no source line at all: the panel *Source* shows the
+    disassembly around the PC instead of a file (the last entry of the list
+    of files), with breakpoints, run to cursor and *Set PC here* as in the
+    panel *Disassembly*; F11 and F10 step by instructions there.
+
+Done: `formats::zap::zap_lines` gives the start of a procedure to its first
+line and a block of assembly to none (`asm_block`); `config::line_stops`
+(the starts of the lines and every address without a line) for the
+stepping; in `sbc-emu` `with_assembly` (the `.zap` level with the assembly
+lines of the code no `.zap` line covers, its files marked `fallback`), the
+session steps and shows by that level; `PcWatch` and `moves_to_pc` in both
+panels (*Follow PC* is never switched off; after a step or a stop the view
+goes to the PC); the panel *Source* shows the disassembly for code without
+a source (`draw_code`), its cursor a `Cursor` (a line or an address); the
+test program `tests/data/zap` got `Store` (a parameter stored, a block
+`asm`) and `nosrc.bin`, a ROM without a source. Checked with the real
+BIOS: `set_2k_mem` (`vga.zap`) is shown at `bios.s:150` and following.
 
 ## Later
 

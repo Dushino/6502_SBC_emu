@@ -137,6 +137,30 @@ pub fn line_starts(debug_infos: &[LoadedDebugInfo]) -> LineStarts {
     LineStarts::new(debug_infos.iter().flat_map(|debug| debug.info.all_starts()))
 }
 
+/// Where stepping by the lines of `debug_infos` stops (plan step 50): the
+/// start of every place of the code of a line, and every address that no
+/// line covers, so that code without a source is stepped by instructions
+/// instead of being run through.
+pub fn line_stops(debug_infos: &[LoadedDebugInfo]) -> LineStarts {
+    let mut covered = vec![false; 0x1_0000];
+    for debug in debug_infos {
+        for line in &debug.info.lines {
+            for range in &line.ranges {
+                for address in range.start()..=range.end() {
+                    covered[usize::from(address)] = true;
+                }
+            }
+        }
+    }
+    let uncovered = (0..=u16::MAX).filter(|&address| !covered[usize::from(address)]);
+    LineStarts::new(
+        debug_infos
+            .iter()
+            .flat_map(|debug| debug.info.all_starts())
+            .chain(uncovered),
+    )
+}
+
 impl MachineSetup {
     /// Its labels and debug files, for the addresses of labels and source
     /// lines.

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 pub use build::{
     CommandLineLoad, LoadedDebugInfo, LoadedProgram, MachineSetup, StartupOptions, Symbols,
-    line_starts, power_on, summary,
+    line_starts, line_stops, power_on, summary,
 };
 pub use parse::{ParsedItem, parse_config, parse_frequency, parse_item};
 

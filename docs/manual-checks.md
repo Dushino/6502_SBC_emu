@@ -31,8 +31,8 @@ after changes to the user interface, and all of them before a release.
 | [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | 2026-12-18, steps 1-5 passed (author); the choice and the scheme of the system automatic (plan step 42) |
 | [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | the window, the draft, saving, the forms automatic (plan steps 43, 44); steps 1-5 not run yet |
 | [UI-21](#ui-21-machines-plan-step-45) | Machines: new, open, save as, start without a configuration | the dialogs and switches automatic (plan step 45); steps 1-4 not run yet |
-| [UI-22](#ui-22-source-plan-step-47) | The panel *Source*, breakpoints and steps on lines | automatic (plan steps 47, 48); steps 1-5 not run yet |
-| [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
+| [UI-22](#ui-22-source-plan-steps-47-50) | The panel *Source*, breakpoints and steps on lines | 2026-12-18, steps 1-6 passed (author); step 7 not run yet; automatic (plan steps 47, 48, 50) |
+| [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-18, passed (author; step 3 by Claude, 2026-12-16) |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
 ## What needs a person
@@ -56,7 +56,7 @@ programs or hardware:
 | How the colour schemes look, the theme of the desktop (UI-19) | 1-5 | 5 min |
 | The configuration window on the real machines, the serial devices (UI-20) | 1-5 | 10 min |
 | Another machine on the desktop, the start without a configuration (UI-21) | 1-4 | 5 min |
-| The panel *Source* with the real BIOS (UI-22) | 1-5 | 10 min |
+| The panel *Source* with the real BIOS (UI-22) | 1-7 | 10 min |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -519,7 +519,7 @@ Results of the last run:
 | --- | --- | --- |
 | | | not run yet |
 
-## UI-22: Source (plan steps 47-49)
+## UI-22: Source (plan steps 47-50)
 
 The test robot checks the panel with the test ROM of the G3 and its debug
 file: `the_source_panel_follows_the_pc_and_the_disassembly_shows_source_lines`
@@ -532,25 +532,34 @@ breakpoint in the interrupt handler, a line without code after a rebuild,
 Ctrl+F10 on a line), and `a_program_of_zapc_is_shown_and_stepped_by_its_zap_lines`
 (plan step 49: the test program `crates/sbc-emu/tests/data/zap` stepped by
 its `.zap` lines, F9 on a line without code, the level *Assembly* kept in
-the layout). Run them with `cargo test -p sbc-emu source` and
-`cargo test -p sbc-emu zapc`.
+the layout). For plan step 50:
+`a_step_shows_the_pc_also_after_a_file_was_chosen` (a file chosen keeps
+*Follow PC* on, F11 goes back to the PC, also without *Follow PC*),
+`code_without_a_zap_line_or_a_source_is_shown_in_the_assembly_or_disassembly`
+(the start of a procedure, a block `asm` in the assembly, a routine without
+a source as disassembly with F9 on it), and in the panel *Disassembly*
+`go_to_keeps_follow_pc_on_and_a_step_goes_back_to_the_pc` and
+`the_wheel_scrolls_whole_lines_and_keeps_follow_pc_on`. Run them with
+`cargo test -p sbc-emu source`, `cargo test -p sbc-emu zap` and
+`cargo test -p sbc-emu follow_pc`.
 
 What needs a person: the real BIOS.
 
 | # | Action | Expected result |
 | --- | --- | --- |
 | 1 | Build the BIOS (`make` in `~/src/Ex65C02SBC_G3/BIOS`), start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`), open the tab *Source*, choose the level *Assembly*; pause (F6), step (F11) | `./src/bios.s` with the addresses of its lines; the line of the PC marked and followed; the disassembly has the lines of `bios.s` above the instructions |
-| 2 | Choose another file in the list; scroll; switch *Follow PC* on again | The view stays where it was put; with *Follow PC* it returns to the PC |
+| 2 | Choose another file in the list; scroll; F11 | The view stays where it was put, *Follow PC* stays ticked; F11 brings it back to the PC (plan step 50) |
 | 3 | Change `src/bios.zap` and run only `zapc` (or edit `src/bios.s`); *Machine → Power cycle* | The note *changed since the program was built*; after `make` and a power cycle it is gone |
 | 4 | Pause; click a line of `bios.s` with a `JSR`, *Set PC here*; F10, F11, F10 | F10 goes over the call to the next line; F11 into the subroutine, at its first line; the disassembly follows |
 | 5 | Set a breakpoint on a line of the main loop (a click on the margin), F5; then *Machine → Power cycle* after `make` | It stops there (a red dot); after the power cycle the breakpoint is on the same line, at its new address (panel *Breakpoints*) |
 | 6 | Choose the level *Zap*; pause; F10 several times, F11 on a line that calls a procedure; set a breakpoint on a `.zap` line, F5; choose *Assembly* | The files `CIO.zap`, `bios.zap`, `system.zap`, `vga.zap`; F10 goes by `.zap` lines (`system.zap:63`, `66`, `67`, …), F11 into the procedure at its first `.zap` line; the disassembly shows `; system.zap:66`…; it stops at the breakpoint; in *Assembly* the dot is on the assembly line of that code; the level is kept after closing and starting again |
+| 7 | Level *Zap*: choose `vga.zap` in the list, set a breakpoint on line 251 (`set_2k_mem(0, $68)`), power cycle (the BIOS calls it at the start); F11 several times; with *Follow PC* off too | F11 into `set_2k_mem` shows `./src/bios.s` (line 150 and on) with the note *The assembly of code without `.zap` lines*, steps by its lines through the block `asm`, then back in `vga.zap`; *Follow PC* is never switched off by itself (plan step 50) |
 
 Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
-| | | not run yet |
+| 2026-12-18 | Xubuntu 26.04.1 LTS, the real BIOS (author) | steps 1-6 passed; found: after F11 into another file nothing was shown, *Follow PC* having been switched off by choosing a file (plan step 50) |
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 
@@ -591,6 +600,7 @@ Results of the last run:
 | Date | System | Result |
 | --- | --- | --- |
 | 2026-12-16 | Xubuntu 26.04.1 LTS, Prolific USB serial adapter, ESP32 firmware `esp32_if 0.1` | steps 1–3 passed (run by Claude; step 3 happened when the two tests ran in parallel); step 4 not run |
+| 2026-12-18 | Xubuntu 26.04.1 LTS, Prolific USB serial adapter, ESP32 (author) | passed: the steps without problems; step 3 (two runs at the same time) could not be run by the author, it passed on 2026-12-16; accepted by the author |
 
 ## BIOS-1: The real BIOS with the ESP32 (plan step 20)
 
@@ -627,3 +637,4 @@ Results of the last run:
 | --- | --- | --- |
 | 2026-12-16 | Xubuntu 26.04.1 LTS, offscreen, ESP32 connected (run by Claude) | step 1 checked in a screenshot (teal screen, cursor, 6.125 MHz, no messages after 10 million cycles); the other steps need the author |
 | 2026-12-16 | Xubuntu 26.04.1 LTS, Prolific USB serial adapter, ESP32 (author) | passed |
+| 2026-12-18 | — (author) | confirmed: the run of 2026-12-16 stands; the BIOS only initialises so far, thorough tests come with the work on the BIOS |

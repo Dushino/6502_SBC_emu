@@ -972,7 +972,7 @@ fn a_program_of_zapc_has_two_levels_of_sources() {
     assert!(session.has_zap());
     assert_eq!(session.source_level(), SourceLevel::Zap, "by default");
     assert_eq!(session.sources().files[0].name, "prog.zap");
-    // `counter += 1` is line 11 of prog.zap and line 29 of prog.s.
+    // `counter += 1` is line 11 of prog.zap and line 32 of prog.s.
     let line = session.source_line_at(0xF009).unwrap();
     assert_eq!(line.line, 11);
     assert_eq!(session.sources().place(line), "prog.zap:11");
@@ -991,7 +991,7 @@ fn a_program_of_zapc_has_two_levels_of_sources() {
     session.set_source_level(SourceLevel::Assembly);
     assert_eq!(session.sources().files[0].name, "prog.s");
     let line = session.source_line_at(0xF009).unwrap();
-    assert_eq!(session.sources().place(line), "prog.s:29");
+    assert_eq!(session.sources().place(line), "prog.s:32");
     session
         .power_cycle(
             &options,
@@ -1021,17 +1021,17 @@ fn the_dot_of_a_breakpoint_shows_on_every_line_that_holds_its_address() {
     let (_, mut session) = zap_session();
     session.pause();
     // `BRA` at $F00E: the second instruction of the `.zap` line 12
-    // (`Twice()`), the line 32 of prog.s.
+    // (`Twice()`), the line 35 of prog.s.
     session
         .add_breakpoint(Location::Address(0xF00E), None)
         .unwrap();
     let zap_line = SourceRef { file: 0, line: 12 };
     assert_eq!(session.source_marker(zap_line), Some(true));
     session.set_source_level(SourceLevel::Assembly);
-    let assembly_line = SourceRef { file: 0, line: 32 };
+    let assembly_line = SourceRef { file: 0, line: 35 };
     assert_eq!(session.source_marker(assembly_line), Some(true));
     assert_eq!(
-        session.source_marker(SourceRef { file: 0, line: 31 }),
+        session.source_marker(SourceRef { file: 0, line: 34 }),
         None,
         "JSR"
     );
@@ -1040,4 +1040,85 @@ fn the_dot_of_a_breakpoint_shows_on_every_line_that_holds_its_address() {
     session.set_source_level(SourceLevel::Zap);
     session.toggle_source_breakpoint(zap_line);
     assert!(session.debugger().breakpoints().is_empty());
+}
+
+/// Runs frames 10 ms apart from `*now` until the session pauses (at most a
+/// second).
+fn until_paused(session: &mut Session, now: &mut Duration) {
+    for _ in 0..100 {
+        if !session.is_running() {
+            return;
+        }
+        *now += ms(10);
+        frame_at(session, *now);
+    }
+    panic!("still running at {:?}", now);
+}
+
+/// The PC and where it is at the level shown (`-` without a source).
+fn place_of_pc(session: &Session) -> (u16, String) {
+    let pc = session.machine().cpu().registers().pc;
+    let place = session
+        .source_line_at(pc)
+        .map_or_else(|| "-".to_string(), |line| session.sources().place(line));
+    (pc, place)
+}
+
+#[test]
+fn stepping_goes_on_in_the_assembly_and_then_by_instructions() {
+    let (_, mut session) = zap_session();
+    let mut now = Duration::ZERO;
+    // Stopped on `Store(counter)` (called from the loop of `main`).
+    session
+        .add_breakpoint(
+            Location::Source {
+                file: "prog.zap".to_string(),
+                line: 17,
+            },
+            None,
+        )
+        .unwrap();
+    until_paused(&mut session, &mut now);
+    assert_eq!(place_of_pc(&session), (0xF014, "prog.zap:17".to_string()));
+    session.clear_points();
+
+    let mut step = |over: bool| {
+        session.step_line(over, now);
+        until_paused(&mut session, &mut now);
+        place_of_pc(&session)
+    };
+    let at = |pc: u16, place: &str| (pc, place.to_string());
+    // The tail call `JMP _STORE`: the start of `Store` stores its parameter
+    // and belongs to its first line.
+    assert_eq!(step(false), at(0xF019, "prog.zap:23"));
+    // The block `asm` has no `.zap` lines: its assembly lines.
+    assert_eq!(step(false), at(0xF01F, "prog.s:57"), "lda #$55");
+    assert_eq!(step(false), at(0xF021, "prog.s:58"), "jsr $E000");
+    // Into the routine without a source: by instructions.
+    assert_eq!(step(false), at(0xE000, "-"), "LDX #$01");
+    assert_eq!(step(false), at(0xE002, "-"), "INX");
+    assert_eq!(step(true), at(0xE003, "-"), "RTS, F10 too");
+    assert_eq!(step(false), at(0xF024, "prog.s:61"), "RTS after the block");
+    // Back in `main` (in the middle of `Twice()`): on to the next line.
+    assert_eq!(step(false), at(0xF009, "prog.zap:11"));
+}
+
+#[test]
+fn stepping_over_a_call_of_code_without_a_source() {
+    let (_, mut session) = zap_session();
+    let mut now = Duration::ZERO;
+    session
+        .add_breakpoint(Location::Address(0xF021), None)
+        .unwrap();
+    until_paused(&mut session, &mut now);
+    assert_eq!(place_of_pc(&session), (0xF021, "prog.s:58".to_string()));
+    session.clear_points();
+    session.step_line(true, now);
+    until_paused(&mut session, &mut now);
+    assert_eq!(place_of_pc(&session), (0xF024, "prog.s:61".to_string()));
+
+    // At the assembly level the same code is stepped by its own lines.
+    session.set_source_level(SourceLevel::Assembly);
+    assert_eq!(session.sources().files.len(), 1, "prog.s alone");
+    assert_eq!(place_of_pc(&session), (0xF024, "prog.s:61".to_string()));
 }

@@ -5,15 +5,14 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] SER-1 steps 4-7 (the ESP32, unplugged and plugged in) by the author
 - [ ] Manual check UI-12 steps 10-12 with `ports.cfg` (the bus PB0-PB7 and `trigger` in
       GTKWave and PulseView) by the author
 - [ ] Manual check UI-20 steps 1-5 (the configuration window on the real machines, a serial
       adapter, the forms of the keypad and display) by the author
 - [ ] Manual check UI-21 steps 1-4 (another machine on the desktop, the start without a
       configuration, run after start) by the author
-- [ ] Manual check UI-22 steps 1-6 (the panel *Source*, breakpoints and steps on lines, the
-      level *Zap* with the real BIOS) by the author
+- [ ] Manual check UI-22 step 7 (code without `.zap` lines in the assembly with the real BIOS,
+      plan step 50) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
@@ -42,6 +41,45 @@ _None open._
 
 ## Done
 
+- [x] Manual check BIOS-1 confirmed by the author (2026-12-18): the run of 2026-12-16 stands;
+      the BIOS only initialises so far, thorough tests come with the work on the BIOS
+- [x] Requirement (author, 2026-12-18, manual check UI-22): with a breakpoint on `bios.zap:16`
+      (`CIO_Init()`) the program stops correctly, but after F11 nothing shows what happens.
+      Stepping should go on in the `.zap` source if there is one, otherwise in the assembly
+      source, and as the last resort in the disassembly.
+      Found: the step itself is right (checked with the real BIOS: `bios.zap:16` →
+      `CIO.zap:224` → `225` → `system.zap:221` → ...; `CIO_Init()` is a tail call, `BRA`).
+      The panel stayed on `bios.zap` because *Follow PC* was off: choosing a file in the
+      list switches it off, and a step then does not bring the PC into view. Code without a
+      `.zap` line (the start of a procedure storing its parameters, a block `asm ... end`,
+      `; ASM_BLOCK_BEGIN` in the assembly) is passed by F11 at the level *Zap* and not shown.
+      Decided by the author (2026-12-18):
+      1. after a step (F11, F10, Shift+F11) or a stop, a view that does not show the PC goes
+         to its line once (also in another file), with *Follow PC* off too; the same in the
+         panel *Disassembly*
+      2. code without a `.zap` line is shown at the assembly level (with a note) and F11 steps
+         it by assembly lines; back in code with `.zap` lines the panel shows those again
+      3. the start of a procedure before its first line (storing the parameters) belongs to
+         the first `.zap` line of the procedure: F11 into a procedure stops on that line
+         (changes the decision of step 49)
+      4. a block `asm ... end` is shown in the assembly by 2.
+      5. code with no source at all: the panel *Source* shows the disassembly around the PC
+         instead of a file until the PC is back in a source; F11 steps by instructions there
+      Done in plan step 50 (`with_assembly`, `config::line_stops`, `zap_lines` with the start
+      of a procedure and `; ASM_BLOCK_BEGIN`, `draw_code` in the panel *Source*); checked with
+      the real BIOS (`set_2k_mem` at `bios.s:150`); manual check UI-22 step 7
+- [x] Requirement (author, 2026-12-18): *Follow PC* never switches itself off (in the panels
+      *Source* and *Disassembly*): not by the mouse wheel, *Go to* or choosing a file. It is
+      confusing
+      Done in plan step 50: `PcWatch` and `moves_to_pc` in both panels; while paused the view
+      stays where it was put, a step or a stop brings it to the PC
+- [x] Documentation bug (found 2026-12-18): the manual (section 3.4, *Source*) says the mouse
+      wheel switches *Follow PC* off, but not that choosing a file in the list does too
+      Fixed in plan step 50: nothing switches *Follow PC* off any more; the manual says so
+- [x] Manual check SER-1 by the author: passed (2026-12-18); step 3 (two runs at the same
+      time) could not be run by the author, it passed on 2026-12-16 (Claude); accepted
+- [x] Manual check UI-22 steps 1-6 by the author: passed (2026-12-18); the step into another
+      file with *Follow PC* off led to plan step 50 (above)
 - [x] Manual check UI-19 (colour schemes) by the author: all steps passed (2026-12-18)
 - [x] Manual check UI-12 steps 10-12 and 15 by the author (2026-12-18): passed with an export
       of the Ex65C02SBC (IRQ) in GTKWave (*Zoom Fit* works) and PulseView; the speed stays at

@@ -1,5 +1,8 @@
+al 00F019 ._STORE
 al 00F010 ._TWICE
 al 00F009 .__ZAP_while_body_1
 al 00F003 ._MAIN
 al 00F000 ._INIT
+al 000002 ._VAL
+al 000001 ._COPY
 al 000000 ._COUNTER

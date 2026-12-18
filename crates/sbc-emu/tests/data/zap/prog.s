@@ -3,9 +3,12 @@
 ; of prog.zap a comment with its path and line. The path does not exist:
 ; the emulator then finds prog.zap by its name next to this file.
 .setcpu "65C02"
+.FEATURE dollar_in_identifiers
 
 .segment "ZEROPAGE"
 _COUNTER:       .res 1
+_COPY:          .res 1
+_VAL:           .res 1
 
 .segment "CODE"
 
@@ -37,6 +40,24 @@ _TWICE:
 ; /nowhere/zap/prog.zap 16:     counter += 2
 	INC _COUNTER
 	INC _COUNTER
+; /nowhere/zap/prog.zap 17:     Store(counter)
+	LDA _COUNTER
+	JMP _STORE
+
+; ---------------------------------------------------------------------------
+; /nowhere/zap/prog.zap 22: proc Store(byte val)
+; -- Procedure STORE --
+_STORE:
+_STORE$VAL      = _VAL
+	STA _STORE$VAL
+; /nowhere/zap/prog.zap 23:     copy = val
+	LDA _STORE$VAL
+	STA _COPY
+; ASM_BLOCK_BEGIN
+	lda #$55
+	jsr $E000
+; ASM_BLOCK_END
+	.segment "CODE"
 	RTS
 
 .segment "VECTORS"

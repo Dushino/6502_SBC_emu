@@ -686,7 +686,43 @@ fn stepping_over_follows_the_pc_with_the_mouse_over_the_disassembly() {
 }
 
 #[test]
-fn a_touch_of_the_wheel_does_not_switch_follow_pc_off() {
+fn go_to_keeps_follow_pc_on_and_a_step_goes_back_to_the_pc() {
+    let mut robot = Robot::start(core_data("g3/g3.cfg"));
+    robot.key(Key::F6);
+    let reset = robot.session().labels().address_of("reset").unwrap();
+    let irq = robot.session().labels().address_of("irq").unwrap();
+    let mut registers = robot.session().machine().cpu().registers();
+    registers.pc = reset;
+    robot.window.session.set_registers(registers);
+    robot.frames(2);
+    let shows = |robot: &Robot, address: u16| {
+        robot
+            .window
+            .panels
+            .disassembly
+            .shown()
+            .iter()
+            .any(|(shown, _)| *shown == address)
+    };
+    assert!(shows(&robot, reset));
+
+    // *Go to* while paused: the view stays there, *Follow PC* on.
+    robot.click_near("Go to address or label", "Follow PC");
+    robot.type_text("irq");
+    robot.key(Key::Enter);
+    robot.move_to([5.0, 400.0]);
+    robot.frames(3);
+    assert!(shows(&robot, irq) && !shows(&robot, reset));
+    assert!(robot.window.panels.disassembly.follows());
+
+    // A step goes back to the PC.
+    robot.key(Key::F11);
+    let pc = robot.session().machine().cpu().registers().pc;
+    assert!(shows(&robot, pc), "${pc:04X}");
+}
+
+#[test]
+fn the_wheel_scrolls_whole_lines_and_keeps_follow_pc_on() {
     let mut robot = Robot::start(core_data("g3/g3.cfg"));
     robot.key(Key::F6);
     let shown = robot.window.panels.disassembly.shown().to_vec();
@@ -696,14 +732,130 @@ fn a_touch_of_the_wheel_does_not_switch_follow_pc_off() {
 
     // A touchpad or a smooth wheel gives parts of a notch: they add up.
     robot.scroll_at(over, -0.1);
-    assert!(robot.window.panels.disassembly.follows(), "no line moved");
     assert_eq!(robot.window.panels.disassembly.shown()[0].0, top);
     for _ in 0..4 {
         robot.scroll_at(over, -0.1);
     }
-    // Half a notch: 1.5 lines, one of them scrolled.
-    assert!(!robot.window.panels.disassembly.follows(), "scrolled");
-    assert_ne!(robot.window.panels.disassembly.shown()[0].0, top);
+    // Half a notch: 1.5 lines, one of them scrolled; *Follow PC* stays on
+    // (plan step 50) and the view where it was put while paused.
+    let scrolled = robot.window.panels.disassembly.shown()[0].0;
+    assert_ne!(scrolled, top);
+    assert!(robot.window.panels.disassembly.follows());
+    robot.frames(3);
+    assert_eq!(robot.window.panels.disassembly.shown()[0].0, scrolled);
+}
+
+#[test]
+fn a_step_shows_the_pc_also_after_a_file_was_chosen() {
+    // Manual check UI-22 (2026-12-18): a file chosen in the list switched
+    // *Follow PC* off, and F11 into another file then showed nothing.
+    let temp = TempDir::new("zap-follow");
+    let config = zap_copy(&temp);
+    let mut robot = Robot::start(&config);
+    robot.key(Key::F6);
+    robot.click_tab("Source");
+    let mut registers = robot.session().machine().cpu().registers();
+    registers.pc = 0xF00B;
+    robot.window.session.set_registers(registers);
+    robot.frames(2);
+    robot.expect(&["12  F00B"]);
+
+    // Another file: the assembly of the block `asm` (plan step 50).
+    robot.pick("prog.zap", "prog.s");
+    robot.expect(&["The assembly of code without `.zap` lines"]);
+    robot.expect_not(&["12  F00B"]);
+    assert!(robot.window.panels.source.follows(), "Follow PC stays on");
+    robot.frames(3);
+    robot.expect_not(&["12  F00B"]);
+
+    // F11 into `Twice`: the panel goes back to the PC in prog.zap.
+    robot.key(Key::F11);
+    assert_eq!(robot.session().machine().cpu().registers().pc, 0xF010);
+    robot.expect(&["16  F010"]);
+    robot.expect_not(&["The assembly of code without"]);
+
+    // Without Follow PC too.
+    robot.pick("prog.zap", "prog.s");
+    // The checkbox of this panel: the right one (the disassembly is left).
+    let follow = robot
+        .places_of("Follow PC")
+        .into_iter()
+        .max_by(|a, b| a[0].total_cmp(&b[0]))
+        .unwrap();
+    robot.click_at(follow);
+    assert!(!robot.window.panels.source.follows());
+    robot.key(Key::F11);
+    robot.expect(&["16  F010"]);
+}
+
+#[test]
+fn code_without_a_zap_line_or_a_source_is_shown_in_the_assembly_or_disassembly() {
+    use sbc_core::debugger::Location;
+    let temp = TempDir::new("zap-fallback");
+    let config = zap_copy(&temp);
+    let mut robot = Robot::start(&config);
+    robot.click_tab("Source");
+    let pc = |robot: &Robot| robot.session().machine().cpu().registers().pc;
+    // Stopped on `Store(counter)`.
+    robot
+        .window
+        .session
+        .add_breakpoint(
+            Location::Source {
+                file: "prog.zap".to_string(),
+                line: 17,
+            },
+            None,
+        )
+        .unwrap();
+    robot.wait(Duration::from_millis(30));
+    assert_eq!(pc(&robot), 0xF014);
+    robot.window.session.clear_points();
+    // The focus in the panel: F11 by its lines.
+    robot.click_at(robot.find("17  F014").middle());
+
+    // The start of `Store` belongs to its first line.
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF019);
+    robot.expect(&["23  F019"]);
+    // The block `asm`: its assembly lines.
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF01F);
+    robot.expect(&["The assembly of code without `.zap` lines", "57  F01F"]);
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF021);
+    assert!(!robot.window.panels.source.shows_disassembly());
+
+    // Into the routine without a source: the disassembly, by instructions.
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xE000);
+    assert!(robot.window.panels.source.shows_disassembly());
+    robot.expect(&[
+        "(disassembly)",
+        "Code without a source line: its disassembly",
+    ]);
+    // F9 on an instruction there.
+    let line = robot.find_near("E002  E8", "Code without a source line");
+    robot.click_at(line.middle());
+    robot.key(Key::F9);
+    assert_eq!(
+        robot.session().debugger().breakpoints().at(0xE002).count(),
+        1
+    );
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xE002);
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xE003, "RTS");
+
+    // Back in the assembly, then in prog.zap.
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF024);
+    assert!(!robot.window.panels.source.shows_disassembly());
+    robot.expect(&["61  F024"]);
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF009);
+    robot.expect(&["11  F009"]);
+    robot.expect_not(&["The assembly of code without"]);
 }
 
 /// The number of the line of the test ROM's source that is `text` (without
@@ -842,7 +994,14 @@ fn source_lines_take_breakpoints_and_f11_f10_step_by_lines() {
 /// built.
 fn zap_copy(temp: &TempDir) -> std::path::PathBuf {
     let dir = emu_data("zap");
-    for name in ["zap.cfg", "prog.bin", "prog.dbg", "prog.s", "prog.zap"] {
+    for name in [
+        "zap.cfg",
+        "prog.bin",
+        "prog.dbg",
+        "prog.s",
+        "prog.zap",
+        "nosrc.bin",
+    ] {
         std::fs::copy(dir.join(name), temp.path().join(name)).unwrap();
     }
     let debug = std::fs::read_to_string(temp.path().join("prog.dbg")).unwrap();
@@ -875,21 +1034,18 @@ fn a_program_of_zapc_is_shown_and_stepped_by_its_zap_lines() {
     let pc = |robot: &Robot| robot.session().machine().cpu().registers().pc;
     let at = |line: u32| SourceRef { file: 0, line };
 
-    // The PC at `main`, before its prologue; a click on a line gives the
-    // panel the focus.
+    // The PC at `main`: its prologue belongs to `Init()` (plan step 50); a
+    // click on a line gives the panel the focus.
     let main = robot.session().labels().address_of("_MAIN").unwrap();
     let mut registers = robot.session().machine().cpu().registers();
     registers.pc = main;
     robot.window.session.set_registers(registers);
     robot.frames(2);
-    robot.click_at(robot.find("9  F006").middle());
+    robot.click_at(robot.find("9  F003").middle());
     assert!(robot.window.panels.source.has_focus());
 
-    // F10 over the prologue to `Init()`, over the call to `counter += 1`
-    // (`while 1` has no code), F11 to `Twice()` and into it, F10 out of it
-    // back to the loop.
-    robot.key(Key::F10);
-    assert_eq!(pc(&robot), 0xF006, "Init()");
+    // F10 over `Init()` to `counter += 1` (`while 1` has no code), F11 to
+    // `Twice()` and into it, F10 to its next line.
     robot.key(Key::F10);
     assert_eq!(pc(&robot), 0xF009, "counter += 1");
     assert_eq!(robot.session().source_line_at(pc(&robot)), Some(at(11)));
@@ -898,11 +1054,12 @@ fn a_program_of_zapc_is_shown_and_stepped_by_its_zap_lines() {
     robot.key(Key::F11);
     assert_eq!(pc(&robot), 0xF010, "counter += 2");
     robot.key(Key::F10);
-    assert_eq!(pc(&robot), 0xF009, "counter += 1 again");
+    assert_eq!(pc(&robot), 0xF014, "Store(counter)");
 
-    // The disassembly names the `.zap` lines.
+    // The disassembly names the `.zap` lines (the assembly lines only for
+    // the block `asm`).
     robot.expect(&["; prog.zap:11", "; prog.zap:12"]);
-    robot.expect_not(&["; prog.s:"]);
+    robot.expect_not(&["; prog.s:32", "; prog.s:35"]);
 
     // F9 on `while 1`: the breakpoint goes to the next line with code.
     robot.window.panels.source.select(at(10));
@@ -931,11 +1088,11 @@ fn a_program_of_zapc_is_shown_and_stepped_by_its_zap_lines() {
     // breakpoint on the `.zap` line stays.
     robot.pick("Zap", "Assembly");
     assert_eq!(robot.session().source_level(), SourceLevel::Assembly);
-    robot.expect(&["prog.s", "; prog.s:29"]);
+    robot.expect(&["prog.s", "; prog.s:32"]);
     robot.expect_not(&["; prog.zap:"]);
     assert_eq!(robot.session().debugger().breakpoints().len(), 1);
     // F10 by assembly lines: from `INC _COUNTER` to `JSR _TWICE`.
-    robot.click_at(robot.find("29  F009").middle());
+    robot.click_at(robot.find("32  F009").middle());
     robot.key(Key::F10);
     assert_eq!(pc(&robot), 0xF00B);
     robot.key(Key::F10);

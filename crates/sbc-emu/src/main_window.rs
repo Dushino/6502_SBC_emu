@@ -44,7 +44,7 @@ use crate::registers_panel::RegistersPanel;
 use crate::session::{PowerCycleError, Session, StatusLine};
 use crate::setup_dialog::{SetupAction, SetupDialog};
 use crate::source_files::SourceLevel;
-use crate::source_panel::{SourcePanel, run_to_line};
+use crate::source_panel::{SourcePanel, run_to_cursor, toggle_breakpoint};
 use crate::stack_panel::StackPanel;
 use crate::status::StatusDisplay;
 use crate::theme::{Scheme, SchemeChoice};
@@ -359,12 +359,12 @@ impl MainWindow {
                 // With the focus in the panel Source, on source lines.
                 Control::RunToCursor if self.panels.source.has_focus() => {
                     if let Some(line) = self.panels.source.cursor() {
-                        run_to_line(&mut self.session, line, now);
+                        run_to_cursor(&mut self.session, line, now);
                     }
                 }
                 Control::ToggleBreakpoint if self.panels.source.has_focus() => {
                     if let Some(line) = self.panels.source.cursor() {
-                        self.session.toggle_source_breakpoint(line);
+                        toggle_breakpoint(&mut self.session, line);
                     }
                 }
                 Control::StepInto | Control::StepOver

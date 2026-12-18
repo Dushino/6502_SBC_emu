@@ -746,14 +746,19 @@ the cycle count.
   a message (as a breakpoint at a label that is gone).
 - **Stepping by source lines** (plan step 48): F11 and F10 with the focus
   in the panel *Source* run until the PC reaches the start of another
-  source line; F11 into calls and interrupts (code without source lines
-  runs through), F10 with calls and interrupts as a whole.
+  source line; F11 into calls and interrupts, F10 with calls and
+  interrupts as a whole. Code without a source line is stepped by
+  instructions (plan step 50; before, it ran through).
 - **The `.zap` level** (plan step 49): the comments `; <path>.zap <line>:
   <text>` that `zapc` writes into the assembly before the code of each
   `.zap` line give that code to the line, up to the next comment or the
   header of the next procedure or function (`; -- Procedure X --`, `; --
-  Function X --`); code before the first comment of a procedure belongs to
-  no line. A program with such comments is shown and stepped by its `.zap`
+  Function X --`) or a block of assembly (`; ASM_BLOCK_BEGIN`). Code
+  before the first comment of a procedure belongs to that first line (plan
+  step 50; before, to no line). A block `asm ... end` and the code after it
+  up to the next comment belong to no `.zap` line: at the level *Zap* they
+  are shown and stepped by their assembly lines, the assembly files being
+  listed after the `.zap` files. A program with such comments is shown and stepped by its `.zap`
   lines (the level *Zap*, the default) or by its assembly lines (*Assembly*);
   breakpoints on `.zap` lines as on assembly lines (`bios.zap:33`; a file
   by its name alone, by its whole path when two have the same name). The
@@ -771,7 +776,15 @@ the cycle count.
   address of each line that made code, the line of the PC marked, *Follow
   PC*, a list of the files; for a program of `zapc` the level *Zap* or
   *Assembly*. A breakpoint is marked on every line whose code holds its
-  address.
+  address. Code without a source line is shown as disassembly in the
+  panel (the last entry of the list of files), with breakpoints and run to
+  cursor as in the panel *Disassembly* (plan step 50).
+- **Following the PC** (both panels, plan step 50): after a step or a stop
+  the view goes to the PC if it does not show it, also without *Follow
+  PC*; while the program runs, *Follow PC* keeps the PC visible unless the
+  mouse is over the panel. Nothing switches *Follow PC* off but its box:
+  scrolling, *Go to* and choosing a file move the view, which stays there
+  while the program is paused.
 - **Memory:** hex and ASCII dump, editable while paused. It shows either the
   CPU view (with the currently selected bank) or a chosen bank. Only RAM can
   be changed (also banked and under the VGA areas, where the VGA gets the

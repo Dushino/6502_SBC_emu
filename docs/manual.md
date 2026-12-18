@@ -543,13 +543,17 @@ the unused bit cannot be set). Below: the cycles since power-on and the
 microseconds (at `CLOCK`, or at 1 MHz without it).
 
 **Disassembly.** The code around the PC: address, bytes, instruction, labels
-as lines above their instructions; the PC is marked `>` and highlighted. With
-*Follow PC* the view keeps the PC visible; the mouse wheel scrolls and *Go
-to* jumps to an address or label (both switch *Follow PC* off; a touch of a
-touchpad or a smooth wheel that scrolls no whole line changes nothing).
-While the program runs and the mouse is over the panel, or while the menu
-of a line is open, the view stands still, so that a line can be clicked;
-a step moves the view to the PC also with the mouse over the panel. Click a line
+as lines above their instructions; the PC is marked `>` and highlighted.
+After a step (F11, F10, Shift+F11) or a stop (a breakpoint, F6), the view
+goes to the PC if it does not show it, with *Follow PC* off too and with
+the mouse over the panel. While the program runs, *Follow PC* keeps the PC
+visible. The mouse wheel scrolls and *Go to* jumps to an address or label;
+neither switches *Follow PC* off (a touch of a touchpad or a smooth wheel
+that scrolls no whole line changes nothing). While the program is paused,
+the view stays where it was put until the next step or stop. While it runs
+and the mouse is over the panel, or while the menu of a line is open, the
+view stands still, so that a line can be clicked; with *Follow PC* it goes
+back to the PC when the mouse leaves the panel. Click a line
 to select it (the cursor for Ctrl+F10 and F9); click the left margin or
 double-click a line to set or remove a breakpoint (a red dot; grey if
 disabled). The right mouse button offers *Run to cursor*, *Toggle
@@ -563,20 +567,38 @@ them off.
 **Source** (*View → Source*; opened for a machine with a debug file). The
 source file of the program around the PC: the number of each line and the
 address of each line that made code; the line of the PC is marked `>` and
-highlighted. The list above chooses the file; with *Follow PC* the view
-goes to the line of the PC (also in another file); the mouse wheel scrolls
-(and switches *Follow PC* off). A source file changed since the program
-was built (another size or a later time than the debug file says), or one
-that is not found, gets a note above the lines.
+highlighted. The list above chooses the file. As in the disassembly,
+after a step or a stop the view goes to the line of the PC (also in another
+file), and while the program runs *Follow PC* keeps it visible; choosing a
+file or the mouse wheel does not switch *Follow PC* off, and while the
+program is paused the view stays where it was put until the next step or
+stop. A source file changed since the program was built (another size or
+a later time than the debug file says), or one that is not found, gets a
+note above the lines.
+
+**Code without a source line** (a routine of another ROM, a program without
+a debug file loaded beside): at a stop there, the panel shows the
+disassembly around the PC instead of a file, with the note *Code without a
+source line: its disassembly*; it is also the last entry of the list of
+files, *(disassembly)*. Its lines work as those of the panel *Disassembly*
+(the margin, F9, *Run to cursor*, *Set PC here*). When the PC is back in a
+source, the panel shows the file again.
 
 **Programs of `zapc`.** When the assembly of the program has the comments
 that the compiler `zapc` writes before the code of each line of its `.zap`
 source (`; /path/bios.zap 33: init()`), the panel has a second list, the
 level: *Zap* (the default) shows the `.zap` files, *Assembly* the assembly
 files of the debug file. The code after such a comment belongs to its `.zap`
-line, up to the next comment or the header of the next procedure or
-function (`; -- Procedure X --`); the start of a procedure before its first
-comment belongs to no line. A `.zap` file is read from the path of the
+line, up to the next comment, the header of the next procedure or function
+(`; -- Procedure X --`) or a block of assembly. The start of a procedure
+before its first comment (storing its parameters) belongs to that first
+line, so F11 into a call stops on it. A block `asm ... end`, which `zapc`
+copies between `; ASM_BLOCK_BEGIN` and `; ASM_BLOCK_END` without comments,
+and the code after it up to the next comment have no `.zap` line: at the
+level *Zap* they are shown and stepped in the assembly. For that, the list
+of files has the assembly files after the `.zap` files, and such a file
+has the note *The assembly of code without `.zap` lines*. A `.zap` file is
+read from the path of the
 comments, or else found by its name next to the assembly file or in a
 folder above it; one changed after the debug file was written gets a note.
 The `.zap` files are named by their names alone (`bios.zap:33`), by the
@@ -598,9 +620,10 @@ list but does not stop, and the *Messages* panel says so.
 
 While the panel has the keyboard focus (click it), **F11 and F10 step by
 source lines** of the level shown: the program runs until the PC reaches
-the start of another source line. F11 goes into calls and interrupts (code without source
-lines, e.g. a routine of another ROM, runs through); F10 executes calls
-and interrupts as a whole. A breakpoint stops the step; F6 pauses it.
+the start of another source line. F11 goes into calls and interrupts; F10
+executes calls and interrupts as a whole. Code without a source line (a
+routine of another ROM) is stepped by instructions: F11 stops at its first
+instruction. A breakpoint stops the step; F6 pauses it.
 Shift+F11 steps out of the subroutine as before. With the focus in another
 panel, F11 and F10 step by instructions.
 

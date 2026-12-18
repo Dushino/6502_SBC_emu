@@ -217,18 +217,21 @@ fn ui3_debugger_panels() {
         assert_eq!(color, expected, "$01{address:02X}");
     }
 
-    // 16. The wheel scrolls the disassembly away from the PC; Follow PC
-    //     brings it back.
+    // 16. The wheel scrolls the disassembly away from the PC and it stays
+    //     there, Follow PC still on (plan step 50); a step brings it back.
     let line = disassembly_line(&robot, &pc_line(&robot)).middle();
     robot.scroll_at(line, -20.0);
-    assert!(
-        !robot
+    let pc_shown = |robot: &Robot| {
+        robot
             .find_all("> ")
             .iter()
             .any(|text| text.text.starts_with("> "))
-    );
-    assert!(!robot.ticked("Follow PC"));
-    robot.click("Follow PC");
+    };
+    assert!(!pc_shown(&robot));
+    robot.frames(2);
+    assert!(!pc_shown(&robot), "paused: the view stays");
+    assert!(robot.ticked("Follow PC"));
+    robot.key(Key::F11);
     robot.move_to([20.0, 400.0]);
     robot.frames(2);
     pc_line(&robot);

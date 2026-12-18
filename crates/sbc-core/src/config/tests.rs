@@ -1511,3 +1511,22 @@ fn the_symbols_of_a_machine_give_source_lines() {
     let starts = line_starts(&setup.debug_infos);
     assert!(starts.contains(0x8400) && starts.contains(0x8402) && !starts.contains(0x8403));
 }
+
+#[test]
+fn stepping_by_lines_stops_at_their_starts_and_in_code_without_lines() {
+    let debug = LoadedDebugInfo {
+        written: "bios.dbg".to_string(),
+        path: PathBuf::from("/bios.dbg"),
+        info: crate::formats::parse_debug_info(DEBUG_FILE).unwrap(),
+    };
+    // Line 4: $8400-$8402.
+    let stops = line_stops(std::slice::from_ref(&debug));
+    assert!(stops.contains(0x8400), "the start of the line");
+    assert!(
+        !stops.contains(0x8401) && !stops.contains(0x8402),
+        "inside it"
+    );
+    assert!(stops.contains(0x8403) && stops.contains(0x0000) && stops.contains(0xFFFF));
+    let none = line_stops(&[]);
+    assert!(none.contains(0x8401), "without lines every instruction");
+}
