@@ -55,6 +55,16 @@ fn run_offscreen(settings: &SettingsDir, config: &str, frames: &str) -> std::pro
         .expect("sbc-emu must start")
 }
 
+/// The layout file next to `config` as it is now: its content and the time
+/// of its last change, or `None`s when there is none. A run by hand (e.g.
+/// manual check UI-4) may have left one there; a test with `--layout` must
+/// not change it.
+fn layout_next_to(config: &str) -> (Option<Vec<u8>>, Option<std::time::SystemTime>) {
+    let path = std::path::Path::new(config).with_extension("layout");
+    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    (std::fs::read(&path).ok(), modified)
+}
+
 /// Section `name` of a layout file (`window`, `analyzer`, `generator`).
 fn section(layout: &str, name: &str) -> String {
     let start = format!("[sbc-emu][{name}]\n");
@@ -77,6 +87,7 @@ fn imgui_part(layout: &str) -> String {
 #[test]
 fn the_machine_runs_in_the_window_and_the_layout_is_saved() {
     let settings = SettingsDir::new("window");
+    let next_to_config = layout_next_to(G3);
     let output = run_offscreen(&settings, G3, "60");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -109,8 +120,8 @@ fn the_machine_runs_in_the_window_and_the_layout_is_saved() {
         "the window position:\n{text}"
     );
     assert!(
-        !std::path::Path::new(G3).with_extension("layout").exists(),
-        "nothing next to the configuration with --layout"
+        layout_next_to(G3) == next_to_config,
+        "nothing written next to the configuration with --layout"
     );
     let layout = imgui_part(&text);
     assert!(

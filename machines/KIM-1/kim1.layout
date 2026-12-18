@@ -26,7 +26,7 @@ speed=1
 run_after_start=0
 disassembly.follow_pc=1
 disassembly.source=1
-disassembly.top=$1C08
+disassembly.top=$1F4B
 disassembly.cursor=$1F5E
 disassembly.goto=
 source.follow_pc=1
@@ -196,5 +196,5 @@ DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=14,116 Size=1269,1026 Split=
     DockNode    ID=0x00000004 Parent=0x00000001 SizeRef=985,507 Split=X
       DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=334,507 CentralNode=1 Selected=0x0C95BDFC
       DockNode  ID=0x00000008 Parent=0x00000004 SizeRef=654,507 Selected=0x48981C3D
-  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,334 Selected=0xDFA24411
+  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,334 Selected=0xA9DCA2C1
 

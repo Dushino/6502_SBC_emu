@@ -14,3 +14,6 @@
 
 # Window layouts of the test machines (written when they are run by hand)
 crates/*/tests/data/**/*.layout
+
+# Exports of the logic analyser (saved next to the configuration by default)
+*.vcd

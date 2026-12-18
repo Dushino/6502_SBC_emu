@@ -424,7 +424,9 @@ To look at an exported file:
 
 - **GTKWave:** `gtkwave <file>.vcd`. In the tree at the top left open `sbc`
   and a device (e.g. `6522_VIA_8000`), select the signals in the list below
-  it and click *Append* (or drag them to the *Signals* column).
+  it and click *Append* (or drag them to the *Signals* column). GTKWave
+  opens on the first nanoseconds: click *Zoom Fit* (the toolbar button
+  with four corners) to see the whole recording.
 - **PulseView:** start *PulseView* from the application menu (or
   `pulseview` in the terminal), click the small arrow next to *Open* and
   choose *Import Value Change Dump data...*, then the file. The default

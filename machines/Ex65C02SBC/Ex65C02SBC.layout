@@ -1,7 +1,7 @@
 ; The windows of sbc-emu for Ex65C02SBC.cfg; written by the emulator.
 [sbc-emu][window]
-x=209
-y=140
+x=221
+y=66
 width=1568
 height=860
 maximized=0
@@ -16,7 +16,7 @@ open.stack=1
 open.breakpoints=1
 open.trace=1
 open.messages=1
-open.analyzer=0
+open.analyzer=1
 open.generator=0
 open.vga=1
 open.acia 8100=1
@@ -35,7 +35,7 @@ source.top=55
 memory.view=0
 memory.top=$0000
 memory.goto=
-analyzer.follow=1
+analyzer.follow=0
 analyzer.export=machines/Ex65C02SBC/Ex65C02SBC-analyser.vcd
 load.dir=/home/dusan/src/6502_SBC_emu/machines/Ex65C02SBC
 load.all_files=0
@@ -53,6 +53,18 @@ event.LoadWarning=message=1 stop=0
 event.GeneratorBreak=message=1 stop=1
 event.GeneratorError=message=1 stop=1
 event.GeneratorDrivesOutput=message=1 stop=0
+[sbc-emu][analyzer]
+capacity=1048576
+units=cycles
+lane=pin IRQ @ 6522 VIA ($8000-$80FF)
+trigger=pins
+trigger_edge=falling IRQ @ 6522 VIA ($8000-$80FF)
+trigger_address=
+trigger_access=write
+trigger_value=
+trigger_after=1000
+trigger_unit=cycles
+trigger_stop=1
 
 [Window][messages]
 Pos=9,613
@@ -97,8 +109,11 @@ DockId=0x00000002,5
 LastUsed=20261218
 
 [Window][analyzer]
+ViewportPos=40,530
+ViewportId=0x116469A3
+Size=1550,770
 Collapsed=0
-DockId=0x00000002
+LastUsed=20261218
 
 [Window][generator]
 Collapsed=0
@@ -171,6 +186,14 @@ Size=1058,787
 Collapsed=0
 LastUsed=20261218
 
+[Window][Export the recording to VCD]
+ViewportPos=142,342
+ViewportId=0x116469A3
+Pos=483,224
+Size=584,165
+Collapsed=0
+LastUsed=20261218
+
 [Table][0x80B983B5,4]
 RefScale=16
 Column 0  Width=154 ID=0x4FCC24C2
@@ -207,13 +230,13 @@ Column 3  Weight=1.0000 ID=0xD6A23E19
 LastUsed=20261218
 
 [Docking][Data]
-DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=218,202 Size=1550,759 Split=Y
+DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=230,128 Size=1550,759 Split=Y
   DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,549 Split=X
     DockNode    ID=0x00000003 Parent=0x00000001 SizeRef=277,507 Split=Y
       DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,294 Selected=0x3E5464B1
       DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,253 Selected=0xBF1A71F8
     DockNode    ID=0x00000004 Parent=0x00000001 SizeRef=985,507 Split=X
-      DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=844,507 CentralNode=1 Selected=0x3ADC91B2
+      DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=844,507 CentralNode=1 Selected=0x0C95BDFC
       DockNode  ID=0x00000008 Parent=0x00000004 SizeRef=656,507 Selected=0xDCD57E10
   DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,208 Selected=0x59440956
 

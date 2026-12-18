@@ -12,19 +12,19 @@ after changes to the user interface, and all of them before a release.
 | [UI-1](#ui-1-user-interface-libraries-plan-step-2) | SDL, OpenGL, Dear ImGui docking and desktop windows | 2026-12-15, passed |
 | [UI-2](#ui-2-main-window-plan-step-16) | Main window, run control, layout | 2026-12-16, passed after fixes |
 | [UI-3](#ui-3-debugger-panels-plan-step-17) | Debugger panels | automatic (plan step 38) |
-| [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | steps 2 and 4 not run yet; the rest automatic (plan step 34) |
+| [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | 2026-12-18, steps 2 and 4 passed (author); the rest automatic (plan step 34) |
 | [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | automatic (plan step 34) |
 | [UI-6](#ui-6-via-control-lines-plan-step-21) | VIA control lines | automatic (plan step 33) |
 | [UI-7](#ui-7-input-and-output-ports-plan-step-22) | Input and output ports | automatic (plan step 34) |
 | [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | automatic (plan step 33) |
 | [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | automatic (plan step 33) |
-| [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
+| [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-18, passed (author) |
 | [UI-10](#ui-10-font) | Fonts and their size | automatic (plan steps 38, 41) |
-| [UI-11](#ui-11-pin-points) | Pin points | step 13 not run yet; the rest automatic (plan step 35) |
-| [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | steps 2, 11, 12, 15 not run yet; the rest automatic (plan step 35) |
+| [UI-11](#ui-11-pin-points) | Pin points | 2026-12-18, step 13 passed (author); the rest automatic (plan step 35) |
+| [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | 2026-12-18, step 2 passed (author); steps 10-12 and 15 not run yet; the rest automatic (plan step 35) |
 | [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | automatic (plan step 36) |
 | [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | automatic (plan step 36) |
-| [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | steps 2 and 9 not run yet; the rest automatic (plan step 37) |
+| [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | 2026-12-18, steps 2 and 9 passed (author); the rest automatic (plan step 37) |
 | [UI-16](#ui-16-6530-rriot-and-mirror-plan-step-31) | 6530 RRIOT and `MIRROR` | automatic (plan step 37) |
 | [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | 2026-12-16, passed |
 | [UI-18](#ui-18-options-and-debug-setups) | Options and debug setups | automatic (plan step 37) |
@@ -172,7 +172,7 @@ Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
-| | | not run yet |
+| 2026-12-18 | Xubuntu 26.04.1 LTS (author) | steps 2 and 4 passed |
 
 ## UI-5: Loading a program and power cycle (plan step 19)
 
@@ -237,6 +237,7 @@ Results of the last run:
 | Date | System | Result |
 | --- | --- | --- |
 | 2026-12-16 | Xubuntu 26.04.1 LTS (run by Claude) | steps 1-3 passed (step 3 with `--frames 3`); steps 4-5 are the author's, as they install into `~/.local/bin` |
+| 2026-12-18 | Xubuntu 26.04.1 LTS (author) | all steps passed |
 
 ## UI-10: Font
 
@@ -275,7 +276,7 @@ Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
-| | | not run yet |
+| 2026-12-18 | Xubuntu 26.04.1 LTS (author) | step 13 passed |
 
 ## UI-12: Logic analyser (plan step 26)
 
@@ -304,7 +305,7 @@ analyser open *Channels*, choose `PB (bus of 8 pins) - 6522 VIA
 | --- | --- | --- |
 | 2 | Drag the tab *Logic analyser* out of the main window and make it large | A separate desktop window, still updated |
 | 10 | Export a capture for steps 11 and 12: *Trigger*: *Pins*, edge `IRQ - VIA $8000`, `falling`; *Record after the trigger* `2` `ms` (*Stop the program then* is ticked already); *Arm*; when it is complete, *Export VCD...*, *Save* | `Exported … entries to …/ports-analyser.vcd` |
-| 11 | In a terminal: `gtkwave crates/sbc-emu/tests/data/ports/ports-analyser.vcd`; open the scope `sbc` / `6522_VIA_8000`, add the signals | IRQ, PB0-PB7 and `trigger`; the IRQ pulses 10 ms apart, `trigger` high from the trigger on |
+| 11 | In a terminal: `gtkwave crates/sbc-emu/tests/data/ports/ports-analyser.vcd`; open the scope `sbc` / `6522_VIA_8000`, add the signals; click *Zoom Fit* (GTKWave opens on the first nanoseconds) | IRQ, PB0-PB7 and `trigger`; the IRQ pulses 10 ms apart, `trigger` high from the trigger on |
 | 12 | PulseView: *Open* (the arrow next to it) → *Import Value Change Dump data...*, the same file | The same waveforms |
 | 15 | With the channels recorded, look at the status bar | The speed stays at 100 % |
 
@@ -314,7 +315,7 @@ Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
-| | | not run yet |
+| 2026-12-18 | Xubuntu 26.04.1 LTS (author) | step 2 passed; GTKWave read an export of the Ex65C02SBC (IRQ of the VIA only, no trigger; the file has the IRQ pulses 10 ms apart); steps 10-12 as written and 15 not run yet, PulseView not installed |
 
 ## UI-13: Pattern generator (plan step 28)
 
@@ -369,7 +370,7 @@ Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
-| | | not run yet |
+| 2026-12-18 | Xubuntu 26.04.1 LTS (author) | steps 2 and 9 passed; the LED display of the KIM-1 looks right too |
 
 ## UI-16: 6530 RRIOT and `MIRROR` (plan step 31)
 

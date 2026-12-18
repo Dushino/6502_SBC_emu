@@ -5,13 +5,10 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-4 steps 2 and 4 (the VGA picture, a window dragged out) by the author
 - [ ] SER-1 steps 4-7 (the ESP32, unplugged and plugged in) by the author
-- [ ] Manual check UI-11 step 13 (the speed with a pin point) by the author
-- [ ] Manual check UI-12 steps 2, 10-12 and 15 (a desktop window, GTKWave, PulseView, the
-      speed) by the author; for its steps 11-12 install GTKWave and PulseView (setup guide,
+- [ ] Manual check UI-12 steps 10-12 and 15 (the export of the test machine in GTKWave and
+      PulseView, the speed) by the author; for step 12 install PulseView (setup guide,
       section 11)
-- [ ] Manual check UI-15 steps 2 and 9 (how the digits and their ghosts look) by the author
 - [ ] Manual check UI-19 steps 1-5 (how both colour schemes look, the theme of the desktop
       followed) by the author
 - [ ] Manual check UI-20 steps 1-5 (the configuration window on the real machines, a serial
@@ -48,6 +45,21 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-18): git ignores the VCD files the logic analyser exports
+      (`*.vcd`); they are saved next to the configuration by default, e.g.
+      `machines/Ex65C02SBC/Ex65C02SBC-analyser.vcd`, and must not get into a commit.
+      Done: `*.vcd` in `.gitignore` (no VCD file was tracked); checked with
+      `git check-ignore`
+- [x] Bug (found in the manual checks, 2026-12-18): `scripts/check.sh` failed after manual
+      check UI-4: the test `the_machine_runs_in_the_window_and_the_layout_is_saved`
+      (`crates/sbc-emu/tests/main_window.rs`) asserted that no `g3.layout` exists next to the
+      test configuration, but running the G3 test machine by hand (UI-4) writes one there
+      (git-ignored, so allowed). Fixed: the test compares the file next to the configuration
+      (content and time of change, or none) before and after the run.
+- [x] Manual checks by the author (2026-12-18): UI-4 steps 2 and 4, BUILD-1 (all steps),
+      UI-11 step 13, UI-12 step 2 and UI-15 steps 2 and 9 (the LED display of the KIM-1 looks
+      right too) passed. GTKWave read an export of the Ex65C02SBC; it opens on the first
+      nanoseconds, so step 11 and the setup guide (section 11) now say to click *Zoom Fit*.
 - [x] Bug (author, 2026-12-18): the documentation says the BIOS talks to the ESP32
       peripheral; it does not yet. The communication protocol is the next work on the BIOS,
       after this emulator. The Ex65C02SBC used a PS/2 keyboard on the VIA (its BIOS waits at
