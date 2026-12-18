@@ -192,10 +192,12 @@ impl AciaWindow {
         let mut request: Option<PinRequest> = None;
         panel::window(ui, key, open).build(|| {
             let registers = acia.registers();
+            let values = panel::values_font(ui);
             ui.text(format!(
                 "Status ${:02X}  Command ${:02X}  Control ${:02X}  Data ${:02X}",
                 registers.status, registers.command, registers.control, registers.data
             ));
+            drop(values);
             ui.text(format!("Line   {}", acia.settings()));
             ui.same_line_with_spacing(0.0, panel::px(ui, 24.0));
             request = port_view::draw_irq(ui, "IRQ", Device::irq(acia), irq_watch);
@@ -238,6 +240,7 @@ fn draw_terminal(ui: &Ui, terminal: &mut Terminal) {
     ui.child_window("##screen")
         .size([0.0, (height - input_height).max(40.0)])
         .build(|| {
+            let _values = panel::values_font(ui);
             let lines: Vec<&str> = terminal.screen.lines().collect();
             for line in &lines {
                 ui.text(line);
@@ -255,6 +258,7 @@ fn draw_terminal(ui: &Ui, terminal: &mut Terminal) {
     }
     ui.set_next_item_width(-panel::px(ui, 60.0));
     let mut bytes = Vec::new();
+    let values = panel::values_font(ui);
     let enter = ui
         .input_text("##keys", &mut terminal.input)
         .hint("Type here: keys go to the ACIA, Enter sends CR")
@@ -262,6 +266,7 @@ fn draw_terminal(ui: &Ui, terminal: &mut Terminal) {
         .callback_flags(InputTextCallback::CHAR_FILTER)
         .callback(TypedBytes(&mut bytes))
         .build();
+    drop(values);
     let active = ui.is_item_active();
     if enter {
         bytes.push(b'\r');

@@ -21,10 +21,6 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Requirement (author, 2026-12-18): configure the computer and its peripherals from the
       user interface (not only by editing the configuration file). To be specified with the
       author.
-- [ ] Requirement (author, 2026-12-18): a choice of a proportional font for the places that
-      do not need a monospaced one (the tabs of the windows, labels, menus, buttons, …); the
-      columns of values (memory, disassembly, registers, …) keep the monospaced font. To be
-      specified with the author.
 - [ ] Requirement (author, 2026-12-18): a light colour scheme besides the dark one, and the
       scheme chosen automatically after the scheme of the system (light or dark desktop).
       To be specified with the author (e.g. how the choice is made: automatic, light, dark;
@@ -52,6 +48,18 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-18): a choice of a proportional font for the places that
+      do not need a monospaced one (the tabs of the windows, labels, menus, buttons, …); the
+      columns of values (memory, disassembly, registers, …) keep the monospaced font. Decided
+      by the author (2026-12-18): the text font everywhere but values and code (menus,
+      titles and tabs, buttons, check boxes, combo boxes, labels, tooltips, dialogs, headings
+      of tables, explaining texts); the monospaced font for the disassembly, memory,
+      registers, stack, the rows of the trace and messages, the terminal, the register lines
+      and pin names of the device windows, the analyser, the stimuli table, the status bar
+      and the fields of addresses and values. *View → Font...* has two lists, *Text* and
+      *Values*, and one size for both; by default the text font is the proportional font of
+      the system after fontconfig (`sans-serif`); the text fonts offered are those with
+      Czech letters (fontconfig `lang=cs`). Plan step 41, done
 - [x] Requirement (author, 2026-12-18): keyboard shortcuts for the speed (e.g. Ctrl+Minus one
       step slower, Ctrl+Plus one step faster). Decided by the author (2026-12-18): Ctrl and
       minus / plus of the numeric keypad, and Ctrl+PageDown / Ctrl+PageUp for keyboards

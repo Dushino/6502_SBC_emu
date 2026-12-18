@@ -164,6 +164,8 @@ impl ViaWindow {
                 port_view::apply::<Via>(session, *item, click);
             }
             ui.separator();
+            // The registers in the font of the values.
+            let _values = panel::values_font(ui);
             ui.text(format!(
                 "ORB ${:02X}  ORA ${:02X}  DDRB ${:02X}  DDRA ${:02X}",
                 registers.orb, registers.ora, registers.ddrb, registers.ddra

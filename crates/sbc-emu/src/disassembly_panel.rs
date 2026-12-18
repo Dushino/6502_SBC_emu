@@ -322,6 +322,8 @@ impl DisassemblyPanel {
 
             let mut toggle = None;
             let mut menu_request = None;
+            // The code in the font of the values.
+            let values = panel::values_font(ui);
             for line in &view {
                 for label in &line.labels {
                     ui.text_colored(LABEL_COLOR, format!("     {label}:"));
@@ -391,6 +393,7 @@ impl DisassemblyPanel {
                     }
                 }
             }
+            drop(values);
             if let Some(address) = toggle {
                 session.toggle_breakpoint(address);
             }

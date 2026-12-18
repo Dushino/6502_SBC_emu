@@ -5,10 +5,11 @@
 //! doing a manual check would.
 //!
 //! The texts are read from the vertices of the frame: every frame also
-//! draws all characters of the font, each in a cell of its own, hidden under
-//! the window, so the robot knows which part of the font texture is which
-//! character (the texture changes when Dear ImGui adds glyphs). The font is
-//! monospaced, so the spaces between the characters are counted too.
+//! draws all characters of both fonts (of the texts and of the values), each
+//! in a cell of its own, hidden under the window, so the robot knows which
+//! part of the font texture is which character in which font (the texture
+//! changes when Dear ImGui adds glyphs), and how wide each is: the spaces
+//! between the characters are counted too.
 //!
 //! The events go straight into Dear ImGui: SDL, X11 and the window manager
 //! are not tested.
@@ -21,15 +22,16 @@ use std::rc::Rc;
 use std::sync::MutexGuard;
 use std::time::Duration;
 
-use dear_imgui_rs::{ConfigFlags, Context, DrawCmd, FontId, Key, MouseButton, Style, StyleColor};
+use dear_imgui_rs::{ConfigFlags, Context, DrawCmd, Key, MouseButton, Style, StyleColor};
 use sbc_core::config::{DiskFiles, StartupOptions, power_on};
 use sbc_core::serial::NoSerialPorts;
 
 use super::{Clock, MainWindow};
 use crate::font_window::FontWindow;
-use crate::fonts::FontSettings;
+use crate::fonts::{FontSettings, TextFont};
 use crate::layout::LayoutFile;
-use crate::platform::{self, App};
+use crate::panel;
+use crate::platform::{self, App, Fonts};
 use crate::port_view::{INPUT_COLOR_HIGH, LOW_COLOR, OUTPUT_COLOR};
 use crate::port_window::{KNOB_COLOR, LED_OFF_COLOR, LED_ON_COLOR, OFF_COLOR, ON_COLOR};
 use crate::session::Session;
@@ -88,7 +90,13 @@ pub struct Text {
     pub max: [f32; 2],
     /// The colour of each character (a space has that of the next one).
     pub colors: Vec<[u8; 4]>,
-    /// The width of one character.
+    /// Where each character is: its left and right edge.
+    cells: Vec<[f32; 2]>,
+    /// Whether its first character is in the font of the texts (not the
+    /// font of the values; when both are one font, it counts as the font of
+    /// the values).
+    pub text_font: bool,
+    /// The width of one character of the font of the values.
     char_width: f32,
 }
 
@@ -96,9 +104,10 @@ impl Text {
     /// The middle of the characters from `start` (a byte offset), `len`
     /// of them.
     fn middle_at(&self, start: usize, len: usize) -> [f32; 2] {
-        let chars_before = self.text[..start].chars().count() as f32;
+        let first = self.text[..start].chars().count().min(self.cells.len() - 1);
+        let last = (first + len.max(1) - 1).min(self.cells.len() - 1);
         [
-            self.min[0] + (chars_before + len.max(1) as f32 / 2.0) * self.char_width,
+            (self.cells[first][0] + self.cells[last][1]) / 2.0,
             (self.min[1] + self.max[1]) / 2.0,
         ]
     }
@@ -236,6 +245,11 @@ struct Glyph {
     pen: f32,
     /// The top of the line (the quad minus its offset from the top).
     top: f32,
+    /// How far the pen moves after it, and the width of a space, in its font.
+    advance: f32,
+    space: f32,
+    /// It is in the font of the texts.
+    text_font: bool,
     color: [u8; 4],
 }
 
@@ -261,7 +275,7 @@ pub struct Robot {
     /// The font drawn with, what it is loaded from, the style without it,
     /// and the file of the settings of the program (as `~/.config/sbc-emu/
     /// settings`), if any.
-    font: FontId,
+    fonts: Fonts,
     loaded: FontSettings,
     base_style: Style,
     settings: Option<PathBuf>,
@@ -351,18 +365,23 @@ impl Robot {
         platform::apply_style(context.style_mut());
         // The font as the platform loads it.
         let base_style = context.style().clone();
-        let font_settings = settings
-            .as_ref()
-            .and_then(|file| std::fs::read_to_string(file).ok())
-            .map(|text| FontSettings::parse(&text))
-            .unwrap_or_default();
-        let (font, font_result) =
-            platform::load_font(&mut context, &base_style, None, &font_settings);
+        // Without settings of its own, the texts are in the font of the
+        // values, which the checks read as they were written for.
+        let font_settings = settings.as_ref().map_or_else(
+            || FontSettings {
+                text: TextFont::Values,
+                ..FontSettings::default()
+            },
+            |file| {
+                std::fs::read_to_string(file)
+                    .map(|text| FontSettings::parse(&text))
+                    .unwrap_or_default()
+            },
+        );
+        let (fonts, fonts_result) =
+            platform::load_fonts(&mut context, &base_style, None, &font_settings);
         build_atlas(&mut context);
-        let loaded = FontSettings {
-            file: font_settings.file.clone().filter(|_| font_result.is_ok()),
-            size: font_settings.size,
-        };
+        let loaded = fonts_result.applied(&font_settings);
         if !saved.imgui.is_empty() {
             context.load_ini_settings(&saved.imgui);
         }
@@ -382,7 +401,7 @@ impl Robot {
         window.font_window = FontWindow::new(font_settings.clone());
         window.settings_path.clone_from(&settings);
         window.saved_font = font_settings;
-        window.font_loaded(font_result);
+        window.font_loaded(fonts_result);
         let mut robot = Self {
             context,
             window,
@@ -391,7 +410,7 @@ impl Robot {
             triangles: Vec::new(),
             open: true,
             saved: saved.clone(),
-            font,
+            fonts,
             loaded,
             base_style,
             settings,
@@ -448,21 +467,39 @@ impl Robot {
         self.time.set(self.time.get() + FRAME_TIME);
         let sample = sample_chars();
         let ui = self.context.frame();
-        // The sample and the window in the chosen font, at the size of the
-        // style (as the platform draws).
-        let font = ui.push_font_with_size(Some(self.font), 0.0);
-        let [char_width, line_height] = ui.calc_text_size("0");
-        let background = ui.get_background_draw_list();
-        for (index, char) in sample.iter().enumerate() {
-            background.add_text(sample_place(index), [1.0, 1.0, 1.0, 1.0], char.to_string());
+        // The window in the font of the texts, at the size of the style,
+        // the values in theirs (as the platform draws).
+        let text_font = ui.push_font_with_size(Some(self.fonts.text), 0.0);
+        panel::set_fonts(self.fonts.values, self.fonts.text);
+        // The sample of each font, with the width of each character.
+        let mut widths = Vec::with_capacity(2 * sample.len());
+        let mut spaces = [0.0; 2];
+        let mut cell = [0.0; 2];
+        for (number, font) in [self.fonts.values, self.fonts.text].into_iter().enumerate() {
+            let _font = ui.push_font_with_size(Some(font), 0.0);
+            if number == 0 {
+                cell = ui.calc_text_size("0");
+            }
+            spaces[number] = ui.calc_text_size("a b")[0] - ui.calc_text_size("ab")[0];
+            let background = ui.get_background_draw_list();
+            for (index, char) in sample.iter().enumerate() {
+                let text = char.to_string();
+                widths.push(ui.calc_text_size(&text)[0]);
+                let place = sample_place(number * sample.len() + index);
+                background.add_text(place, [1.0, 1.0, 1.0, 1.0], text);
+            }
         }
-        drop(background);
         // SAFETY: no OpenGL is given.
         self.open = unsafe { self.window.draw(ui, None) };
-        drop(font);
+        drop(text_font);
         let frame = self.context.render_legacy();
-        let cell = [char_width, line_height];
-        let (texts, triangles, glyphs) = read_frame(frame.draw_data(), &sample, cell);
+        let fonts = SampleFonts {
+            chars: &sample,
+            widths: &widths,
+            spaces,
+            cell,
+        };
+        let (texts, triangles, glyphs) = read_frame(frame.draw_data(), &fonts);
         drop(frame);
         self.texts = texts;
         self.triangles = triangles;
@@ -471,31 +508,31 @@ impl Robot {
         // Between frames the font may change, as on the platform.
         if let Some(request) = self.window.font_request() {
             if platform::reload_needed(&self.loaded, &request) {
-                let (font, result) = platform::load_font(
+                let (fonts, result) = platform::load_fonts(
                     &mut self.context,
                     &self.base_style,
-                    Some(self.font),
+                    Some(self.fonts),
                     &request,
                 );
                 build_atlas(&mut self.context);
-                self.font = font;
-                self.loaded.file = request.file.clone().filter(|_| result.is_ok());
+                self.fonts = fonts;
+                self.loaded = result.applied(&request);
                 self.window.font_loaded(result);
             } else {
                 platform::size_style(&mut self.context, &self.base_style, &request);
+                self.loaded.size = request.size;
             }
-            self.loaded.size = request.size;
         }
     }
 
-    /// The size of a character (its width and the height of a line) in the
-    /// last frame.
+    /// The size of a character of the font of the values (its width and the
+    /// height of a line) in the last frame.
     pub fn cell(&self) -> [f32; 2] {
         self.cell
     }
 
-    /// The size of the picture of `char` in the font of the last frame (it
-    /// tells one font from another of the same size).
+    /// The size of the picture of `char` in the font of the values of the
+    /// last frame (it tells one font from another of the same size).
     pub fn glyph_size(&self, char: char) -> [f32; 2] {
         self.glyphs[&char]
     }
@@ -1204,13 +1241,23 @@ impl Robot {
     }
 }
 
-/// The texts and the triangles of one colour of a frame; `sample` are the
-/// characters drawn at [`sample_place`], `cell` the size of one (its width
-/// and the height of a line).
+/// What the robot drew of the fonts in a frame: the characters of the
+/// sample (each font draws all of them, the values first), the width of
+/// each in each font, the width of a space in each, the size of a character
+/// of the values (its width and the height of a line).
+struct SampleFonts<'a> {
+    chars: &'a [char],
+    widths: &'a [f32],
+    spaces: [f32; 2],
+    cell: [f32; 2],
+}
+
+/// The texts and the triangles of one colour of a frame, and the size of
+/// the picture of each character of the font of the values; `fonts` is the
+/// sample drawn at [`sample_place`].
 fn read_frame(
     data: &dear_imgui_rs::DrawData,
-    sample: &[char],
-    cell: [f32; 2],
+    fonts: &SampleFonts,
 ) -> (Vec<Text>, Vec<Triangle>, HashMap<char, [f32; 2]>) {
     let key = |a: [f32; 2], b: [f32; 2]| {
         [
@@ -1220,20 +1267,21 @@ fn read_frame(
             b[1].to_bits(),
         ]
     };
+    let count = fonts.chars.len();
     // The sample is all of its list (the background): which quad of the
-    // font texture is which character, and how far each starts from its pen
-    // position and from the top of its line.
+    // font texture is which character in which font, how far each starts
+    // from its pen position and from the top of its line.
     let is_sample = |vertices: &[dear_imgui_rs::DrawVert]| {
-        vertices.len() >= 4 * (sample.len() / 2)
+        vertices.len() >= 4 * (count / 2)
             && vertices
                 .chunks(4)
-                .all(|quad| sample_index(quad[0].pos).is_some_and(|index| index < sample.len()))
+                .all(|quad| sample_index(quad[0].pos).is_some_and(|index| index < 2 * count))
     };
     let sample_list = data
         .draw_lists()
         .position(|list| is_sample(list.vtx_buffer()))
         .expect("the characters of the font are drawn");
-    let mut chars: HashMap<[u32; 4], (char, [f32; 2])> = HashMap::new();
+    let mut chars: HashMap<[u32; 4], SampleChar> = HashMap::new();
     let mut sizes = HashMap::new();
     if let Some(list) = data.draw_lists().nth(sample_list) {
         for quad in list.vtx_buffer().chunks(4) {
@@ -1241,17 +1289,28 @@ fn read_frame(
                 continue;
             };
             let place = sample_place(index);
-            let offset = [quad[0].pos[0] - place[0], quad[0].pos[1] - place[1]];
+            let font = index / count;
+            let char = fonts.chars[index % count];
+            // A font drawn twice (the texts in the font of the values)
+            // counts as the font of the values.
             chars
                 .entry(key(quad[0].uv, quad[2].uv))
-                .or_insert((sample[index], offset));
-            sizes.insert(
-                sample[index],
-                [
-                    quad[2].pos[0] - quad[0].pos[0],
-                    quad[2].pos[1] - quad[0].pos[1],
-                ],
-            );
+                .or_insert(SampleChar {
+                    char,
+                    offset: [quad[0].pos[0] - place[0], quad[0].pos[1] - place[1]],
+                    advance: fonts.widths[index],
+                    space: fonts.spaces[font],
+                    text_font: font == 1,
+                });
+            if font == 0 {
+                sizes.insert(
+                    char,
+                    [
+                        quad[2].pos[0] - quad[0].pos[0],
+                        quad[2].pos[1] - quad[0].pos[1],
+                    ],
+                );
+            }
         }
     }
     let mut texts = Vec::new();
@@ -1279,16 +1338,19 @@ fn read_frame(
         while index + 4 <= vertices.len() {
             let quad = &vertices[index..index + 4];
             match chars.get(&key(quad[0].uv, quad[2].uv)) {
-                Some(&(char, offset)) => {
+                Some(found) => {
                     let min = quad[0].pos;
                     let max = quad[2].pos;
                     let middle = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
                     if clips[index].is_some_and(|clip| in_rect(middle, clip)) {
                         glyphs.push(Glyph {
-                            char,
-                            pen: min[0] - offset[0],
-                            top: min[1] - offset[1],
+                            char: found.char,
+                            pen: min[0] - found.offset[0],
+                            top: min[1] - found.offset[1],
                             color: unpack(quad[0].col),
+                            advance: found.advance,
+                            space: found.space,
+                            text_font: found.text_font,
                         });
                     }
                     is_glyph[index..index + 4].fill(true);
@@ -1297,7 +1359,7 @@ fn read_frame(
                 None => index += 1,
             }
         }
-        texts.extend(join_glyphs(&glyphs, cell));
+        texts.extend(join_glyphs(&glyphs, fonts.cell));
         // The shapes of one colour: filled ones, and lines (Dear ImGui draws
         // some with a texture), not the characters.
         for command in list.commands() {
@@ -1324,35 +1386,55 @@ fn read_frame(
     (texts, triangles, sizes)
 }
 
+/// A character of the sample: what it is, how far its picture starts from
+/// its pen position and from the top of its line, how wide it is and a space
+/// in its font, which font it is in.
+struct SampleChar {
+    char: char,
+    offset: [f32; 2],
+    advance: f32,
+    space: f32,
+    text_font: bool,
+}
+
 /// The texts of a list of characters in the order drawn: a text goes on
 /// while the next character is in the same line, after at most two spaces
-/// (widgets side by side are farther apart, unless they are close: then
-/// they are items of one text). `cell` is the size of a character.
+/// of its font (widgets side by side are farther apart, unless they are
+/// close: then they are items of one text). `cell` is the size of a
+/// character of the font of the values (the height of a line).
 fn join_glyphs(glyphs: &[Glyph], cell: [f32; 2]) -> Vec<Text> {
     let [char_width, line_height] = cell;
     let mut texts: Vec<Text> = Vec::new();
-    let mut last_pen = 0.0;
+    let mut last_end = 0.0;
     for glyph in glyphs {
         if let Some(text) = texts.last_mut() {
-            let cells = ((glyph.pen - last_pen) / char_width).round();
-            if (glyph.top - text.min[1]).abs() < 2.0 && (1.0..=3.0).contains(&cells) {
-                for _ in 1..cells as usize {
+            let gap = glyph.pen - last_end;
+            let spaces = (gap / glyph.space.max(1.0)).round();
+            if (glyph.top - text.min[1]).abs() < 2.0 && (0.0..=2.0).contains(&spaces) {
+                // The spaces share the gap.
+                let width = gap / spaces.max(1.0);
+                for number in 0..spaces as usize {
+                    let left = last_end + number as f32 * width;
                     text.text.push(' ');
                     text.colors.push(glyph.color);
+                    text.cells.push([left, left + width]);
                 }
                 text.text.push(glyph.char);
                 text.colors.push(glyph.color);
-                text.max[0] = glyph.pen + char_width;
-                last_pen = glyph.pen;
+                text.cells.push([glyph.pen, glyph.pen + glyph.advance]);
+                text.max[0] = glyph.pen + glyph.advance;
+                last_end = glyph.pen + glyph.advance;
                 continue;
             }
         }
-        last_pen = glyph.pen;
+        last_end = glyph.pen + glyph.advance;
         texts.push(Text {
             text: glyph.char.to_string(),
             min: [glyph.pen, glyph.top],
-            max: [glyph.pen + char_width, glyph.top + line_height],
+            max: [last_end, glyph.top + line_height],
             colors: vec![glyph.color],
+            cells: vec![[glyph.pen, last_end]],
+            text_font: glyph.text_font,
             char_width,
         });
     }

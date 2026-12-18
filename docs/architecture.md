@@ -99,9 +99,9 @@ SER-1).
 | --- | --- |
 | `main.rs` | Entry point: gets an `Action` from `cli::parse` and carries it out, sets the exit code |
 | `cli.rs` | Command-line handling as a pure function `parse(args) -> Action`, so it can be tested without a process; `check` (`--check`) |
-| `platform.rs` | SDL3 window, OpenGL, Dear ImGui with docking and multi-viewport, the frame loop; runs an `App` (`start`, `frame`, `stop`); textures for pictures (`create_texture`, `update_texture`, `sharp_image`); the style (`apply_style`: frames with a border); `StartupFocus`: the main window keeps the keyboard focus while the desktop windows of dragged-out panels appear at the start (on X11 the window manager focuses them although Dear ImGui asks not to); the font: exactly one font of ours in the atlas (the built-in one as bitmap at 13 px, scalable at other sizes, or a TTF read from its file), pushed for every frame; the style scaled from its unscaled base (`scale_all_sizes`, `set_font_size_base`); a change asked for by the `App` (`font_request`) is loaded between frames, and only the size changes when the font can stay (`reload_needed`) |
-| `fonts.rs` | The font settings of the program (`FontSettings`, file `~/.config/sbc-emu/settings`) and the monospaced fonts of the system (`fc-list`, `parse_fc_list`: the regular cut of each family, a static file rather than a variable one) |
-| `font_window.rs` | *View → Font...*: the list, the size, a preview; a change is a request to the platform, saved by the main window |
+| `platform.rs` | SDL3 window, OpenGL, Dear ImGui with docking and multi-viewport, the frame loop; runs an `App` (`start`, `frame`, `stop`); textures for pictures (`create_texture`, `update_texture`, `sharp_image`); the style (`apply_style`: frames with a border); `StartupFocus`: the main window keeps the keyboard focus while the desktop windows of dragged-out panels appear at the start (on X11 the window manager focuses them although Dear ImGui asks not to); the fonts (`load_fonts`, `Fonts`, `FontsLoaded`): the font of the values (the built-in one as bitmap at 13 px, scalable at other sizes, or a TTF read from its file) and that of the texts (a TTF, or the font of the values), the only fonts in the atlas (cleared at once when they change, as removing a font makes all handles stale); the font of the texts is pushed for every frame, `panel::set_fonts` gives both to the panels; the style scaled from its unscaled base (`scale_all_sizes`, `set_font_size_base`); a change asked for by the `App` (`font_request`) is loaded between frames, and only the size changes when the font can stay (`reload_needed`) |
+| `fonts.rs` | The font settings of the program (`FontSettings`: the font of the values, the size, `TextFont` of the texts: the system's, the values', a file; file `~/.config/sbc-emu/settings`, keys `font`, `font_size`, `text_font`), the monospaced fonts of the system and those with Czech letters (`fc-list`, `parse_fc_list`: the regular cut of each family, a static file rather than a variable one), the proportional font of the system (`fc-match sans-serif:lang=cs`, `system_text_font`) |
+| `font_window.rs` | *View → Font...*: the lists of the fonts of the texts and of the values, the size, a preview of each; a change is a request to the platform, saved by the main window; a font that could not be loaded is replaced (`loaded`) |
 | `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar, the window of a failed power cycle; `run` starts it from the command line, `restore` takes over the saved layout and `layout_file` makes the one to save (both also for the test robot); `draw` draws a frame with or without OpenGL (without it the VGA window keeps the place of its picture empty); the time comes from a `Clock`: real time, or in tests a time the test sets (`Clock::Set`, which within one frame at maximum speed lets 1 ms pass per reading, so the frame ends) |
 | `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan steps 33-39) |
 | `main_window/tests.rs` | Tests only: features of the main window driven by the robot (the speed and its keys) |
@@ -110,7 +110,7 @@ SER-1).
 | `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts; `Speed` (maximum, 1×, 10× … 1 000 000× slower: its label, its key in the layout file, `slower` and `faster` for `Control::Slower` and `Faster`, Ctrl+PgDn / PgUp and Ctrl with minus / plus of the keypad) |
 | `status.rs` | Texts of the status bar: cycles, speed, address with label, command, reason of a stop; `StatusDisplay`: what the bar shows, refreshed `STATUS_REFRESH` (250 ms) apart while running, at once on a new state, with `WAI` as the share of cycles waited since the last refresh (`Machine::waiting_cycles`) |
 | `messages_panel.rs` | The messages panel and the settings of the automatic stops and warnings |
-| `panel.rs` | What the panels share: their window (`PanelWindow`: closable, `PANEL_MIN_SIZE`, the size given back after being collapsed, as Dear ImGui takes the size the window manager reports for a collapsed desktop window as its full size), `slider` (whole numbers, also by the mouse wheel, which it then owns so that the window does not scroll; `wheel_step`), `parse_hex` for values, cell editing (`Editing`, `edit_field`); `px`: a pixel size meant for the built-in 13 px font, at the size of the current font (all fixed widths of the panels go through it) |
+| `panel.rs` | What the panels share: their window (`PanelWindow`: closable, `PANEL_MIN_SIZE`, the size given back after being collapsed, as Dear ImGui takes the size the window manager reports for a collapsed desktop window as its full size), `slider` (whole numbers, also by the mouse wheel, which it then owns so that the window does not scroll; `wheel_step`), `parse_hex` for values, cell editing (`Editing`, `edit_field`); `px`: a pixel size meant for the built-in 13 px font, at the size of the current font (all fixed widths of the panels go through it); `values_font` and `text_font`: the font of values and code for the places that show them (the window is drawn in the font of the texts), and that of the texts for a menu among values |
 | `registers_panel.rs` | Registers and flags (editable while paused), cycles and stopwatch |
 | `disassembly_panel.rs` | Disassembly around the PC or a chosen address: `lines`, `fitting` (labels take rows), `top_with`, `scroll`; breakpoint markers, cursor, context menu |
 | `memory_panel.rs` | Hex and ASCII dump of the CPU view or a bank (`View`, `read`, `write_bank`); RAM editing through `Session::poke` |
@@ -1195,11 +1195,12 @@ is sound.
 `DiskFiles`, no serial devices) and opens the `MainWindow` in a Dear ImGui
 context without a window (1280 × 800, docking, the style of the program),
 as `sbc-emu <config>` the first time (`Robot::start_with` takes a saved
-`LayoutFile` too). The context loads its font as the platform does
-(`platform::load_font`), and the robot takes a new font the window asks
+`LayoutFile` too). The context loads its fonts as the platform does
+(`platform::load_fonts`), and the robot takes new fonts the window asks
 for between frames (building the atlas again, as its renderer is of the
-old kind); `Robot::start_with_settings` reads the font from a file of
-settings of its own, which the window then writes. Every `frame` moves the
+old kind); `Robot::start_with_settings` reads the fonts from a file of
+settings of its own, which the window then writes. Without one, the texts
+are drawn in the font of the values (the checks read them as written for). Every `frame` moves the
 clock by 1/60 s, so the machine runs the cycles of that time, and draws the
 whole window without OpenGL. Nothing is written but that file: `restart`
 closes the emulator and starts it again with the layout it would have saved
@@ -1207,15 +1208,17 @@ closes the emulator and starts it again with the layout it would have saved
 of the layout file), without a file.
 
 - **Reading.** After each frame the robot reads the vertices Dear ImGui
-  made. Every frame also draws each character of `sample_chars` in a cell of
-  its own on the background (hidden under the window, small enough for a
-  narrow window): the part of the font texture a quad uses tells its
-  character, also after the texture changed, and where the quad lies in its
-  cell tells where the character cell and its line start. The characters of
-  the other draw lists, where their command's clip rectangle lets them be
-  seen, are joined into `Text`s line by line, each character with its
-  colour; the font is monospaced, so the spaces are counted from the
-  positions. `shows`, `find` (exactly one), `find_all`, `find_near` (the one
+  made. Every frame also draws each character of `sample_chars` in each
+  font (of the values, of the texts) in a cell of its own on the background
+  (hidden under the window, small enough for a narrow window): the part of
+  the font texture a quad uses tells its character and font, also after the
+  texture changed, and where the quad lies in its cell tells where the
+  character cell and its line start; the width of each character and of a
+  space in each font are measured too. The characters of the other draw
+  lists, where their command's clip rectangle lets them be seen, are joined
+  into `Text`s line by line, each character with its colour and place; the
+  spaces are counted from the gap after the character before (also in a
+  proportional font), and `Text::text_font` tells which font it is in. `shows`, `find` (exactly one), `find_all`, `find_near` (the one
   nearest to another text, e.g. a field of one panel), `expect`,
   `expect_not`, `below` (the texts in the column under a heading),
   `color_of` and `greyed` (disabled text, or faded as a disabled widget),

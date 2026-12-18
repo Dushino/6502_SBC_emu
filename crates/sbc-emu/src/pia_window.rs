@@ -139,6 +139,8 @@ impl PiaWindow {
                 port_view::apply::<Pia>(session, *item, click);
             }
             ui.separator();
+            // The registers in the font of the values.
+            let _values = panel::values_font(ui);
             ui.text(format!(
                 "ORA ${:02X}  DDRA ${:02X}  CRA ${:02X}",
                 registers.ora, registers.ddra, registers.cra

@@ -111,6 +111,8 @@ fn draw_table(ui: &Ui, rows: &[MessageRow], shown: &mut usize) {
     );
     ui.table_setup_column_fixed_width("Count", TableColumnFlags::NONE, panel::px(ui, 60.0));
     ui.table_headers_row();
+    // The rows in the font of the values.
+    let _values = panel::values_font(ui);
     for row in rows {
         ui.table_next_row();
         for cell in [&row.cycle, &row.pc, &row.text, &row.count] {

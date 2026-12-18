@@ -84,6 +84,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 38 | Automatic checks UI-10 and the rest of UI-3 | A9, A10 | done |
 | 39 | Slowed-down run (10× to 1 000 000× slower) | A7, A9 | done |
 | 40 | Keyboard shortcuts for the speed | A9 | done |
+| 41 | A proportional font for the texts of the user interface | A9 | done |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -704,6 +705,45 @@ shortcut keys `PageDown`, `PageUp`, `KeypadSubtract`, `KeypadAdd` (with
 Ctrl); *Slower* and *Faster* at the top of *Run → Speed*; the tooltip of
 the combo box; tests in `controls.rs`, the session and
 `main_window/tests.rs`.
+
+## Phase 11 — A proportional font
+
+### Step 41: A proportional font for the texts of the user interface
+
+Requested by the author (todo.md, 2026-12-18). Two fonts: the *text* font
+for the texts of the user interface and the *values* font (monospaced, as
+now) for values and code. The settings of the program keep both
+(`text_font`: a file, or the font of the system; the values font as now)
+and one size. By default the text font is the proportional font of the
+system after fontconfig (`fc-match sans-serif:lang=cs`), the font of the
+values if there is none. The window is drawn in the text font; the places that
+show values or code push the values font: the disassembly, the memory
+panel, the registers, the stack, the rows of the trace and of the messages,
+the terminal, the register lines and the pin names of the device windows,
+the analyser, the stimuli table, the status bar, the fields of addresses
+and values. *View → Font...* shows two lists (*Text*: the fonts of the
+system with Czech letters; *Values*: the monospaced ones), one size, and a
+preview of each.
+
+The test robot reads both fonts: it draws the characters of each, knows
+which font a character is in, and counts the spaces of a proportional text
+from the width of each character. Without a file of settings of its own it
+draws the texts in the values font, so the checks read as before.
+
+- **Tests:** the settings (reading, writing, the default), the list of the
+  fonts of the system, the font of the system found; the robot: the menu,
+  buttons and tabs in the text font, the values in the values font, the
+  Font window with both lists, a restart keeping both.
+
+Done: `fonts::TextFont`, `text_choices`, `system_text_font`;
+`platform::load_fonts` (the atlas cleared at once: removing one font makes
+the other's handle stale), `Fonts`, `FontsLoaded`; `panel::set_fonts`,
+`values_font` and `text_font`, used in the panels and windows listed above
+(and in the menus among values for the texts); the Font window with two
+lists and two previews; the robot reads both fonts (`Text::text_font`, the
+spaces from the widths of the characters); `ui10_font` checks the places of
+the fonts. If no proportional font is found, the texts are in the font of
+the values (not the built-in one).
 
 ## Later
 

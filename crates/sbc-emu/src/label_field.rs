@@ -171,6 +171,8 @@ impl LabelField {
         }
         ui.set_next_item_width(width);
         let count = self.matches.list.len();
+        // An address or a label: in the font of the values.
+        let values = crate::panel::values_font(ui);
         let entered = ui
             .input_text(id, &mut self.text)
             .hint(hint)
@@ -181,6 +183,7 @@ impl LabelField {
                 count,
             })
             .build();
+        drop(values);
         let active = ui.is_item_active();
         // The list stays while the mouse is over it: a click on it ends the
         // editing of the field first. Dear ImGui's hovering would not tell,
@@ -237,6 +240,7 @@ impl LabelField {
             .border(true)
             .flags(WindowFlags::NO_SCROLLBAR)
             .build(|| {
+                let _values = crate::panel::values_font(ui);
                 for (index, (name, address)) in matches.list.iter().enumerate() {
                     if ui
                         .selectable_config(format!("{name}##{index}"))

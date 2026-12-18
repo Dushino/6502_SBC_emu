@@ -809,23 +809,38 @@ after rebuilding the BIOS:
   plugged in), the machine is powered on without it: its ACIA window says
   *not connected*, until a power cycle finds the device again.
 
-### 3.8 Font
+### 3.8 Fonts
 
-*View → Font...* chooses the font of the whole user interface and its size,
-when the built-in font is hard to read on a monitor:
+The user interface uses two fonts: the font of the texts for the menus,
+the titles and tabs of the windows, buttons, check boxes, labels, tooltips,
+dialogs and the headings of tables, and a monospaced font for values and
+code: the disassembly, the memory panel, the registers, the stack, the rows
+of the trace and of the messages, the terminal, the register lines and pin
+names of the device windows, the logic analyser, the table of the pattern
+generator, the status bar and the fields of addresses and values.
 
-- The list offers the built-in font (ProggyClean) and the monospaced fonts
-  of the system (their regular cut), found by fontconfig (`fc-list`, part of
-  every Linux desktop).
-- *Size (pixels)*: 10 to 24. The windows, panels, fields and table columns
-  grow and shrink with the font.
-- The change takes effect at once; the lines under the size show how the
-  font looks. *Default* goes back to the built-in font at 13 pixels.
+*View → Font...* chooses them and their size, e.g. when the built-in font
+is hard to read on a monitor:
+
+- *Texts*: the font of the system (the proportional font fontconfig gives,
+  e.g. Noto Sans; the default), the font of the values, or one of the
+  fonts of the system with Czech letters.
+- *Values and code*: the built-in font (ProggyClean, the default) or one of
+  the monospaced fonts of the system.
+- The fonts are the regular cut of each family, found by fontconfig
+  (`fc-list`, `fc-match`, part of every Linux desktop).
+- *Size (pixels)*: 10 to 24, for both fonts. The windows, panels, fields and
+  table columns grow and shrink with the fonts.
+- The change takes effect at once; the lines under the size show how each
+  font looks. *Default* goes back to the font of the system for the texts
+  and the built-in font at 13 pixels for the values.
 
 The choice holds for the whole program (all configurations) and is saved in
-`~/.config/sbc-emu/settings`. If the chosen font file cannot be loaded at a
+`~/.config/sbc-emu/settings`. If a chosen font file cannot be loaded at a
 start (e.g. the font was uninstalled), the emulator says so on the terminal
-and in the window and uses the built-in font.
+and in the window and uses the built-in font for the values, the font of
+the values for the texts. Without a proportional font of the system the
+texts are in the font of the values.
 
 ### 3.9 Logic analyser
 

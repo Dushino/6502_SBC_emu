@@ -61,7 +61,10 @@ impl MbankWindow {
         panel::window(ui, key, open).build(|| {
             ui.text(format!("Selected bank {selected} of {count}"));
             ui.text(format!("Register {register}, window {window}"));
-            ui.text(format!("Banks {}", bank_row(count, usize::from(selected))));
+            ui.text("Banks");
+            ui.same_line();
+            let _values = panel::values_font(ui);
+            ui.text(bank_row(count, usize::from(selected)));
         });
     }
 }

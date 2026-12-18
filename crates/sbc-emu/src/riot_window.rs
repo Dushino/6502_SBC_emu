@@ -155,7 +155,10 @@ impl RiotWindow {
                 port_view::apply::<Riot6530>(session, *item, click);
             }
             ui.separator();
-            ui.text(&timer);
+            {
+                let _values = panel::values_font(ui);
+                ui.text(&timer);
+            }
             ui.text(&interrupt);
         });
     }

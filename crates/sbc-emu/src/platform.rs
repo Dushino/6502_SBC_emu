@@ -5,7 +5,7 @@
 
 use std::error::Error;
 use std::ffi::c_void;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{
@@ -18,8 +18,9 @@ use sdl3::VideoSubsystem;
 use sdl3::event::{Event, WindowEvent};
 use sdl3::video::{GLProfile, SwapInterval};
 
-use crate::fonts::{DEFAULT_FONT_SIZE, FontSettings};
+use crate::fonts::{DEFAULT_FONT_SIZE, FontSettings, TextFont};
 use crate::layout::{ScreenArea, WindowGeometry};
+use crate::panel;
 
 /// The smallest size of a panel that is not docked, in screen pixels, so
 /// that it cannot be made too small to use.
@@ -344,17 +345,55 @@ pub trait App {
         None
     }
 
-    /// Tells whether the font of the start or of the last request could be
-    /// loaded (if not, the built-in font is used).
-    fn font_loaded(&mut self, _result: Result<(), String>) {}
+    /// Tells whether the fonts of the start or of the last request could
+    /// be loaded (if not, the built-in font is used for the values, the
+    /// font of the values for the texts).
+    fn font_loaded(&mut self, _loaded: FontsLoaded) {}
 }
 
-/// Whether going from the font `old` to `new` needs the font loaded again:
-/// another file, or the built-in font between its bitmap version (at its
-/// own size) and its scalable one. Otherwise only the size changes, which
-/// a loaded font draws at any size.
+/// The fonts of the window: the font of the texts, which the window is
+/// drawn in, and the monospaced font of values and code
+/// (`panel::values_font` puts it in place).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fonts {
+    /// The font of values and code.
+    pub values: FontId,
+    /// The font of the texts (the font of the values if none other).
+    pub text: FontId,
+}
+
+/// Whether each font could be loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontsLoaded {
+    /// The font of the values; if not, the built-in font is used.
+    pub values: Result<(), String>,
+    /// The font of the texts; if not, the font of the values is used.
+    pub text: Result<(), String>,
+}
+
+impl FontsLoaded {
+    /// What is loaded of `settings`: the built-in font for values that
+    /// could not be loaded, the values font for texts that could not.
+    pub fn applied(&self, settings: &FontSettings) -> FontSettings {
+        FontSettings {
+            file: settings.file.clone().filter(|_| self.values.is_ok()),
+            size: settings.size,
+            text: if self.text.is_ok() {
+                settings.text.clone()
+            } else {
+                TextFont::Values
+            },
+        }
+    }
+}
+
+/// Whether going from the fonts `old` to `new` needs the fonts loaded
+/// again: another file, or the built-in font between its bitmap version (at
+/// its own size) and its scalable one. Otherwise only the size changes,
+/// which a loaded font draws at any size.
 pub fn reload_needed(old: &FontSettings, new: &FontSettings) -> bool {
     old.file != new.file
+        || old.text_file() != new.text_file()
         || (new.file.is_none()
             && (old.size == DEFAULT_FONT_SIZE) != (new.size == DEFAULT_FONT_SIZE))
 }
@@ -368,41 +407,43 @@ pub fn size_style(imgui: &mut Context, base: &Style, settings: &FontSettings) {
     style.set_font_size_base(settings.size as f32);
 }
 
-/// Loads the font of `settings` in place of `current` (the font loaded
-/// before) and sizes the style for it, starting from `base` (the style for
-/// the built-in font at its size). The built-in font is the bitmap one at
-/// its own size, a scalable version of it at other sizes. A font file that
-/// cannot be loaded gives the built-in font and an error.
-pub fn load_font(
+/// Loads the fonts of `settings` in place of `current` (the fonts loaded
+/// before) and sizes the style for them, starting from `base` (the style
+/// for the built-in font at its size). The built-in font is the bitmap one
+/// at its own size, a scalable version of it at other sizes. A font file of
+/// the values that cannot be loaded gives the built-in font and an error,
+/// one of the texts the font of the values and an error.
+pub fn load_fonts(
     imgui: &mut Context,
     base: &Style,
-    current: Option<FontId>,
+    current: Option<Fonts>,
     settings: &FontSettings,
-) -> (FontId, Result<(), String>) {
+) -> (Fonts, FontsLoaded) {
     let atlas = imgui.font_atlas();
-    // Removing a font invalidates all font handles: the new one comes after.
-    if let Some(old) = current {
-        atlas.remove_font(old);
+    // Removing a font invalidates all font handles: both go at once, the new
+    // ones come after.
+    if current.is_some() {
+        atlas.clear_fonts();
     }
-    let mut result = Ok(());
-    let from_file = settings.file.as_ref().and_then(|file| {
-        let loaded = std::fs::read(file)
+    let load = |file: &Path| {
+        std::fs::read(file)
             .map_err(|error| error.to_string())
             .and_then(|bytes| {
                 atlas
                     .try_add_font(&[FontSource::ttf_bytes(&bytes)])
                     .map_err(|error| error.to_string())
-            });
-        loaded
-            .map_err(|error| {
-                result = Err(format!(
-                    "the font `{}` cannot be loaded: {error}",
-                    file.display()
-                ));
             })
-            .ok()
-    });
-    let font = from_file.unwrap_or_else(|| {
+            .map_err(|error| format!("the font `{}` cannot be loaded: {error}", file.display()))
+    };
+    let mut loaded = FontsLoaded {
+        values: Ok(()),
+        text: Ok(()),
+    };
+    let from_file = settings
+        .file
+        .as_deref()
+        .and_then(|file| load(file).map_err(|error| loaded.values = Err(error)).ok());
+    let values = from_file.unwrap_or_else(|| {
         let built_in = if settings.size == DEFAULT_FONT_SIZE {
             FontSource::default_bitmap()
         } else {
@@ -410,8 +451,12 @@ pub fn load_font(
         };
         atlas.add_font(&[built_in])
     });
+    let text = settings
+        .text_file()
+        .and_then(|file| load(&file).map_err(|error| loaded.text = Err(error)).ok())
+        .unwrap_or(values);
     size_style(imgui, base, settings);
-    (font, result)
+    (Fonts { values, text }, loaded)
 }
 
 /// Opens the window and runs `app` until the main window is closed, the
@@ -474,12 +519,9 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
     imgui.enable_multi_viewport();
     apply_style(imgui.style_mut());
     let base_style = imgui.style().clone();
-    let (mut font, font_result) = load_font(&mut imgui, &base_style, None, &settings.font);
-    // What is loaded: the built-in font if the file could not be.
-    let mut loaded = FontSettings {
-        file: settings.font.file.clone().filter(|_| font_result.is_ok()),
-        size: settings.font.size,
-    };
+    let (mut fonts, fonts_result) = load_fonts(&mut imgui, &base_style, None, &settings.font);
+    // What is loaded: the built-in font if a file could not be.
+    let mut loaded = fonts_result.applied(&settings.font);
 
     // SAFETY: `window` and `gl_context` are declared before `imgui` and the
     // backend, so they outlive both; the backend is shut down explicitly below.
@@ -503,7 +545,7 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
             .contains(BackendFlags::PLATFORM_HAS_VIEWPORTS),
     };
     app.start(&gl, &info)?;
-    app.font_loaded(font_result);
+    app.font_loaded(fonts_result);
 
     if !settings.layout.is_empty() {
         imgui.load_ini_settings(&settings.layout);
@@ -551,8 +593,10 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
             let frame = imgui.begin_frame();
             let keep_open = {
                 let ui = frame.ui();
-                // The chosen font, at the size of the style.
-                let _font = ui.push_font_with_size(Some(font), 0.0);
+                // The font of the texts, at the size of the style; the font
+                // of the values for those who draw values.
+                let _font = ui.push_font_with_size(Some(fonts.text), 0.0);
+                panel::set_fonts(fonts.values, fonts.text);
                 app.frame(ui, &gl)
             };
             let prepared = backend.prepare(frame, || window.gl_make_current(&gl_context))?;
@@ -576,15 +620,15 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
             // Between frames the font atlas may change.
             if let Some(request) = app.font_request() {
                 if reload_needed(&loaded, &request) {
-                    let (new_font, result) =
-                        load_font(&mut imgui, &base_style, Some(font), &request);
-                    font = new_font;
-                    loaded.file = request.file.clone().filter(|_| result.is_ok());
+                    let (new_fonts, result) =
+                        load_fonts(&mut imgui, &base_style, Some(fonts), &request);
+                    fonts = new_fonts;
+                    loaded = result.applied(&request);
                     app.font_loaded(result);
                 } else {
                     size_style(&mut imgui, &base_style, &request);
+                    loaded.size = request.size;
                 }
-                loaded.size = request.size;
             }
 
             frames += 1;
@@ -651,10 +695,15 @@ mod tests {
 
     #[test]
     fn a_font_is_loaded_again_only_when_needed() {
-        let built_in = |size| FontSettings { file: None, size };
+        let built_in = |size| FontSettings {
+            file: None,
+            size,
+            text: TextFont::Values,
+        };
         let file = |size| FontSettings {
             file: Some(PathBuf::from("/fonts/mono.ttf")),
             size,
+            text: TextFont::Values,
         };
         assert!(!reload_needed(&file(13), &file(20)), "a TTF at any size");
         assert!(reload_needed(&built_in(13), &file(13)), "another file");
@@ -667,6 +716,44 @@ mod tests {
             !reload_needed(&built_in(14), &built_in(20)),
             "vector at any size"
         );
+        let text = FontSettings {
+            text: TextFont::File(PathBuf::from("/fonts/sans.ttf")),
+            ..file(13)
+        };
+        assert!(reload_needed(&file(13), &text), "another font of the texts");
+        assert!(!reload_needed(
+            &text,
+            &FontSettings {
+                size: 20,
+                ..text.clone()
+            }
+        ));
+    }
+
+    #[test]
+    fn what_could_not_be_loaded_is_replaced() {
+        let settings = FontSettings {
+            file: Some(PathBuf::from("/fonts/mono.ttf")),
+            size: 15,
+            text: TextFont::File(PathBuf::from("/fonts/sans.ttf")),
+        };
+        let failed = FontsLoaded {
+            values: Err("no".into()),
+            text: Err("no".into()),
+        };
+        assert_eq!(
+            failed.applied(&settings),
+            FontSettings {
+                file: None,
+                size: 15,
+                text: TextFont::Values
+            }
+        );
+        let fine = FontsLoaded {
+            values: Ok(()),
+            text: Ok(()),
+        };
+        assert_eq!(fine.applied(&settings), settings);
     }
 
     #[test]

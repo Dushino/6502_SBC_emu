@@ -65,6 +65,7 @@ impl StackPanel {
         }
         let Self { open, key } = self;
         panel::window(ui, key, open).build(|| {
+            let _values = panel::values_font(ui);
             let machine = session.machine();
             let s = machine.cpu().registers().s;
             let bus = machine.bus();

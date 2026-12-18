@@ -62,15 +62,18 @@ fn bit_table<'ui>(ui: &'ui Ui, id: &str) -> Option<impl Drop + 'ui> {
         ui.table_setup_column_fixed_width(&name, TableColumnFlags::NONE, panel::px(ui, BIT_WIDTH));
     }
     ui.table_next_row();
+    let values = panel::values_font(ui);
     for name in bit_names() {
         ui.table_next_column();
         ui.text(format!(" {name}"));
     }
+    drop(values);
     Some(table)
 }
 
 /// The level of a bit as `0` or `1`, green when high.
 fn level_text(ui: &Ui, high: bool) {
+    let _values = panel::values_font(ui);
     if high {
         ui.text_colored(HIGH_TEXT_COLOR, "  1");
     } else {
@@ -180,7 +183,10 @@ impl PortInWindow {
                 ..
             } = self;
             panel::window(ui, key, open).build(|| {
-                ui.text(value_text(value));
+                {
+                    let _values = panel::values_font(ui);
+                    ui.text(value_text(value));
+                }
                 let Some(_table) = bit_table(ui, "inputs") else {
                     return;
                 };
@@ -323,7 +329,10 @@ impl PortOutWindow {
         let mut request: Option<PinRequest> = None;
         let Self { open, key, .. } = self;
         panel::window(ui, key, open).build(|| {
-            ui.text(value_text(value));
+            {
+                let _values = panel::values_font(ui);
+                ui.text(value_text(value));
+            }
             let Some(_table) = bit_table(ui, "outputs") else {
                 return;
             };

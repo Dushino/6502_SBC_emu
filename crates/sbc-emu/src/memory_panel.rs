@@ -183,6 +183,7 @@ impl MemoryPanel {
                 *editing = None;
             }
             ui.child_window("##rows").build(|| {
+                let _values = panel::values_font(ui);
                 draw_rows(ui, session, current, scroll_to, editing, error);
                 let row_height = ui.text_line_height_with_spacing();
                 *top_row = (ui.scroll_y() / row_height).round() as usize;

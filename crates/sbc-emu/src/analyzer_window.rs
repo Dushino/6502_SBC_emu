@@ -751,9 +751,12 @@ impl AnalyzerWindow {
                 ui.text("Address");
                 ui.same_line();
                 ui.set_next_item_width(panel::px(ui, 140.0));
-                ui.input_text("##trigger address", &mut form.address)
-                    .hint("$8001 or a label")
-                    .build();
+                {
+                    let _values = panel::values_font(ui);
+                    ui.input_text("##trigger address", &mut form.address)
+                        .hint("$8001 or a label")
+                        .build();
+                }
                 ui.same_line();
                 let kinds = [WatchKind::Write, WatchKind::Read, WatchKind::Access];
                 let mut kind = kinds
@@ -768,6 +771,7 @@ impl AnalyzerWindow {
                 ui.text("Value");
                 ui.same_line();
                 ui.set_next_item_width(panel::px(ui, 60.0));
+                let _values = panel::values_font(ui);
                 ui.input_text("##trigger value", &mut form.value)
                     .hint("any")
                     .build();
@@ -799,6 +803,9 @@ impl AnalyzerWindow {
 
     /// The time axis and the lanes; the cursors below.
     fn lanes_area(&mut self, ui: &Ui, session: &mut Session) {
+        // The time axis, the lanes and the cursors in the font of the
+        // values (their menus in that of the texts).
+        let _values = panel::values_font(ui);
         let name_width = panel::px(ui, NAME_WIDTH);
         let lane_height = (ui.text_line_height() * 1.8).round();
         let ruler_height = ui.text_line_height() + panel::px(ui, 8.0);
@@ -1001,6 +1008,7 @@ impl AnalyzerWindow {
             if let Some(_menu) =
                 ui.begin_popup_context_item_with_label(Some(&format!("lane menu {index}")))
             {
+                let _text = panel::text_font(ui);
                 if ui.menu_item_enabled_selected_no_shortcut("Move up", false, index > 0) {
                     actions.push(LaneAction::Up(index));
                 }
@@ -1055,6 +1063,7 @@ impl AnalyzerWindow {
             self.menu_cycle = view.cycle_at(mouse_x).round().max(0.0) as u64;
         }
         if let Some(_menu) = ui.begin_popup_context_item_with_label(Some("canvas menu")) {
+            let _text = panel::text_font(ui);
             if ui.menu_item("Cursor A here") {
                 self.cursors[0] = Some(self.menu_cycle);
             }

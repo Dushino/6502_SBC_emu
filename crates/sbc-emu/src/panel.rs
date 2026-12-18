@@ -221,6 +221,35 @@ pub enum Input {
     Cancelled,
 }
 
+thread_local! {
+    /// The fonts of the window drawn now: of values and code, of the texts.
+    static FONTS: std::cell::Cell<Option<(dear_imgui_rs::FontId, dear_imgui_rs::FontId)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Sets the fonts of values and code and of the texts for the frames drawn
+/// from now on (the platform and the test robot do, before each frame).
+pub fn set_fonts(values: dear_imgui_rs::FontId, text: dear_imgui_rs::FontId) {
+    FONTS.with(|cell| cell.set(Some((values, text))));
+}
+
+/// Draws in the monospaced font of values and code until the returned
+/// token is dropped (the window is drawn in the font of the texts). Nothing
+/// changes where none is set, e.g. in unit tests.
+pub fn values_font(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    FONTS
+        .with(std::cell::Cell::get)
+        .map(|(values, _)| ui.push_font_with_size(Some(values), 0.0))
+}
+
+/// Draws in the font of the texts until the returned token is dropped, e.g.
+/// a menu opened among values.
+pub fn text_font(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    FONTS
+        .with(std::cell::Cell::get)
+        .map(|(_, text)| ui.push_font_with_size(Some(text), 0.0))
+}
+
 /// Draws the input field of a cell being edited, `width` pixels wide.
 pub fn edit_field<T>(ui: &Ui, id: &str, editing: &mut Editing<T>, width: f32) -> Input {
     if std::mem::take(&mut editing.focus) {

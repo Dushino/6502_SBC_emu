@@ -247,9 +247,25 @@ fn a_missing_font_gives_a_warning_and_the_built_in_font() {
         "{stderr}"
     );
     assert_eq!(
-        settings, "font=\nfont_size=15\n",
+        settings, "font=\nfont_size=15\ntext_font=system\n",
         "the font in use is saved"
     );
+}
+
+#[test]
+fn a_missing_font_of_the_texts_gives_the_font_of_the_values() {
+    let (stderr, settings) = run_with_settings(
+        "text-font-missing",
+        "font=\nfont_size=13\ntext_font=/nowhere/Sans.ttf\n",
+    );
+    assert!(
+        stderr.starts_with("warning: the font `/nowhere/Sans.ttf` cannot be loaded")
+            && stderr
+                .trim_end()
+                .ends_with("the font of the values is used"),
+        "{stderr}"
+    );
+    assert_eq!(settings, "font=\nfont_size=13\ntext_font=values\n");
 }
 
 #[test]

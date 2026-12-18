@@ -476,6 +476,9 @@ impl GeneratorWindow {
                 );
                 ui.table_setup_column("Comment", TableColumnFlags::NONE, None);
                 ui.table_headers_row();
+                // The lines in the font of the values (their menus in that
+                // of the texts).
+                let _values = panel::values_font(ui);
                 let rows = self.table.rows().to_vec();
                 for (index, row) in rows.iter().enumerate() {
                     let line = index + 1;
@@ -498,6 +501,7 @@ impl GeneratorWindow {
                     if let Some(_menu) =
                         ui.begin_popup_context_item_with_label(Some(&format!("row menu {index}")))
                     {
+                        let _text = panel::text_font(ui);
                         for (label, action) in [
                             ("Insert a line above", RowAction::InsertAbove),
                             ("Insert a line below", RowAction::InsertBelow),

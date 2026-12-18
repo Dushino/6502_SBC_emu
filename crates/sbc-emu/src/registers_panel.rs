@@ -172,6 +172,8 @@ impl RegistersPanel {
                 *editing = None;
             }
             let registers = session.machine().cpu().registers();
+            // The registers and flags in the font of the values.
+            let values = panel::values_font(ui);
             for register in Register::ALL {
                 ui.text(format!("{:<2}", register.name()));
                 ui.same_line();
@@ -214,6 +216,7 @@ impl RegistersPanel {
             }
             ui.separator();
             draw_flags(ui, session, registers, paused);
+            drop(values);
             if let Some(message) = error {
                 ui.text_colored([1.0, 0.4, 0.4, 1.0], message.as_str());
             }
@@ -251,13 +254,17 @@ fn draw_flags(ui: &Ui, session: &mut Session, registers: Registers, paused: bool
 /// The cycle counter and the stopwatch.
 fn draw_cycles(ui: &Ui, session: &mut Session) {
     let cycles = session.machine().cycles();
-    ui.text(format!("Cycles     {}", format_cycles(cycles)));
     let elapsed = session.debugger().stopwatch().elapsed(cycles);
-    ui.text(format!("Stopwatch  {}", format_cycles(elapsed)));
+    {
+        let _values = panel::values_font(ui);
+        ui.text(format!("Cycles     {}", format_cycles(cycles)));
+        ui.text(format!("Stopwatch  {}", format_cycles(elapsed)));
+    }
     ui.same_line();
     if ui.small_button("Reset##stopwatch") {
         session.debugger_mut().stopwatch_mut().reset(cycles);
     }
+    let _values = panel::values_font(ui);
     ui.text(format!(
         "           {}",
         format_micros(elapsed, session.clock_hz())

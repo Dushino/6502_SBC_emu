@@ -317,7 +317,10 @@ fn draw_port<L: Copy>(ui: &Ui, port: &PortView<L>) -> Option<Click<L>> {
     let name = port.name;
     ui.text(format!("Port {name} (P{name}7 - P{name}0)"));
     ui.same_line();
-    ui.text_disabled(format!("${:02X}", port.levels));
+    {
+        let _values = crate::panel::values_font(ui);
+        ui.text_disabled(format!("${:02X}", port.levels));
+    }
     let mut clicked =
         draw_pins(ui, &format!("port {name}"), &port.pins).map(|action| match action {
             PinAction::Toggle(index) => Click::Port(name, toggled(port.input, &port.pins[index])),
@@ -364,6 +367,8 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<PinAction> {
     for pin in pins {
         ui.table_setup_column_fixed_width(&pin.name, TableColumnFlags::NONE, px(ui, PIN_WIDTH));
     }
+    // The directions and names in the font of the values.
+    let values = crate::panel::values_font(ui);
     ui.table_next_row();
     for pin in pins {
         ui.table_next_column();
@@ -379,6 +384,7 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<PinAction> {
         ui.table_next_column();
         ui.text(&pin.name);
     }
+    drop(values);
     ui.table_next_row();
     let height = ui.text_line_height();
     for (index, pin) in pins.iter().enumerate() {

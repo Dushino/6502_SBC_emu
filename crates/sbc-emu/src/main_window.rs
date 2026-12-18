@@ -33,7 +33,7 @@ use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
 use crate::panel;
 use crate::peripherals::Peripherals;
-use crate::platform::{self, App, WindowSettings};
+use crate::platform::{self, App, FontsLoaded, WindowSettings};
 use crate::points_panel::PointsPanel;
 use crate::registers_panel::RegistersPanel;
 use crate::session::{PowerCycleError, Session, StatusLine};
@@ -778,6 +778,8 @@ const STATUS_COLUMNS: [f32; 5] = [0.0, 30.0, 56.0, 78.0, 98.0];
 
 /// The status bar: state, PC, cycles, speed, halt of the CPU.
 fn status_bar(ui: &Ui, status: &StatusLine) {
+    // In the font of the values: the fields keep their columns.
+    let _values = panel::values_font(ui);
     let char_width = ui.calc_text_size("0")[0];
     let left = ui.cursor_pos()[0];
     let fields = [
@@ -831,11 +833,14 @@ impl App for MainWindow {
         request
     }
 
-    fn font_loaded(&mut self, result: Result<(), String>) {
-        if let Err(message) = &result {
+    fn font_loaded(&mut self, loaded: FontsLoaded) {
+        if let Err(message) = &loaded.values {
             eprintln!("warning: {message}; the built-in font is used");
         }
-        self.font_window.loaded(result);
+        if let Err(message) = &loaded.text {
+            eprintln!("warning: {message}; the font of the values is used");
+        }
+        self.font_window.loaded(loaded);
         self.save_font();
     }
 }

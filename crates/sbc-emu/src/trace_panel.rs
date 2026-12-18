@@ -124,6 +124,8 @@ impl TracePanel {
             }
             ui.table_setup_column("Instruction", TableColumnFlags::NONE, None);
             ui.table_headers_row();
+            // The rows in the font of the values.
+            let _values = panel::values_font(ui);
             let mut clipper = ListClipper::new(rows.len()).begin(ui);
             while clipper.step() {
                 for row in &rows[clipper.display_start()..clipper.display_end()] {

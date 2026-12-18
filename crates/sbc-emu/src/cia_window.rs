@@ -193,6 +193,8 @@ impl CiaWindow {
                 port_view::apply::<Cia>(session, *item, click);
             }
             ui.separator();
+            // The registers in the font of the values.
+            let _values = panel::values_font(ui);
             ui.text(format!(
                 "PRA ${:02X}  DDRA ${:02X}  PRB ${:02X}  DDRB ${:02X}",
                 registers.pra, registers.ddra, registers.prb, registers.ddrb

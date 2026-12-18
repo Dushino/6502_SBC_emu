@@ -275,7 +275,10 @@ impl Display7Window {
             panel::slider(ui, "Scale", &mut self.scale, 1, MAX_SCALE);
             ui.same_line();
             ui.checkbox("Show codes", &mut self.codes);
+            // The codes in the font of the values.
+            let values = panel::values_font(ui);
             let hovered = draw_panel(ui, display, &picture, self.scale as f32, self.codes);
+            drop(values);
             if let Some(digit) = hovered {
                 ui.tooltip_text(digit_tooltip(display, digit, &picture[digit]));
             }

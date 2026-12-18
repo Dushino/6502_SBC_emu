@@ -19,7 +19,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | automatic (plan step 33) |
 | [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | automatic (plan step 33) |
 | [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
-| [UI-10](#ui-10-font) | Font and its size | automatic (plan step 38) |
+| [UI-10](#ui-10-font) | Fonts and their size | automatic (plan steps 38, 41) |
 | [UI-11](#ui-11-pin-points) | Pin points | step 13 not run yet; the rest automatic (plan step 35) |
 | [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | steps 2, 11, 12, 15 not run yet; the rest automatic (plan step 35) |
 | [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | automatic (plan step 36) |
@@ -232,15 +232,17 @@ Results of the last run:
 
 ## UI-10: Font
 
-All steps are done by the test robot (plan step 38): the test `ui10_font`
-in `crates/sbc-emu/src/main_window/checks/`, which starts the G3 test
-machine with a file of settings of its own (in a temporary directory),
-chooses a monospaced font of the system (DejaVu Sans Mono if there is one;
-without any, steps 2-6 are left out), checks the preview and that the font
-changes at once, sets 18 pixels and checks that the pins of the VIA and the
-headings of *Messages* and *Trace* do not overlap, starts again, starts
-another configuration, and goes back to the default. Run it alone with
-`cargo test -p sbc-emu ui10_font`.
+All steps are done by the test robot (plan steps 38 and 41): the test
+`ui10_font` in `crates/sbc-emu/src/main_window/checks/`, which starts the
+G3 test machine with a file of settings of its own (in a temporary
+directory), checks which places are in the font of the texts (the font of
+the system) and which in that of the values, chooses a monospaced font of
+the system for the values (DejaVu Sans Mono if there is one; without any,
+steps 2-6 are left out) and the font of the values for the texts, checks
+the previews and that the fonts change at once, sets 18 pixels and checks
+that the pins of the VIA and the headings of *Messages* and *Trace* do not
+overlap, starts again, starts another configuration, and goes back to the
+default. Run it alone with `cargo test -p sbc-emu ui10_font`.
 
 ## UI-11: Pin points
 
