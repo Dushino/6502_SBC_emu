@@ -6,9 +6,10 @@ use sbc_core::serial::NoSerialPorts;
 use dear_imgui_rs::{Key, MouseButton};
 
 use super::ports_copy;
-use crate::keypad_window::{CAP_COLOR, EXTRA_COLOR, LOCKED_COLOR, SCANNED_COLOR};
+use crate::keypad_window::{CAP_COLOR, EXTRA_COLOR, SCANNED_COLOR};
 use crate::main_window::robot::{Dot, Robot, Text, rgba};
 use crate::test_support::TempDir;
+use crate::theme::palette;
 
 /// The keypad of the check.
 const KEYPAD: &str = "KEYPAD 4x4 ROWS $8000 PB0-PB3 LOW COLUMNS $8000 PB4-PB7 LOW \\
@@ -101,10 +102,10 @@ fn ui14_keypad() {
         a.max[0] + 14.0,
         a.max[1] + 14.0,
     ];
-    assert!(robot.shows_color_in(rgba(LOCKED_COLOR), frame));
+    assert!(robot.shows_color_in(rgba(palette().key_locked), frame));
     assert_eq!(robot.dot("PB7"), Dot::Low);
     robot.click_with(MouseButton::Right, a.middle());
-    assert!(!robot.shows_color_in(rgba(LOCKED_COLOR), frame));
+    assert!(!robot.shows_color_in(rgba(palette().key_locked), frame));
     assert_eq!(robot.dot("PB7"), Dot::HighInput);
 
     // 8. Enter is key D (row 3): not selected, nothing; row 3 selected too,

@@ -11,10 +11,10 @@ use crate::debug_setup::SETUP_EXTENSION;
 use crate::file_browser::FileBrowser;
 use crate::load_dialog::entry_label;
 use crate::panel;
+use crate::theme::palette;
 
 /// Size when it opens.
 const SIZE: [f32; 2] = [600.0, 440.0];
-const ERROR_COLOR: [f32; 4] = [1.0, 0.4, 0.4, 1.0];
 const EXTENSIONS: [&str; 1] = [SETUP_EXTENSION];
 
 /// What the dialog does.
@@ -240,11 +240,11 @@ impl SetupDialog {
             .build();
         if self.replace.is_some() {
             ui.text_colored(
-                ERROR_COLOR,
+                palette().error,
                 "The file exists: press Save again to replace it.",
             );
         } else if let Some(error) = self.browser.error() {
-            ui.text_colored(ERROR_COLOR, error);
+            ui.text_colored(palette().error, error);
         } else if self.messages.is_empty() {
             ui.text_disabled(match self.action {
                 SetupAction::Save => "Breakpoints, watchpoints, pin points, switches, locked keys.",
@@ -253,7 +253,7 @@ impl SetupDialog {
         } else {
             for message in self.messages.iter().take(6) {
                 if self.error {
-                    ui.text_colored(ERROR_COLOR, message);
+                    ui.text_colored(palette().error, message);
                 } else {
                     ui.text_disabled(message);
                 }

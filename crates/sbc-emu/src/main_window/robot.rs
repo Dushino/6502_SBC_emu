@@ -32,10 +32,10 @@ use crate::fonts::{FontSettings, TextFont};
 use crate::layout::LayoutFile;
 use crate::panel;
 use crate::platform::{self, App, Fonts};
-use crate::port_view::{INPUT_COLOR_HIGH, LOW_COLOR, OUTPUT_COLOR};
-use crate::port_window::{KNOB_COLOR, LED_OFF_COLOR, LED_ON_COLOR, OFF_COLOR, ON_COLOR};
+use crate::port_window::{KNOB_COLOR, LED_OFF_COLOR, LED_ON_COLOR, ON_COLOR};
 use crate::session::Session;
 use crate::test_support::imgui_lock;
+use crate::theme::{self, Scheme, SchemeChoice};
 
 /// The size of the main window, as at the first start of the emulator.
 const DISPLAY_SIZE: [f32; 2] = [1280.0, 800.0];
@@ -279,6 +279,10 @@ pub struct Robot {
     loaded: FontSettings,
     base_style: Style,
     settings: Option<PathBuf>,
+    /// The colour scheme drawn in, and the scheme of the desktop as the
+    /// test sets it (dark at the start).
+    scheme: Scheme,
+    system_scheme: Scheme,
     /// The size of a character in the last frame, and of the picture of
     /// each character of the sample.
     cell: [f32; 2],
@@ -325,7 +329,7 @@ impl Robot {
     }
 
     /// Starts the emulator with the configuration `config` and `settings`
-    /// as the file of the settings of the program (the font).
+    /// as the file of the settings of the program (the fonts, the colours).
     pub fn start_with_settings(config: impl Into<PathBuf>, settings: &Path) -> Self {
         let startup = StartupOptions {
             config: config.into(),
@@ -341,8 +345,8 @@ impl Robot {
 
     /// Starts the emulator with `startup`, the layout `saved` (as read from
     /// the file next to the configuration) and the file of the settings of
-    /// the program `settings` (without it, the built-in font and nothing
-    /// saved); draws the first frames.
+    /// the program `settings` (without it, the built-in font, the dark
+    /// colours and nothing saved); draws the first frames.
     pub fn start_with(
         startup: StartupOptions,
         saved: &LayoutFile,
@@ -362,20 +366,24 @@ impl Robot {
         context.io_mut().set_display_size(DISPLAY_SIZE);
         let flags = context.io().config_flags() | ConfigFlags::DOCKING_ENABLE;
         context.io_mut().set_config_flags(flags);
-        platform::apply_style(context.style_mut());
+        theme::apply_style(context.style_mut(), Scheme::Dark);
+        theme::set_scheme(Scheme::Dark);
         // The font as the platform loads it.
         let base_style = context.style().clone();
         // Without settings of its own, the texts are in the font of the
-        // values, which the checks read as they were written for.
-        let font_settings = settings.as_ref().map_or_else(
-            || FontSettings {
-                text: TextFont::Values,
-                ..FontSettings::default()
+        // values and the colours dark, which the checks read as they were
+        // written for.
+        let (font_settings, colours) = settings.as_ref().map_or_else(
+            || {
+                let font = FontSettings {
+                    text: TextFont::Values,
+                    ..FontSettings::default()
+                };
+                (font, SchemeChoice::Dark)
             },
             |file| {
-                std::fs::read_to_string(file)
-                    .map(|text| FontSettings::parse(&text))
-                    .unwrap_or_default()
+                let text = std::fs::read_to_string(file).unwrap_or_default();
+                (FontSettings::parse(&text), SchemeChoice::parse(&text))
             },
         );
         let (fonts, fonts_result) =
@@ -401,6 +409,8 @@ impl Robot {
         window.font_window = FontWindow::new(font_settings.clone());
         window.settings_path.clone_from(&settings);
         window.saved_font = font_settings;
+        window.colours = colours;
+        window.saved_colours = colours;
         window.font_loaded(fonts_result);
         let mut robot = Self {
             context,
@@ -414,6 +424,8 @@ impl Robot {
             loaded,
             base_style,
             settings,
+            scheme: Scheme::Dark,
+            system_scheme: Scheme::Dark,
             cell: [0.0, 0.0],
             glyphs: HashMap::new(),
             _lock: lock,
@@ -461,10 +473,30 @@ impl Robot {
         self.frames(2);
     }
 
+    /// The desktop changes its colour scheme to `scheme` (from the next
+    /// frame).
+    pub fn set_system_scheme(&mut self, scheme: Scheme) {
+        self.system_scheme = scheme;
+    }
+
+    /// The colour scheme of the last frame.
+    pub fn scheme(&self) -> Scheme {
+        self.scheme
+    }
+
     /// Draws one frame, 1/60 s after the last one; the machine runs the
     /// cycles of that time (if it is running).
     pub fn frame(&mut self) {
         self.time.set(self.time.get() + FRAME_TIME);
+        // The colours may change between frames, as on the platform.
+        let system = self.system_scheme;
+        let wanted = self.window.scheme(&mut || system);
+        if wanted != self.scheme {
+            self.scheme = wanted;
+            theme::apply_style(&mut self.base_style, wanted);
+            platform::size_style(&mut self.context, &self.base_style, &self.loaded);
+        }
+        theme::set_scheme(self.scheme);
         let sample = sample_chars();
         let ui = self.context.frame();
         // The window in the font of the texts, at the size of the style,
@@ -793,7 +825,8 @@ impl Robot {
     /// Where the dot under the pin name `pin` is (the pin's level in the
     /// windows of the VIA, PIA, CIA, RRIOT).
     pub fn dot_place(&self, pin: &str) -> [f32; 2] {
-        self.shapes_below(pin, &[INPUT_COLOR_HIGH, OUTPUT_COLOR, LOW_COLOR])
+        let colors = self.scheme.palette();
+        self.shapes_below(pin, &[colors.high, colors.output, colors.low])
             .1
     }
 
@@ -801,7 +834,8 @@ impl Robot {
     /// blue with the knob on the right; off is grey with the knob on the
     /// left.
     pub fn switch(&self, bit: &str) -> bool {
-        let (track, middle) = self.shapes_below(bit, &[ON_COLOR, OFF_COLOR]);
+        let off = self.scheme.palette().switch_off;
+        let (track, middle) = self.shapes_below(bit, &[ON_COLOR, off]);
         let (_, knob) = self.shapes_below(bit, &[KNOB_COLOR]);
         let on = track[0].color == rgba(ON_COLOR);
         assert_eq!(
@@ -816,7 +850,8 @@ impl Robot {
 
     /// Where the switch under the bit name `bit` is.
     pub fn switch_place(&self, bit: &str) -> [f32; 2] {
-        self.shapes_below(bit, &[ON_COLOR, OFF_COLOR]).1
+        let off = self.scheme.palette().switch_off;
+        self.shapes_below(bit, &[ON_COLOR, off]).1
     }
 
     /// Whether the LED under the bit name `bit` of a `PORT_OUT` is on.
@@ -879,10 +914,11 @@ impl Robot {
     }
 
     fn dot_of(&self, color: [u8; 4]) -> Option<Dot> {
+        let colors = self.scheme.palette();
         [
-            (INPUT_COLOR_HIGH, Dot::HighInput),
-            (OUTPUT_COLOR, Dot::HighOutput),
-            (LOW_COLOR, Dot::Low),
+            (colors.high, Dot::HighInput),
+            (colors.output, Dot::HighOutput),
+            (colors.low, Dot::Low),
         ]
         .into_iter()
         .find(|(dot, _)| rgba(*dot) == color)

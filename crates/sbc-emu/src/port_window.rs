@@ -11,18 +11,17 @@ use sbc_core::devices::{PortIn, PortOut};
 use crate::panel;
 use crate::pin_watch::{self, PinMarks, PinRequest};
 use crate::session::Session;
+use crate::theme::palette;
 
 /// Width of the column of one bit.
 const BIT_WIDTH: f32 = 42.0;
-/// The track of a switch that is on, and off.
+/// The track of a switch that is on (off: `Palette::switch_off`).
 pub const ON_COLOR: [f32; 4] = [0.26, 0.59, 0.98, 1.0];
-pub const OFF_COLOR: [f32; 4] = [0.35, 0.35, 0.40, 1.0];
 /// The knob of a switch.
 pub const KNOB_COLOR: [f32; 4] = [0.95, 0.95, 0.95, 1.0];
-/// An LED that is on, and off.
+/// An LED that is on, and off (as on the hardware in both colour schemes).
 pub const LED_ON_COLOR: [f32; 4] = [0.3, 0.9, 0.4, 1.0];
 pub const LED_OFF_COLOR: [f32; 4] = [0.22, 0.24, 0.26, 1.0];
-const HIGH_TEXT_COLOR: [f32; 4] = [0.3, 0.9, 0.4, 1.0];
 
 /// The names of the bits, bit 7 first.
 pub fn bit_names() -> [String; 8] {
@@ -75,7 +74,7 @@ fn bit_table<'ui>(ui: &'ui Ui, id: &str) -> Option<impl Drop + 'ui> {
 fn level_text(ui: &Ui, high: bool) {
     let _values = panel::values_font(ui);
     if high {
-        ui.text_colored(HIGH_TEXT_COLOR, "  1");
+        ui.text_colored(palette().high, "  1");
     } else {
         ui.text_disabled("  0");
     }
@@ -273,7 +272,7 @@ fn draw_switch(ui: &Ui, on: bool) {
         draw.add_rect(
             [x, y],
             [x + width, y + height],
-            if on { ON_COLOR } else { OFF_COLOR },
+            if on { ON_COLOR } else { palette().switch_off },
         )
         .filled(true)
         .rounding(radius)

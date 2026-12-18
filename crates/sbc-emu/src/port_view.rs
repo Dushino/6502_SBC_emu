@@ -13,6 +13,7 @@ use sbc_core::devices::{Cia, ControlLine, LineState, Pia, Riot6530, Via};
 use crate::panel::px;
 use crate::pin_watch::{self, PinMarks, PinRequest};
 use crate::session::Session;
+use crate::theme::palette;
 
 /// One pin of a port, or a control line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,9 +67,9 @@ pub fn toggled(levels: u8, pin: &Pin) -> u8 {
 /// green, a high output amber, a low pin grey.
 pub fn level_color(pin: &Pin) -> [f32; 4] {
     match (pin.high, pin.output) {
-        (false, _) => LOW_COLOR,
-        (true, false) => INPUT_COLOR_HIGH,
-        (true, true) => OUTPUT_COLOR,
+        (false, _) => palette().low,
+        (true, false) => palette().high,
+        (true, true) => palette().output,
     }
 }
 
@@ -101,11 +102,6 @@ pub fn edge_text(positive: bool) -> &'static str {
         "falling edge"
     }
 }
-
-const INPUT_COLOR: [f32; 4] = [0.4, 0.8, 1.0, 1.0];
-pub const INPUT_COLOR_HIGH: [f32; 4] = [0.3, 0.9, 0.4, 1.0];
-pub const OUTPUT_COLOR: [f32; 4] = [1.0, 0.75, 0.3, 1.0];
-pub const LOW_COLOR: [f32; 4] = [0.35, 0.35, 0.4, 1.0];
 
 /// Width of the column of one pin.
 const PIN_WIDTH: f32 = 34.0;
@@ -277,7 +273,7 @@ pub fn apply<T: PortChip>(session: &mut Session, item: ItemId, click: Click<T::L
 /// menu.
 pub fn draw_irq(ui: &Ui, name: &str, active: bool, marks: PinMarks) -> Option<PinRequest> {
     if active {
-        ui.text_colored(OUTPUT_COLOR, format!("{name}: active"));
+        ui.text_colored(palette().output, format!("{name}: active"));
     } else {
         ui.text_disabled(format!("{name}: inactive"));
     }
@@ -373,9 +369,9 @@ fn draw_pins(ui: &Ui, id: &str, pins: &[Pin]) -> Option<PinAction> {
     for pin in pins {
         ui.table_next_column();
         let color = if pin.output {
-            OUTPUT_COLOR
+            palette().output
         } else {
-            INPUT_COLOR
+            palette().input
         };
         ui.text_colored(color, direction_label(pin.output));
     }
@@ -457,10 +453,10 @@ mod tests {
     #[test]
     fn level_colours_as_in_the_mockup() {
         let pins = pins('A', 0b1010_0000, 0b1100_0000);
-        assert_eq!(level_color(&pins[0]), OUTPUT_COLOR, "high output");
-        assert_eq!(level_color(&pins[1]), INPUT_COLOR_HIGH, "high input");
-        assert_eq!(level_color(&pins[2]), LOW_COLOR, "low output");
-        assert_eq!(level_color(&pins[3]), LOW_COLOR, "low input");
+        assert_eq!(level_color(&pins[0]), palette().output, "high output");
+        assert_eq!(level_color(&pins[1]), palette().high, "high input");
+        assert_eq!(level_color(&pins[2]), palette().low, "low output");
+        assert_eq!(level_color(&pins[3]), palette().low, "low input");
     }
 
     #[test]

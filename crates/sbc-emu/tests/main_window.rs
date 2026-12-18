@@ -247,7 +247,7 @@ fn a_missing_font_gives_a_warning_and_the_built_in_font() {
         "{stderr}"
     );
     assert_eq!(
-        settings, "font=\nfont_size=15\ntext_font=system\n",
+        settings, "font=\nfont_size=15\ntext_font=system\ncolours=system\n",
         "the font in use is saved"
     );
 }
@@ -265,7 +265,10 @@ fn a_missing_font_of_the_texts_gives_the_font_of_the_values() {
                 .ends_with("the font of the values is used"),
         "{stderr}"
     );
-    assert_eq!(settings, "font=\nfont_size=13\ntext_font=values\n");
+    assert_eq!(
+        settings,
+        "font=\nfont_size=13\ntext_font=values\ncolours=system\n"
+    );
 }
 
 #[test]

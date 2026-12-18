@@ -906,11 +906,21 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   (sections 7.10 and 7.11). Every window can be dragged out of the main
   window and becomes a separate desktop window, or docked back into it
   (Dear ImGui multi-viewport and docking).
-- **Font** (*View → Font...*): the font of the user interface, the
-  built-in one or a monospaced font of the system (found by fontconfig),
-  and its size, 10 to 24 pixels; windows, panels and fields scale with it.
-  Saved for the whole program in the user's settings directory
+- **Fonts** (*View → Font...*): the font of the texts (the proportional
+  font of the system, the font of the values or a font of the system with
+  Czech letters) and the monospaced font of values and code (the built-in
+  one or a monospaced font of the system), found by fontconfig, and their
+  size, 10 to 24 pixels; windows, panels and fields scale with it. Saved
+  for the whole program in the user's settings directory
   (`~/.config/sbc-emu/settings` on Linux).
+- **Colours** (*View → Colours*, author, 2026-12-18): *System* (the
+  default), *Light* or *Dark*, saved with the fonts. *System* follows the
+  desktop while running: its light or dark preference through the XDG
+  portal, otherwise the name of the GTK theme (`GTK_THEME`, Xfce's or
+  GNOME's settings; *dark* in the name means dark, any other light), dark
+  if neither is found. The program's own colours have a light variant with
+  the same meaning each; the seven-segment displays, LEDs, keycaps and the
+  VGA picture keep the colours of the hardware.
 - **Layout** (window positions, sizes, docking, which windows are open,
   the position, size and maximised state of the main window, and all
   options of the windows and panels: the speed, *Follow PC* and the

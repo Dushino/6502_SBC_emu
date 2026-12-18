@@ -6,8 +6,9 @@ use dear_imgui_rs::Key;
 use sbc_core::config::{DiskFiles, StartupOptions};
 use sbc_core::serial::NoSerialPorts;
 
-use crate::analyzer_window::{BUSY_COLOR, NAME_WIDTH};
+use crate::analyzer_window::NAME_WIDTH;
 use crate::main_window::robot::{Dot, Robot, emu_data, rgba};
+use crate::theme::palette;
 
 #[test]
 fn ui16_rriot() {
@@ -83,7 +84,7 @@ fn ui16_rriot() {
         f32::MAX,
         name.max[1] + 6.0,
     ];
-    let pulses = robot.vertical_lines(rgba(BUSY_COLOR), lane);
+    let pulses = robot.vertical_lines(rgba(palette().busy), lane);
     assert!((4..=5).contains(&pulses.len()), "{pulses:?}");
     let gaps: Vec<f32> = pulses.windows(2).map(|pair| pair[1] - pair[0]).collect();
     assert!(

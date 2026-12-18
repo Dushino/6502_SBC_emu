@@ -16,11 +16,7 @@ use crate::stim_table::{
     DELAY_UNITS, Kind, PinDevice, Table, count_of, count_text, delay_fields, delay_of, value_of,
     value_text,
 };
-
-const ERROR_COLOR: [f32; 4] = [1.0, 0.4, 0.4, 1.0];
-const RUNNING_COLOR: [f32; 4] = [0.3, 0.9, 0.45, 1.0];
-const CURRENT_COLOR: [f32; 4] = [1.0, 0.9, 0.3, 1.0];
-const DIM_COLOR: [f32; 4] = [0.6, 0.6, 0.65, 1.0];
+use crate::theme::palette;
 
 /// Title of the window of a file name.
 const PATH_TITLE: &str = "Stimuli file";
@@ -209,11 +205,15 @@ impl GeneratorWindow {
         self.state(ui, session);
         self.file_buttons(ui, session);
         if let Some((message, error)) = &self.message {
-            let color = if *error { ERROR_COLOR } else { DIM_COLOR };
+            let color = if *error {
+                palette().error
+            } else {
+                palette().dim
+            };
             ui.text_colored(color, message);
         }
         for error in &self.errors {
-            ui.text_colored(ERROR_COLOR, error);
+            ui.text_colored(palette().error, error);
         }
         self.rows(ui, session);
         self.path_window(ui, session);
@@ -242,7 +242,7 @@ impl GeneratorWindow {
         ui.same_line();
         match session.generator() {
             Some(generator) if generator.is_running() => {
-                ui.text_colored(RUNNING_COLOR, "Running");
+                ui.text_colored(palette().good, "Running");
                 let bus = session.machine().bus();
                 for process in generator.processes(bus) {
                     let line = process
@@ -373,7 +373,7 @@ impl GeneratorWindow {
                 .enter_returns_true(true)
                 .build();
             if kind == PathKind::SaveAs && Path::new(text.trim()).exists() {
-                ui.text_colored(CURRENT_COLOR, "The file exists: Save replaces it.");
+                ui.text_colored(palette().notice, "The file exists: Save replaces it.");
             }
             let label = match kind {
                 PathKind::Open => "Open",
@@ -489,11 +489,11 @@ impl GeneratorWindow {
                     ui.table_next_column();
                     let marker = if current.contains(&line) { ">" } else { " " };
                     let color = if current.contains(&line) {
-                        CURRENT_COLOR
+                        palette().notice
                     } else if row.error.is_some() {
-                        ERROR_COLOR
+                        palette().error
                     } else {
-                        DIM_COLOR
+                        palette().dim
                     };
                     let _color = ui.push_style_color(dear_imgui_rs::StyleColor::Text, color);
                     ui.selectable(format!("{marker}{line}##row {index}"));
@@ -541,7 +541,7 @@ impl GeneratorWindow {
                             field: Field::Line,
                         };
                         let _color =
-                            ui.push_style_color(dear_imgui_rs::StyleColor::Text, ERROR_COLOR);
+                            ui.push_style_color(dear_imgui_rs::StyleColor::Text, palette().error);
                         if let Some(text) = self.text_cell(ui, cell, &row.line.text, -1.0)
                             && let Some(error) = self.table.set_text(index, &text)
                         {
@@ -564,7 +564,7 @@ impl GeneratorWindow {
                             Some(device) => {
                                 ui.text_disabled(crate::analyzer_window::short_device(&device.name))
                             }
-                            None => ui.text_colored(ERROR_COLOR, "none"),
+                            None => ui.text_colored(palette().error, "none"),
                         }
                         if ui.is_item_hovered() {
                             ui.tooltip_text(

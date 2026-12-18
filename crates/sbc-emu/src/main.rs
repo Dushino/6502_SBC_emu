@@ -39,6 +39,7 @@ mod status;
 mod stim_table;
 #[cfg(test)]
 mod test_support;
+mod theme;
 mod trace_panel;
 mod ui_test;
 mod vga_window;

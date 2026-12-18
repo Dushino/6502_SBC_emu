@@ -7,10 +7,10 @@ use std::time::Duration;
 use dear_imgui_rs::Key;
 
 use super::enlarge_bottom;
-use crate::analyzer_window::{BUSY_COLOR, NAME_WIDTH, WAVE_COLOR};
+use crate::analyzer_window::NAME_WIDTH;
 use crate::main_window::robot::{Robot, emu_data, rgba};
-use crate::pin_watch::RECORDED_COLOR;
 use crate::test_support::TempDir;
+use crate::theme::palette;
 
 /// A rectangle a little larger than `min`-`max`.
 fn around(min: [f32; 2], max: [f32; 2], size: f32) -> [f32; 4] {
@@ -32,8 +32,8 @@ fn lane(robot: &Robot, name: &str) -> [f32; 4] {
 /// Where the narrow pulses (bars) and the edges of the lane `rect` are.
 fn bars_and_edges(robot: &Robot, rect: [f32; 4]) -> (Vec<f32>, Vec<f32>) {
     (
-        robot.vertical_lines(rgba(BUSY_COLOR), rect),
-        robot.vertical_lines(rgba(WAVE_COLOR), rect),
+        robot.vertical_lines(rgba(palette().busy), rect),
+        robot.vertical_lines(rgba(palette().wave), rect),
     )
 }
 
@@ -102,7 +102,7 @@ fn ui12_logic_analyser() {
     robot.click("Record in analyser");
     robot.click_tab(via);
     let irq = robot.find("IRQ: ");
-    assert!(robot.shows_color_in(rgba(RECORDED_COLOR), around(irq.min, irq.max, 6.0)));
+    assert!(robot.shows_color_in(rgba(palette().recorded), around(irq.min, irq.max, 6.0)));
     robot.click_tab("Logic analyser");
     robot.expect(&["IRQ VIA $8000"]);
 
@@ -182,7 +182,10 @@ fn ui12_logic_analyser() {
     for bit in 0..8 {
         let dot = robot.dot_place(&format!("PB{bit}"));
         let ring = around(dot, dot, 14.0);
-        assert!(robot.shows_color_in(rgba(RECORDED_COLOR), ring), "PB{bit}");
+        assert!(
+            robot.shows_color_in(rgba(palette().recorded), ring),
+            "PB{bit}"
+        );
     }
     robot.click_dot("PB0");
     robot.key(Key::F6);
@@ -319,12 +322,12 @@ fn ui12_logic_analyser() {
     robot.click_tab(via);
     let recorded = |robot: &Robot, pin: &str| {
         let dot = robot.dot_place(pin);
-        robot.shows_color_in(rgba(RECORDED_COLOR), around(dot, dot, 14.0))
+        robot.shows_color_in(rgba(palette().recorded), around(dot, dot, 14.0))
     };
     assert!(!recorded(&robot, "PA0"));
     for bit in 0..8 {
         assert!(!recorded(&robot, &format!("PB{bit}")), "PB{bit}");
     }
     let irq = robot.find("IRQ: ");
-    assert!(robot.shows_color_in(rgba(RECORDED_COLOR), around(irq.min, irq.max, 6.0)));
+    assert!(robot.shows_color_in(rgba(palette().recorded), around(irq.min, irq.max, 6.0)));
 }

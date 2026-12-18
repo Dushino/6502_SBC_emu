@@ -9,18 +9,18 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{
-    BackendFlags, ConfigFlags, Context, FontId, FontSource, MouseButton, Style, StyleColor,
-    TextureId, Ui,
+    BackendFlags, ConfigFlags, Context, FontId, FontSource, MouseButton, Style, TextureId, Ui,
 };
 use dear_imgui_sdl3::Sdl3OpenGl3Backend;
 use glow::HasContext;
 use sdl3::VideoSubsystem;
 use sdl3::event::{Event, WindowEvent};
-use sdl3::video::{GLProfile, SwapInterval};
+use sdl3::video::{GLProfile, SwapInterval, SystemTheme};
 
 use crate::fonts::{DEFAULT_FONT_SIZE, FontSettings, TextFont};
 use crate::layout::{ScreenArea, WindowGeometry};
 use crate::panel;
+use crate::theme::{self, GtkWatcher, Scheme};
 
 /// The smallest size of a panel that is not docked, in screen pixels, so
 /// that it cannot be made too small to use.
@@ -80,18 +80,6 @@ fn focus_event(event: &Event, main: u32) -> Option<FocusEvent> {
         Event::KeyDown { .. } | Event::MouseButtonDown { .. } => Some(FocusEvent::UserInput),
         _ => None,
     }
-}
-
-/// Changes to Dear ImGui's dark style: frames (check boxes, input fields,
-/// combo boxes, buttons) get a border and a lighter background, so that an
-/// unticked check box or an empty input field can be seen (found by the
-/// author: *Follow PC* could hardly be found).
-pub fn apply_style(style: &mut Style) {
-    style.set_frame_border_size(1.0);
-    style.set_color(StyleColor::Border, [0.50, 0.50, 0.58, 0.80]);
-    style.set_color(StyleColor::FrameBg, [0.25, 0.26, 0.30, 1.00]);
-    style.set_color(StyleColor::FrameBgHovered, [0.32, 0.36, 0.44, 1.00]);
-    style.set_color(StyleColor::FrameBgActive, [0.34, 0.40, 0.52, 1.00]);
 }
 
 /// How the window is opened.
@@ -349,6 +337,36 @@ pub trait App {
     /// be loaded (if not, the built-in font is used for the values, the
     /// font of the values for the texts).
     fn font_loaded(&mut self, _loaded: FontsLoaded) {}
+
+    /// The colour scheme of the next frame, asked for before it; `system`
+    /// gives the scheme of the desktop (ask it only if needed: it may
+    /// start a thread).
+    fn scheme(&mut self, _system: &mut dyn FnMut() -> Scheme) -> Scheme {
+        Scheme::Dark
+    }
+}
+
+/// The colour scheme of the desktop: the XDG portal through SDL, otherwise
+/// the GTK theme (watched by a thread from the first time it is needed);
+/// dark if neither tells.
+#[derive(Default)]
+pub struct SystemScheme {
+    gtk: Option<GtkWatcher>,
+}
+
+impl SystemScheme {
+    /// The scheme of the desktop now.
+    pub fn current(&mut self) -> Scheme {
+        match VideoSubsystem::get_system_theme() {
+            SystemTheme::Dark => Scheme::Dark,
+            SystemTheme::Light => Scheme::Light,
+            SystemTheme::Unknown => self
+                .gtk
+                .get_or_insert_with(GtkWatcher::start)
+                .scheme()
+                .unwrap_or(Scheme::Dark),
+        }
+    }
 }
 
 /// The fonts of the window: the font of the texts, which the window is
@@ -517,8 +535,9 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
         io.set_config_viewports_no_decoration(false);
     }
     imgui.enable_multi_viewport();
-    apply_style(imgui.style_mut());
-    let base_style = imgui.style().clone();
+    let mut scheme = Scheme::Dark;
+    theme::apply_style(imgui.style_mut(), scheme);
+    let mut base_style = imgui.style().clone();
     let (mut fonts, fonts_result) = load_fonts(&mut imgui, &base_style, None, &settings.font);
     // What is loaded: the built-in font if a file could not be.
     let mut loaded = fonts_result.applied(&settings.font);
@@ -556,6 +575,7 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
     let mut frames = 0;
     let started = Instant::now();
     let mut startup_focus = StartupFocus::default();
+    let mut system_scheme = SystemScheme::default();
     let result = (|| -> Result<(), Box<dyn Error>> {
         'frames: loop {
             for event in event_pump.poll_iter() {
@@ -588,6 +608,15 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
                 release_lost_buttons(&mut imgui, flags.0);
             }
 
+            // The colours may change between frames.
+            let wanted = app.scheme(&mut || system_scheme.current());
+            if wanted != scheme {
+                scheme = wanted;
+                theme::apply_style(&mut base_style, scheme);
+                size_style(&mut imgui, &base_style, &loaded);
+            }
+            theme::set_scheme(scheme);
+
             window.gl_make_current(&gl_context)?;
             backend.new_frame(&mut imgui)?;
             let frame = imgui.begin_frame();
@@ -606,7 +635,8 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
             // SAFETY: the main OpenGL context is current.
             unsafe {
                 gl.viewport(0, 0, width as i32, height as i32);
-                gl.clear_color(0.10, 0.12, 0.15, 1.0);
+                let [red, green, blue, _] = theme::palette().background;
+                gl.clear_color(red, green, blue, 1.0);
                 gl.clear(glow::COLOR_BUFFER_BIT);
             }
             backend.render_main(prepared)?;
@@ -668,29 +698,6 @@ mod tests {
 
     fn ms(milliseconds: u64) -> Duration {
         Duration::from_millis(milliseconds)
-    }
-
-    /// The brightness of a colour (sRGB components, approximately).
-    fn brightness([red, green, blue, _]: [f32; 4]) -> f32 {
-        0.2126 * red + 0.7152 * green + 0.0722 * blue
-    }
-
-    #[test]
-    fn frames_stand_out_from_the_background() {
-        let _lock = crate::test_support::imgui_lock();
-        let mut imgui = Context::create();
-        apply_style(imgui.style_mut());
-        let style = imgui.style();
-        assert_eq!(style.frame_border_size(), 1.0, "frames have a border");
-        let background = brightness(style.color(StyleColor::WindowBg));
-        for (color, least) in [(StyleColor::FrameBg, 0.1), (StyleColor::Border, 0.3)] {
-            let difference = brightness(style.color(color)) - background;
-            assert!(difference > least, "{color:?}: {difference}");
-        }
-        assert!(
-            style.color(StyleColor::Border)[3] >= 0.8,
-            "the border is opaque enough"
-        );
     }
 
     #[test]

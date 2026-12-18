@@ -28,6 +28,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-16](#ui-16-6530-rriot-and-mirror-plan-step-31) | 6530 RRIOT and `MIRROR` | automatic (plan step 37) |
 | [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | 2026-12-16, passed |
 | [UI-18](#ui-18-options-and-debug-setups) | Options and debug setups | automatic (plan step 37) |
+| [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | the choice and the scheme of the system automatic (plan step 42); steps 1-5 not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -49,6 +50,7 @@ programs or hardware:
 | The KIM-1 with its ROMs (UI-17) | all | 10 min |
 | The program as one file (BUILD-1) | 4, 5 | 5 min |
 | The ESP32 (SER-1, BIOS-1) | SER-1 4-7, BIOS-1 all | 15 min |
+| How the colour schemes look, the theme of the desktop (UI-19) | 1-5 | 5 min |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -411,6 +413,36 @@ them as a debug setup (twice: the second Save replaces), deletes them,
 opens the setup, and opens it again after a restart; and turns the mouse
 wheel over the *Scale* of the VGA window and the *Size* of the font window.
 Run it alone with `cargo test -p sbc-emu ui18_options_and_debug_setups`.
+
+## UI-19: Colours (plan step 42)
+
+The choice is checked by the test robot: the test
+`the_colours_are_chosen_in_the_view_menu_and_kept` in
+`crates/sbc-emu/src/main_window/tests.rs` chooses *Light*, *System* and
+*Dark* in *View → Colours*, checks the colours of the texts, the PC line
+and a switch, follows a desktop that turns light and dark, and finds the
+choice saved and kept after a restart. The unit tests of `theme.rs` check
+that the texts of both schemes can be read on their windows (contrast), and
+how the scheme is read from the GTK theme. Run them with
+`cargo test -p sbc-emu colour` and `cargo test -p sbc-emu theme`.
+
+What needs a person: how the colours look, and the real desktop. Start the
+test machine of UI-7 (`crates/sbc-emu/tests/data/ports/ports.cfg`) and
+choose *View → Reset layout*.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | *View → Colours → Light*; open every tab and the logic analyser, record a few pins (*Record in analyser* on `PA0` and `CB2` of the VIA, F5) | Dark texts on light windows, every text and waveform can be read; the colours mean the same as in the dark scheme (errors red, the PC line amber, inputs blue, outputs orange) |
+| 2 | *View → Colours → Dark* | As in the earlier versions |
+| 3 | *View → Colours → System*; in Xfce *Settings → Appearance → Style* choose *Adwaita-dark* (GNOME: *Settings → Appearance → Dark*) | Within 2 seconds the emulator turns dark |
+| 4 | Choose *Adwaita* (GNOME: *Light*) | Within 2 seconds it is light again |
+| 5 | Start the KIM-1 (`machines/KIM-1/kim1.cfg`) in *Light*; lock a key (right-click) | The keypad and the seven-segment display look as in the dark scheme (as the hardware); the locked key has an amber frame |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 

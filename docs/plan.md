@@ -85,6 +85,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 39 | Slowed-down run (10× to 1 000 000× slower) | A7, A9 | done |
 | 40 | Keyboard shortcuts for the speed | A9 | done |
 | 41 | A proportional font for the texts of the user interface | A9 | done |
+| 42 | A light colour scheme and the scheme of the system | A9 | done (manual check UI-19 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -744,6 +745,51 @@ lists and two previews; the robot reads both fonts (`Text::text_font`, the
 spaces from the widths of the characters); `ui10_font` checks the places of
 the fonts. If no proportional font is found, the texts are in the font of
 the values (not the built-in one).
+
+### Step 42: A light colour scheme and the scheme of the system
+
+Requested by the author (todo.md, 2026-12-18). Decided by the author
+(2026-12-18):
+
+- *View → Colours* chooses *System* (the default), *Light* or *Dark*; the
+  choice is saved in the settings of the program (`colours=` in
+  `~/.config/sbc-emu/settings`).
+- *System* asks the desktop: first the XDG portal through SDL
+  (`SDL_GetSystemTheme`), then the name of the GTK theme (`GTK_THEME`,
+  `xfconf-query`, `gsettings`): a name with `dark` in it is dark, any other
+  light. Changes are followed while the program runs.
+- Every colour of the program's own drawing gets a light variant with the
+  same meaning (texts of errors and states, the PC and labels in the
+  disassembly, pin levels and directions, switches, the pin markers, the
+  waveforms of the logic analyser, the shadow and lock of the keycaps).
+  The seven-segment displays, the LEDs of the ports and the VGA picture
+  stay as on the hardware.
+
+A new module `theme.rs`: the scheme and the choice, the palette of each
+scheme (the current one per thread, as the fonts in `panel.rs`), the style
+of Dear ImGui for each scheme, the GTK theme found and watched by a thread.
+The platform asks the window for its scheme before every frame and gives
+it the scheme of the system when the window needs it; the style changes
+between frames. The robot does the same with a scheme of the system set
+by the test.
+
+- **Tests:** the choice in the settings; the scheme from the name of a GTK
+  theme and from the output of `xfconf-query` and `gsettings`; the watcher
+  follows a change; the texts of each palette can be read on the
+  background of its scheme (contrast); the frames of both styles stand out;
+  the robot: *View → Colours → Light* gives the light style and the light
+  palette, saved in the settings; *System* follows the system while
+  running; a restart keeps the choice.
+
+Done: `theme.rs` (`Scheme`, `SchemeChoice`, `Palette` with `DARK` and
+`LIGHT`, `palette()`, `apply_style` moved from `platform.rs`,
+`gtk_theme_name`, `GtkWatcher`); `App::scheme` and
+`platform::SystemScheme`; *View → Colours* and the key `colours` in the
+main window; the windows take their colours from the palette; the robot
+follows the scheme and its desktop is set by the test
+(`set_system_scheme`). Without any answer of the desktop (no portal
+preference, no GTK theme found) the colours are dark, as before. Manual
+check UI-19: how both schemes look and a real desktop followed.
 
 ## Later
 

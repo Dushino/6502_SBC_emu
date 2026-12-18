@@ -13,6 +13,7 @@ use sbc_core::debugger::{
 use crate::label_field::LabelField;
 use crate::panel;
 use crate::session::Session;
+use crate::theme::palette;
 
 /// The choices of the bank field for a machine with `bank_count` banks.
 pub fn bank_choices(bank_count: usize) -> Vec<String> {
@@ -157,7 +158,7 @@ impl PointsPanel {
         ) = fields;
         window.build(|| {
             if let Some(message) = error.as_ref() {
-                ui.text_colored([1.0, 0.4, 0.4, 1.0], message.as_str());
+                ui.text_colored(palette().error, message.as_str());
             }
             if ui.collapsing_header("Breakpoints", TreeNodeFlags::DEFAULT_OPEN) {
                 let entered = breakpoint_at.input(

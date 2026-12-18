@@ -12,13 +12,12 @@ use crate::file_browser::FileBrowser;
 use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
+use crate::theme::palette;
 
 /// Title of the window.
 const TITLE: &str = "Load program";
 /// Size when it opens.
 const SIZE: [f32; 2] = [600.0, 440.0];
-/// The colour of the error under the list.
-pub const ERROR_COLOR: [f32; 4] = [1.0, 0.4, 0.4, 1.0];
 
 /// The choices of the bank field.
 pub fn bank_names(bank_count: usize) -> Vec<String> {
@@ -258,7 +257,7 @@ impl LoadDialog {
         // Two lines: the error, and why nothing can be loaded now.
         let error = self.browser.error().or(self.error.as_deref());
         if let Some(error) = error {
-            ui.text_colored(ERROR_COLOR, error);
+            ui.text_colored(palette().error, error);
         }
         if running {
             ui.text_disabled("Pause the program (F6) to load.");

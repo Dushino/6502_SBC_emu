@@ -17,6 +17,7 @@ use crate::label_field::LabelField;
 use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
+use crate::theme::palette;
 
 /// The breakpoint marker of a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,9 +179,6 @@ impl Default for DisassemblyPanel {
 /// The mark of a breakpoint.
 pub const BREAKPOINT_COLOR: ImColor32 = ImColor32::from_rgba(230, 60, 60, 255);
 const DISABLED_COLOR: ImColor32 = ImColor32::from_rgba(150, 110, 110, 255);
-/// The colour of the line of the PC.
-pub const PC_COLOR: [f32; 4] = [1.0, 0.85, 0.3, 1.0];
-const LABEL_COLOR: [f32; 4] = [0.5, 0.8, 1.0, 1.0];
 
 impl DisassemblyPanel {
     /// Its identity in the layout.
@@ -281,7 +279,7 @@ impl DisassemblyPanel {
                 }
             }
             if let Some(message) = error {
-                ui.text_colored([1.0, 0.4, 0.4, 1.0], message.as_str());
+                ui.text_colored(palette().error, message.as_str());
             }
 
             let line_height = ui.text_line_height_with_spacing();
@@ -326,7 +324,7 @@ impl DisassemblyPanel {
             let values = panel::values_font(ui);
             for line in &view {
                 for label in &line.labels {
-                    ui.text_colored(LABEL_COLOR, format!("     {label}:"));
+                    ui.text_colored(palette().label, format!("     {label}:"));
                 }
                 let pc_mark = if line.is_pc { '>' } else { ' ' };
                 let text = format!(
@@ -335,7 +333,7 @@ impl DisassemblyPanel {
                 );
                 let color = line
                     .is_pc
-                    .then(|| ui.push_style_color(StyleColor::Text, PC_COLOR));
+                    .then(|| ui.push_style_color(StyleColor::Text, palette().pc));
                 let clicked = ui
                     // `###`: the ID of the address alone; the text changes
                     // while running (the PC marker), and with `##` the ID

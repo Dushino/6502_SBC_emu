@@ -40,6 +40,7 @@ use crate::session::{PowerCycleError, Session, StatusLine};
 use crate::setup_dialog::{SetupAction, SetupDialog};
 use crate::stack_panel::StackPanel;
 use crate::status::StatusDisplay;
+use crate::theme::{Scheme, SchemeChoice};
 use crate::trace_panel::TracePanel;
 
 /// The keys of the shortcuts.
@@ -163,10 +164,13 @@ pub struct MainWindow {
     status: StatusDisplay,
     /// *View → Font...*.
     font_window: FontWindow,
-    /// Where the settings of the program are saved (the font), and what
-    /// was saved last.
+    /// *View → Colours*.
+    colours: SchemeChoice,
+    /// Where the settings of the program are saved (the fonts and the
+    /// colours), and what was saved last.
     settings_path: Option<PathBuf>,
     saved_font: FontSettings,
+    saved_colours: SchemeChoice,
     /// No frame was drawn yet.
     first_frame: bool,
 }
@@ -209,8 +213,10 @@ impl MainWindow {
             show_about: false,
             status: StatusDisplay::default(),
             font_window: FontWindow::new(FontSettings::default()),
+            colours: SchemeChoice::default(),
             settings_path: None,
             saved_font: FontSettings::default(),
+            saved_colours: SchemeChoice::default(),
             first_frame: true,
             session,
         }
@@ -528,6 +534,21 @@ impl MainWindow {
     }
 
     fn menu(&mut self, ui: &Ui, controls: &mut Vec<Control>) {
+        let mut colours = None;
+        self.menu_bar(ui, controls, &mut colours);
+        if let Some(choice) = colours {
+            self.colours = choice;
+            self.save_settings();
+        }
+    }
+
+    /// The menu bar; `colours` gets a scheme chosen in *View → Colours*.
+    fn menu_bar(
+        &mut self,
+        ui: &Ui,
+        controls: &mut Vec<Control>,
+        colours: &mut Option<SchemeChoice>,
+    ) {
         let session = &self.session;
         let item = |ui: &Ui, control: Control, selected: bool| {
             ui.menu_item_enabled_selected(
@@ -621,6 +642,15 @@ impl MainWindow {
                 if ui.menu_item("Font...") {
                     self.font_window.open();
                 }
+                if let Some(_colours) = ui.begin_menu("Colours") {
+                    for choice in SchemeChoice::ALL {
+                        let selected = self.colours == choice;
+                        if ui.menu_item_enabled_selected_no_shortcut(choice.label(), selected, true)
+                        {
+                            *colours = Some(choice);
+                        }
+                    }
+                }
                 if ui.menu_item("Reset layout") {
                     self.apply_layout = Some(DockLayoutApply::Replace);
                 }
@@ -691,22 +721,28 @@ impl MainWindow {
             .unwrap_or(false)
     }
 
-    /// Saves the font chosen, if it changed, in the settings of the program.
-    fn save_font(&mut self) {
+    /// Saves the fonts and the colours chosen, if they changed, in the
+    /// settings of the program.
+    fn save_settings(&mut self) {
         let font = self.font_window.settings().clone();
+        let colours = self.colours;
         let Some(path) = &self.settings_path else {
             return;
         };
-        if font == self.saved_font {
+        if font == self.saved_font && colours == self.saved_colours {
             return;
         }
+        let text = font.to_text() + &colours.to_text();
         let written = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(path, font.to_text()));
+            .and_then(|()| std::fs::write(path, text));
         match written {
-            Ok(()) => self.saved_font = font,
-            Err(error) => eprintln!("warning: the font settings are not saved: {error}"),
+            Ok(()) => {
+                self.saved_font = font;
+                self.saved_colours = colours;
+            }
+            Err(error) => eprintln!("warning: the settings are not saved: {error}"),
         }
     }
 
@@ -828,7 +864,7 @@ impl App for MainWindow {
     fn font_request(&mut self) -> Option<FontSettings> {
         let request = self.font_window.take_request();
         if request.is_some() {
-            self.save_font();
+            self.save_settings();
         }
         request
     }
@@ -841,7 +877,11 @@ impl App for MainWindow {
             eprintln!("warning: {message}; the font of the values is used");
         }
         self.font_window.loaded(loaded);
-        self.save_font();
+        self.save_settings();
+    }
+
+    fn scheme(&mut self, system: &mut dyn FnMut() -> Scheme) -> Scheme {
+        self.colours.scheme(system)
     }
 }
 
@@ -963,11 +1003,12 @@ pub fn run(options: &RunOptions) -> Outcome {
     };
     let settings_path =
         settings_home(|name| std::env::var_os(name)).map(|home| settings_file(&home));
-    let font = settings_path
+    let settings_text = settings_path
         .as_ref()
         .and_then(|file| std::fs::read_to_string(file).ok())
-        .map(|text| FontSettings::parse(&text))
         .unwrap_or_default();
+    let font = FontSettings::parse(&settings_text);
+    let colours = SchemeChoice::parse(&settings_text);
     let settings = WindowSettings {
         title: format!("sbc-emu - {name}"),
         size: (1280, 800),
@@ -988,6 +1029,8 @@ pub fn run(options: &RunOptions) -> Outcome {
     window.font_window = FontWindow::new(font.clone());
     window.settings_path = settings_path;
     window.saved_font = font;
+    window.colours = colours;
+    window.saved_colours = colours;
     match platform::run(&settings, &mut window) {
         Ok(finished) => {
             // A minimised window keeps the place it had.

@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use dear_imgui_rs::Key;
 
-use crate::load_dialog::ERROR_COLOR;
 use crate::main_window::robot::{Robot, core_data, rgba};
 use crate::test_support::TempDir;
+use crate::theme::palette;
 
 /// The G3 test machine with the program of the file formats next to it and
 /// an empty directory `sub`, in a directory of its own.
@@ -130,7 +130,7 @@ fn ui5_load_and_power_cycle() {
         .map(|shown| shown.color_of(error))
         .collect();
     assert_eq!(colors.len(), 2, "in the dialog and in the messages");
-    assert!(colors.contains(&rgba(ERROR_COLOR)), "{colors:?}");
+    assert!(colors.contains(&rgba(palette().error)), "{colors:?}");
 
     // 7. A file that is not there.
     robot.click(&shown_dir(dir));

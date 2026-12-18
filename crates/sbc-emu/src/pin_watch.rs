@@ -8,6 +8,7 @@ use sbc_core::bus::ItemId;
 use sbc_core::debugger::{Debugger, Edge, PinPoints};
 
 use crate::session::Session;
+use crate::theme::palette;
 
 /// A pin point at a pin, as the windows show it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,14 +113,11 @@ pub fn tooltip_line(marks: PinMarks) -> String {
 /// stops the program, grey while it is disabled.
 pub fn marker_color(watch: Watch) -> [f32; 4] {
     if watch.enabled {
-        [1.0, 0.3, 0.3, 1.0]
+        palette().marker
     } else {
-        [0.55, 0.55, 0.6, 1.0]
+        palette().marker_off
     }
 }
-
-/// The colour of the mark of a pin recorded by the logic analyser.
-pub const RECORDED_COLOR: [f32; 4] = [0.3, 0.85, 0.95, 1.0];
 
 /// The menu item that records the pin in the logic analyser.
 pub const RECORD_LABEL: &str = "Record in analyser";
@@ -161,7 +159,7 @@ pub fn draw_ring(ui: &Ui, center: [f32; 2], radius: f32, marks: PinMarks) {
                 .build();
         }
         if marks.recorded {
-            draw.add_circle(center, radius + 3.0, RECORDED_COLOR)
+            draw.add_circle(center, radius + 3.0, palette().recorded)
                 .thickness(1.5)
                 .build();
         }
@@ -187,7 +185,7 @@ pub fn draw_frame(ui: &Ui, marks: PinMarks) {
             draw.add_rect(
                 [left - 4.0, top - 3.0],
                 [right + 4.0, bottom + 3.0],
-                RECORDED_COLOR,
+                palette().recorded,
             )
             .thickness(1.5)
             .build();
@@ -243,14 +241,14 @@ mod tests {
             tooltip_line(marks(Some(watch))),
             "Stops the program on a falling edge"
         );
-        assert_eq!(marker_color(watch), [1.0, 0.3, 0.3, 1.0]);
+        assert_eq!(marker_color(watch), palette().marker);
         points.set_enabled(id, false);
         let watch = watch_at(&points, via, "PB0").unwrap();
         assert_eq!(
             tooltip_line(marks(Some(watch))),
             "Would stop the program on a falling edge (disabled)"
         );
-        assert_ne!(marker_color(watch), [1.0, 0.3, 0.3, 1.0]);
+        assert_eq!(marker_color(watch), palette().marker_off);
         assert_eq!(
             tooltip_line(marks(None)),
             "Right-click to stop the program when it changes, or to record it"

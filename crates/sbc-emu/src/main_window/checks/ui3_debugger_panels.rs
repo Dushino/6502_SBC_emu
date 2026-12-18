@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use dear_imgui_rs::{Key, MouseButton, StyleColor};
 
-use crate::disassembly_panel::{BREAKPOINT_COLOR, PC_COLOR};
+use crate::disassembly_panel::BREAKPOINT_COLOR;
 use crate::main_window::robot::{Robot, Text, core_data, rgba};
+use crate::theme::palette;
 
 /// The line of the disassembly at `address` (e.g. `8534`).
 fn disassembly_line(robot: &Robot, address: &str) -> Text {
@@ -65,7 +66,7 @@ fn ui3_debugger_panels() {
         .into_iter()
         .find(|text| text.text.starts_with("> "))
         .expect("the PC line");
-    assert_eq!(pc.colors[0], rgba(PC_COLOR));
+    assert_eq!(pc.colors[0], rgba(palette().pc));
 
     // 3. Steps: the PC line, the registers and the trace follow.
     robot.key(Key::F6);

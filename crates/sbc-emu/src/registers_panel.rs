@@ -8,6 +8,7 @@ use sbc_core::debugger::Stopwatch;
 use crate::panel::{self, Editing, Input, parse_hex};
 use crate::session::Session;
 use crate::status::{format_address, format_cycles};
+use crate::theme::palette;
 
 /// A register of the CPU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,7 +219,7 @@ impl RegistersPanel {
             draw_flags(ui, session, registers, paused);
             drop(values);
             if let Some(message) = error {
-                ui.text_colored([1.0, 0.4, 0.4, 1.0], message.as_str());
+                ui.text_colored(palette().error, message.as_str());
             }
             ui.separator();
             draw_cycles(ui, session);

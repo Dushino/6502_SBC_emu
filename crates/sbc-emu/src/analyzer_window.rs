@@ -23,6 +23,7 @@ use crate::analyzer_view::{
 use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
+use crate::theme::palette;
 
 /// Width of the column of lane names.
 pub const NAME_WIDTH: f32 = 130.0;
@@ -33,21 +34,6 @@ const TICK_SPACING: f32 = 90.0;
 const START_PER_PIXEL: f64 = 500.0;
 /// Title of the export window.
 const EXPORT_TITLE: &str = "Export the recording to VCD";
-
-/// The waveform of a pin, and a bar where it changes more than once in a
-/// pixel.
-pub const WAVE_COLOR: [f32; 4] = [0.3, 0.9, 0.45, 1.0];
-pub const BUSY_COLOR: [f32; 4] = [0.3, 0.9, 0.45, 0.55];
-const BUS_COLOR: [f32; 4] = [0.45, 0.8, 1.0, 1.0];
-const WRITE_COLOR: [f32; 4] = [1.0, 0.7, 0.3, 1.0];
-const READ_COLOR: [f32; 4] = [0.55, 0.7, 1.0, 1.0];
-const TRIGGER_COLOR: [f32; 4] = [1.0, 0.3, 0.3, 1.0];
-const CURSOR_COLORS: [[f32; 4]; 2] = [[1.0, 0.9, 0.3, 1.0], [0.9, 0.5, 1.0, 1.0]];
-const GRID_COLOR: [f32; 4] = [0.55, 0.55, 0.6, 0.18];
-const DIM_COLOR: [f32; 4] = [0.6, 0.6, 0.65, 1.0];
-const TEXT_COLOR: [f32; 4] = [0.9, 0.9, 0.92, 1.0];
-const ERROR_COLOR: [f32; 4] = [1.0, 0.4, 0.4, 1.0];
-const LANE_BACKGROUND: [f32; 4] = [1.0, 1.0, 1.0, 0.035];
 
 /// The buffer sizes offered: entries and the text.
 const CAPACITIES: [(usize, &str); 5] = [
@@ -131,25 +117,25 @@ fn pin_label(pin: &SavedPin) -> String {
 /// The state of the analyser for people, and its colour.
 pub fn state_text(state: State) -> (String, [f32; 4]) {
     match state {
-        State::Recording => ("Recording".to_string(), WAVE_COLOR),
+        State::Recording => ("Recording".to_string(), palette().wave),
         State::Armed => (
             "Armed: waiting for the trigger".to_string(),
-            CURSOR_COLORS[0],
+            palette().cursors[0],
         ),
         State::Triggered { at, end } => (
             format!("Triggered at cycle {at}: recording until cycle {end}"),
-            TRIGGER_COLOR,
+            palette().trigger,
         ),
         State::Complete(capture) if capture.full => (
             format!(
                 "Complete: the buffer is full (trigger at cycle {})",
                 capture.trigger
             ),
-            TRIGGER_COLOR,
+            palette().trigger,
         ),
         State::Complete(capture) => (
             format!("Complete: trigger at cycle {}", capture.trigger),
-            TRIGGER_COLOR,
+            palette().trigger,
         ),
     }
 }
@@ -424,7 +410,11 @@ impl AnalyzerWindow {
     fn contents(&mut self, ui: &Ui, session: &mut Session) {
         self.toolbar(ui, session);
         if let Some((message, error)) = &self.message {
-            let color = if *error { ERROR_COLOR } else { DIM_COLOR };
+            let color = if *error {
+                palette().error
+            } else {
+                palette().dim
+            };
             ui.text_colored(color, message);
         }
         if ui.collapsing_header("Channels", TreeNodeFlags::NONE) {
@@ -849,10 +839,10 @@ impl AnalyzerWindow {
                         draw.add_line(
                             [x, origin[1] + ruler_height - 5.0],
                             [x, origin[1] + ruler_height],
-                            DIM_COLOR,
+                            palette().dim,
                         )
                         .build();
-                        draw.add_text([x + 2.0, origin[1]], DIM_COLOR, &tick.label);
+                        draw.add_text([x + 2.0, origin[1]], palette().dim, &tick.label);
                     }
                     let flag = |cycle: u64, color: [f32; 4], text: &str| {
                         let x = x0 + view.x(cycle as f64) as f32;
@@ -866,14 +856,14 @@ impl AnalyzerWindow {
                         )
                         .filled(true)
                         .build();
-                        draw.add_text([x + 2.0, origin[1] + 1.0], [0.0, 0.0, 0.0, 1.0], text);
+                        draw.add_text([x + 2.0, origin[1] + 1.0], palette().flag_text, text);
                     };
                     if let Some(trigger) = recording.trigger() {
-                        flag(trigger, TRIGGER_COLOR, "T");
+                        flag(trigger, palette().trigger, "T");
                     }
                     for (index, cursor) in self.cursors.iter().enumerate() {
                         if let Some(cycle) = cursor {
-                            flag(*cycle, CURSOR_COLORS[index], ["A", "B"][index]);
+                            flag(*cycle, palette().cursors[index], ["A", "B"][index]);
                         }
                     }
                 },
@@ -882,7 +872,7 @@ impl AnalyzerWindow {
         ui.with_window_draw_list(|draw| {
             draw.add_text(
                 [origin[0], origin[1]],
-                DIM_COLOR,
+                palette().dim,
                 match self.units {
                     Units::Cycles => "cycles",
                     Units::Time => "time",
@@ -996,11 +986,11 @@ impl AnalyzerWindow {
                 let clip = ([top[0], y], [top[0] + name_width - 6.0, y + lane_height]);
                 draw.with_clip_rect(clip.0, clip.1, || {
                     let text_y = y + (lane_height - ui.text_line_height()) / 2.0;
-                    draw.add_text([top[0] + 4.0, text_y], TEXT_COLOR, &name);
+                    draw.add_text([top[0] + 4.0, text_y], palette().text, &name);
                     let offset = ui.calc_text_size(&name)[0] + 10.0;
                     draw.add_text(
                         [top[0] + 4.0 + offset, text_y],
-                        DIM_COLOR,
+                        palette().dim,
                         short_device(&device),
                     );
                 });
@@ -1091,13 +1081,13 @@ impl AnalyzerWindow {
             draw.with_clip_rect([x0, window_top], [x0 + wave_width, window_bottom], || {
                 for tick in tick_list {
                     let x = x0 + tick.x as f32;
-                    draw.add_line([x, top[1]], [x, top[1] + total_height], GRID_COLOR)
+                    draw.add_line([x, top[1]], [x, top[1] + total_height], palette().grid)
                         .build();
                 }
                 for (index, lane) in self.lanes.iter().enumerate() {
                     let y = top[1] + index as f32 * lane_height;
                     if index % 2 == 0 {
-                        draw.add_rect([x0, y], [x0 + wave_width, y + lane_height], LANE_BACKGROUND)
+                        draw.add_rect([x0, y], [x0 + wave_width, y + lane_height], palette().lane)
                             .filled(true)
                             .build();
                     }
@@ -1118,19 +1108,19 @@ impl AnalyzerWindow {
                                 draw.add_line(
                                     [last, level_y(value)],
                                     [x, level_y(value)],
-                                    WAVE_COLOR,
+                                    palette().wave,
                                 )
                                 .thickness(1.5)
                                 .build();
                                 if change.busy {
-                                    draw.add_rect([x - 1.0, high], [x + 1.0, low], BUSY_COLOR)
+                                    draw.add_rect([x - 1.0, high], [x + 1.0, low], palette().busy)
                                         .filled(true)
                                         .build();
                                 } else {
                                     draw.add_line(
                                         [x, level_y(value)],
                                         [x, level_y(change.value)],
-                                        WAVE_COLOR,
+                                        palette().wave,
                                     )
                                     .thickness(1.5)
                                     .build();
@@ -1138,9 +1128,13 @@ impl AnalyzerWindow {
                                 value = change.value;
                                 last = x;
                             }
-                            draw.add_line([last, level_y(value)], [to, level_y(value)], WAVE_COLOR)
-                                .thickness(1.5)
-                                .build();
+                            draw.add_line(
+                                [last, level_y(value)],
+                                [to, level_y(value)],
+                                palette().wave,
+                            )
+                            .thickness(1.5)
+                            .build();
                         }
                         Lane::Bus { pins, .. } => {
                             let mut segments = vec![(from, wave.first, false)];
@@ -1154,7 +1148,7 @@ impl AnalyzerWindow {
                                         draw.add_rect(
                                             [start - 1.0, high],
                                             [start + 1.0, low],
-                                            BUSY_COLOR,
+                                            palette().busy,
                                         )
                                         .filled(true)
                                         .build();
@@ -1162,22 +1156,23 @@ impl AnalyzerWindow {
                                         draw.add_line(
                                             [start - 2.0, high],
                                             [start + 2.0, low],
-                                            BUS_COLOR,
+                                            palette().bus,
                                         )
                                         .build();
                                         draw.add_line(
                                             [start - 2.0, low],
                                             [start + 2.0, high],
-                                            BUS_COLOR,
+                                            palette().bus,
                                         )
                                         .build();
                                     }
                                 }
                                 let (left, right) = (start + 2.0, end - 2.0);
                                 if right > left {
-                                    draw.add_line([left, high], [right, high], BUS_COLOR)
+                                    draw.add_line([left, high], [right, high], palette().bus)
                                         .build();
-                                    draw.add_line([left, low], [right, low], BUS_COLOR).build();
+                                    draw.add_line([left, low], [right, low], palette().bus)
+                                        .build();
                                 }
                                 let text = bus_text(value, pins.len());
                                 let text_width = ui.calc_text_size(&text)[0];
@@ -1187,7 +1182,7 @@ impl AnalyzerWindow {
                                         .min(x0 + wave_width - text_width - 2.0)
                                         .max(left);
                                     let text_y = y + (lane_height - ui.text_line_height()) / 2.0;
-                                    draw.add_text([x, text_y], TEXT_COLOR, &text);
+                                    draw.add_text([x, text_y], palette().text, &text);
                                 }
                             }
                         }
@@ -1199,9 +1194,9 @@ impl AnalyzerWindow {
                             for (number, mark) in marks.iter().enumerate() {
                                 let x = x0 + mark.column as f32 + 0.5;
                                 let color = if matches!(mark.entry.what, What::Write { .. }) {
-                                    WRITE_COLOR
+                                    palette().write
                                 } else {
-                                    READ_COLOR
+                                    palette().read
                                 };
                                 let thickness = if mark.count > 1 { 3.0 } else { 1.5 };
                                 draw.add_line([x, high], [x, low], color)
@@ -1218,7 +1213,7 @@ impl AnalyzerWindow {
                             }
                         }
                         Lane::Pin(_) => {
-                            draw.add_text([x0 + 4.0, high], DIM_COLOR, "not recorded");
+                            draw.add_text([x0 + 4.0, high], palette().dim, "not recorded");
                         }
                     }
                 }
@@ -1228,14 +1223,14 @@ impl AnalyzerWindow {
                         .build();
                 };
                 if recording.start() > 0 {
-                    line(recording.start(), DIM_COLOR);
+                    line(recording.start(), palette().dim);
                 }
                 if let Some(trigger) = recording.trigger() {
-                    line(trigger, TRIGGER_COLOR);
+                    line(trigger, palette().trigger);
                 }
                 for (index, cursor) in cursors.iter().enumerate() {
                     if let Some(cycle) = cursor {
-                        line(*cycle, CURSOR_COLORS[index]);
+                        line(*cycle, palette().cursors[index]);
                     }
                 }
             });
@@ -1305,7 +1300,7 @@ impl AnalyzerWindow {
             ui.input_text("##export path", &mut self.export_path)
                 .build();
             if Path::new(self.export_path.trim()).exists() {
-                ui.text_colored(CURSOR_COLORS[0], "The file exists: Save replaces it.");
+                ui.text_colored(palette().cursors[0], "The file exists: Save replaces it.");
             }
             ui.text_disabled("Value Change Dump for GTKWave or PulseView; time unit 1 ns.");
             if ui.button("Save") {

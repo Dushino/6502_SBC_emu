@@ -7,9 +7,7 @@ use dear_imgui_rs::{Key, MouseButton};
 use super::{enlarge_bottom, ports_copy};
 use crate::main_window::robot::{Dot, Robot, Text, emu_data, rgba};
 use crate::test_support::TempDir;
-
-/// The colour of a mistake in the window.
-const ERROR_COLOR: [f32; 4] = [1.0, 0.4, 0.4, 1.0];
+use crate::theme::palette;
 
 /// The number of line `line` in the first column of the table (left, under
 /// *+ Line*), if shown; `>` marks a line the generator is at.
@@ -123,7 +121,7 @@ fn ui13_pattern_generator() {
     edit(&mut robot, 3, 4, "x");
     robot.expect(&["line 3: ", "is not a number"]);
     let message = robot.find("is not a number");
-    assert_eq!(message.colors[0], rgba(ERROR_COLOR));
+    assert_eq!(message.colors[0], rgba(palette().error));
     robot.key(Key::Escape);
     assert_eq!(row_texts(&robot, 3)[4], "$41");
 
@@ -277,15 +275,15 @@ fn ui13_pattern_generator() {
     robot.scroll_at([600.0, rows], -10.0);
     let wrong = row(&robot, 13);
     assert_eq!(wrong[1].text, "PA0 = x");
-    assert_eq!(wrong[0].colors[0], rgba(ERROR_COLOR));
-    assert_eq!(wrong[1].colors[0], rgba(ERROR_COLOR));
+    assert_eq!(wrong[0].colors[0], rgba(palette().error));
+    assert_eq!(wrong[1].colors[0], rgba(palette().error));
     robot.hover_at(wrong[1].middle());
     robot.expect(&["`x` is not a number"]);
     edit(&mut robot, 13, 1, "PA0 = 2");
     let corrected = row(&robot, 13);
     let texts: Vec<&str> = corrected.iter().map(|text| text.text.as_str()).collect();
     assert_eq!(texts, ["13", "set", "PA0", "=", "2", "VIA $8000"]);
-    assert_ne!(corrected[0].colors[0], rgba(ERROR_COLOR));
+    assert_ne!(corrected[0].colors[0], rgba(palette().error));
 
     // 12. The machine's check at the start: a pin takes 0 or 1.
     robot.click("Start");

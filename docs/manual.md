@@ -729,7 +729,7 @@ arranged as in `LAYOUT` (or as the matrix), the extra keys (`EXTRA`, on
 RES, NMI or IRQ) in red:
 
 - the left mouse button holds a key while it is down; the right button
-  locks it (a yellow frame) until the next right click, so that several
+  locks it (a yellow frame, amber in the light colours) until the next right click, so that several
   keys can be held (e.g. to see phantom keys with `GHOSTING`);
 - while the window has the focus, the keys of the computer bound to the
   keys press them (`GO:Enter`; one-character labels by themselves, digits
@@ -809,7 +809,7 @@ after rebuilding the BIOS:
   plugged in), the machine is powered on without it: its ACIA window says
   *not connected*, until a power cycle finds the device again.
 
-### 3.8 Fonts
+### 3.8 Fonts and colours
 
 The user interface uses two fonts: the font of the texts for the menus,
 the titles and tabs of the windows, buttons, check boxes, labels, tooltips,
@@ -841,6 +841,24 @@ start (e.g. the font was uninstalled), the emulator says so on the terminal
 and in the window and uses the built-in font for the values, the font of
 the values for the texts. Without a proportional font of the system the
 texts are in the font of the values.
+
+*View → Colours* chooses the colour scheme:
+
+- *System* (the default): the scheme of the desktop, followed while the
+  emulator runs. It is the light or dark preference of the desktop (the
+  XDG portal, e.g. *Appearance → Style* in GNOME); if the desktop has none,
+  the name of the GTK theme decides (Xfce: *Settings → Appearance*): a
+  theme with *dark* in its name, such as *Adwaita-dark*, is dark, any
+  other light. Without either the colours are dark.
+- *Light*: dark texts on light windows.
+- *Dark*: light texts on dark windows.
+
+The colours the emulator draws itself (errors, the PC line and the labels
+of the disassembly, the levels and directions of pins, the waveforms of the
+logic analyser, …) have the same meaning in both schemes. The
+seven-segment displays, the LEDs, the keycaps and the VGA picture look like
+the hardware in both. The choice is saved in `~/.config/sbc-emu/settings`
+together with the fonts.
 
 ### 3.9 Logic analyser
 

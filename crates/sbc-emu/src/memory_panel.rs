@@ -11,6 +11,7 @@ use crate::label_field::LabelField;
 use crate::layout::Options;
 use crate::panel::{self, Editing, Input, parse_hex};
 use crate::session::Session;
+use crate::theme::palette;
 
 /// Bytes in one row of the dump.
 pub const BYTES_PER_ROW: usize = 16;
@@ -176,7 +177,7 @@ impl MemoryPanel {
                 }
             }
             if let Some(message) = error {
-                ui.text_colored([1.0, 0.4, 0.4, 1.0], message.as_str());
+                ui.text_colored(palette().error, message.as_str());
             }
             let current = view_at(*view);
             if session.is_running() {

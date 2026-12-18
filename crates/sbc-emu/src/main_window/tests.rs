@@ -2,14 +2,15 @@
 
 use std::time::Duration;
 
-use dear_imgui_rs::{Key, MouseButton};
+use dear_imgui_rs::{Key, MouseButton, StyleColor};
 use sbc_core::config::StartupOptions;
 
 use super::checks::ports_copy;
-use super::robot::{Robot, core_data, emu_data};
+use super::robot::{Robot, core_data, emu_data, rgba};
 use crate::controls::Speed;
 use crate::layout::LayoutFile;
 use crate::test_support::TempDir;
+use crate::theme::{LIGHT, Scheme};
 
 #[test]
 fn the_speed_is_chosen_in_the_toolbar_and_the_menu() {
@@ -131,4 +132,79 @@ fn an_old_layout_with_maximum_speed() {
     let saved = LayoutFile::parse("[sbc-emu][options]\nmax_speed=1\n");
     let robot = Robot::start_with(startup, &saved, None);
     assert_eq!(robot.session().speed(), Speed::Maximum);
+}
+
+/// The colour of the PC line of the disassembly in the last frame.
+fn pc_line_color(robot: &Robot) -> [u8; 4] {
+    robot
+        .find_all("> ")
+        .into_iter()
+        .find(|text| text.text.starts_with("> "))
+        .expect("the PC line")
+        .colors[0]
+}
+
+#[test]
+fn the_colours_are_chosen_in_the_view_menu_and_kept() {
+    let temp = TempDir::new("colours");
+    let settings = temp.path().join("settings");
+    let mut robot = Robot::start_with_settings(emu_data("ports/ports.cfg"), &settings);
+    robot.click("PORT_IN");
+    let black = [0, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+    // The default: the scheme of the system, dark here.
+    assert_eq!(robot.scheme(), Scheme::Dark);
+    assert_eq!(robot.color_of("File"), white);
+    assert!(!robot.switch("D0"));
+    let dark_pc = pc_line_color(&robot);
+
+    // Light: dark texts on light windows, and the program's own colours
+    // (the PC line, the track of a switch that is off) in their light
+    // variants.
+    robot.click_menu("View");
+    robot.click("Colours");
+    robot.click("Light");
+    assert_eq!(robot.scheme(), Scheme::Light);
+    assert_eq!(robot.color_of("File"), black);
+    let window = robot.style_color(StyleColor::WindowBg);
+    assert!(window[..3].iter().all(|&c| c > 200), "{window:?}");
+    assert_eq!(pc_line_color(&robot), rgba(LIGHT.pc));
+    assert_ne!(pc_line_color(&robot), dark_pc);
+    assert!(
+        !robot.switch("D0"),
+        "the switch is read in its light colours"
+    );
+    let text = std::fs::read_to_string(&settings).unwrap();
+    assert!(text.ends_with("colours=light\n"), "{text}");
+
+    // System: follows the desktop while the program runs.
+    robot.click_menu("View");
+    robot.click("Colours");
+    robot.click("System");
+    assert_eq!(robot.scheme(), Scheme::Dark);
+    assert_eq!(robot.color_of("File"), white);
+    robot.set_system_scheme(Scheme::Light);
+    robot.frame();
+    assert_eq!(robot.scheme(), Scheme::Light);
+    assert_eq!(robot.color_of("File"), black);
+    robot.set_system_scheme(Scheme::Dark);
+    robot.frame();
+    assert_eq!(robot.scheme(), Scheme::Dark);
+    let text = std::fs::read_to_string(&settings).unwrap();
+    assert!(text.ends_with("colours=system\n"), "{text}");
+
+    // Dark stays dark whatever the desktop does; started again, the choice
+    // is kept.
+    robot.click_menu("View");
+    robot.click("Colours");
+    robot.click("Dark");
+    robot.set_system_scheme(Scheme::Light);
+    robot.frame();
+    assert_eq!(robot.scheme(), Scheme::Dark);
+    robot.click_menu("View");
+    robot.click("Colours");
+    robot.click("Light");
+    let robot = robot.restart();
+    assert_eq!(robot.scheme(), Scheme::Light);
+    assert_eq!(robot.color_of("File"), black);
 }

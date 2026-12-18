@@ -12,18 +12,18 @@ use sbc_core::keypad::{KeyRef, Keypad};
 
 use crate::panel;
 use crate::session::Session;
+use crate::theme::palette;
 
 /// A key cap, an extra key (wired to RES, NMI or IRQ), the label of a key
-/// whose row is selected now, the frame of a locked key.
+/// whose row is selected now: as on the hardware in both colour schemes
+/// (the shadow and the frame of a locked key are in the palette).
 pub const CAP_COLOR: [f32; 4] = [0.78, 0.78, 0.8, 1.0];
 const CAP_PRESSED_COLOR: [f32; 4] = [0.52, 0.52, 0.56, 1.0];
 pub const EXTRA_COLOR: [f32; 4] = [0.86, 0.56, 0.46, 1.0];
 const EXTRA_PRESSED_COLOR: [f32; 4] = [0.62, 0.38, 0.3, 1.0];
 const EDGE_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 1.0];
-const SHADOW_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
 const LABEL_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
 pub const SCANNED_COLOR: [f32; 4] = [0.05, 0.3, 0.85, 1.0];
-pub const LOCKED_COLOR: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
 
 /// The key of Dear ImGui of a key name of the configuration
 /// (`sbc_core::keypad::KEY_NAMES`).
@@ -391,7 +391,7 @@ fn draw_key(
             draw.add_rect(
                 [left + 1.0, top + depth],
                 [left + size[0] - 1.0, top + size[1] - 1.0],
-                SHADOW_COLOR,
+                palette().key_shadow,
             )
             .filled(true)
             .rounding(rounding)
@@ -401,7 +401,11 @@ fn draw_key(
             .filled(true)
             .rounding(rounding)
             .build();
-        let edge = if locked { LOCKED_COLOR } else { EDGE_COLOR };
+        let edge = if locked {
+            palette().key_locked
+        } else {
+            EDGE_COLOR
+        };
         draw.add_rect(face_min, face_max, edge)
             .rounding(rounding)
             .thickness(if locked { 2.0 } else { 1.0 })

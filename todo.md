@@ -14,6 +14,8 @@ Every new bug or requirement is written here first and only then worked on.
       speed) by the author; for its steps 11-12 install GTKWave and PulseView (setup guide,
       section 11)
 - [ ] Manual check UI-15 steps 2 and 9 (how the digits and their ghosts look) by the author
+- [ ] Manual check UI-19 steps 1-5 (how both colour schemes look, the theme of the desktop
+      followed) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
@@ -21,10 +23,6 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Requirement (author, 2026-12-18): configure the computer and its peripherals from the
       user interface (not only by editing the configuration file). To be specified with the
       author.
-- [ ] Requirement (author, 2026-12-18): a light colour scheme besides the dark one, and the
-      scheme chosen automatically after the scheme of the system (light or dark desktop).
-      To be specified with the author (e.g. how the choice is made: automatic, light, dark;
-      the colours of the windows that draw their own: pins, analyser, displays, keypad).
 
 ## Environment
 
@@ -48,6 +46,15 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-18): a light colour scheme besides the dark one, and the
+      scheme chosen automatically after the scheme of the system (light or dark desktop).
+      Decided by the author (2026-12-18): *View → Colours* with *System* (the default),
+      *Light* and *Dark*, saved in the settings of the program; *System* asks the XDG
+      portal through SDL first, then the name of the GTK theme (`dark` in it means dark,
+      otherwise light), and follows changes while running; every colour of the program's
+      own drawing gets a light variant with the same meaning, the seven-segment displays
+      and the VGA picture stay dark like the hardware. Done in plan step 42 (without any
+      answer of the desktop the colours are dark)
 - [x] Bug (author, 2026-12-18): Run to cursor did not stop at the cursor when it was chosen
       while the program ran: the session ignored it while running (from the menu of a line
       of the disassembly and Ctrl+F10; the item of the menu *Run* was greyed out). Fixed:

@@ -13,8 +13,7 @@ use crate::fonts::{
 };
 use crate::panel;
 use crate::platform::FontsLoaded;
-
-const ERROR_COLOR: [f32; 4] = [1.0, 0.4, 0.4, 1.0];
+use crate::theme::palette;
 
 /// Text that shows how the font of the texts looks.
 pub const TEXT_PREVIEW: &str = "The quick brown fox jumps over the lazy dog. µs × ±";
@@ -184,7 +183,7 @@ impl FontWindow {
                 }
                 ui.separator();
                 for error in &self.errors {
-                    ui.text_colored(ERROR_COLOR, error);
+                    ui.text_colored(palette().error, error);
                 }
                 if ui.button("Default") {
                     settings = FontSettings::default();
