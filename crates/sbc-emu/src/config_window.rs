@@ -17,12 +17,14 @@ use sbc_core::config::{
 };
 use sbc_core::cpu::CpuKind;
 use sbc_core::devices::riot6530::InterruptLine;
+use sbc_core::display7::Display7;
+use sbc_core::keypad::Keypad;
 use sbc_core::serial::{OfflinePorts, USUAL_PORT_RATES};
 
 use crate::config_form::{
     FileForm, FileKind, MASKS, MapForm, MapType, RiotPartChoice, free_range, relative_path,
 };
-use crate::device_fields::{DeviceChoice, display_fields, keypad_fields};
+use crate::device_fields::{DeviceChoice, Preview, display_fields, keypad_fields};
 use crate::device_form::{DisplayForm, KeypadForm};
 use crate::file_chooser::FileChooser;
 use crate::panel;
@@ -149,8 +151,11 @@ pub struct ConfigWindow {
     /// read), and whether it is edited as text.
     device_form: Option<DeviceForm>,
     device_as_text: bool,
-    /// The devices with pins of the draft as last built.
+    /// The devices with pins, the keypads and the displays of the draft as
+    /// last built (for the forms and their previews).
     devices: Vec<DeviceChoice>,
+    built_keypads: Vec<Keypad>,
+    built_displays: Vec<Display7>,
     /// The text of the `CLOCK` field.
     clock_text: String,
     chooser: FileChooser,
@@ -190,6 +195,8 @@ impl ConfigWindow {
             device_form: None,
             device_as_text: false,
             devices: Vec::new(),
+            built_keypads: Vec::new(),
+            built_displays: Vec::new(),
             clock_text: String::new(),
             chooser: FileChooser::new(),
             choosing: None,
@@ -329,6 +336,8 @@ impl ConfigWindow {
                         pins: entry.device.pin_names(),
                     })
                     .collect();
+                self.built_keypads = setup.machine.keypads().to_vec();
+                self.built_displays = setup.machine.displays().to_vec();
                 None
             }
             Err(error) => Some(match error.origin {
@@ -1257,6 +1266,15 @@ impl ConfigWindow {
             return;
         };
         ui.separator();
+        // The keypad or display of the machine built: the n-th of its kind.
+        let kind = self.document.entry(id).map(|entry| entry.kind);
+        let number = self
+            .document
+            .entries()
+            .into_iter()
+            .filter(|entry| Some(entry.kind) == kind)
+            .position(|entry| entry.id == id);
+        let stale = self.problem.is_some();
         if !self.device_as_text
             && let Some(form) = &mut self.device_form
         {
@@ -1269,8 +1287,14 @@ impl ConfigWindow {
                 return;
             }
             let changed = match form {
-                DeviceForm::Keypad(keypad) => keypad_fields(ui, keypad, &self.devices),
-                DeviceForm::Display(display) => display_fields(ui, display, &self.devices),
+                DeviceForm::Keypad(keypad) => {
+                    let item = number.and_then(|number| self.built_keypads.get(number));
+                    keypad_fields(ui, keypad, &self.devices, Preview { item, stale })
+                }
+                DeviceForm::Display(display) => {
+                    let item = number.and_then(|number| self.built_displays.get(number));
+                    display_fields(ui, display, &self.devices, Preview { item, stale })
+                }
             };
             if changed {
                 let (lines, comment) = form.lines();

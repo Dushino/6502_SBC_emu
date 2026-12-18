@@ -135,8 +135,39 @@ pub fn line_name(line: KeyLine) -> &'static str {
     }
 }
 
-/// The tooltip of a key.
+/// The tooltip of a key in the window of the keypad.
 pub fn key_tooltip(keypad: &Keypad, key: KeyRef) -> String {
+    format!(
+        "{}\nLeft button: hold; right button: lock",
+        key_info(keypad, key)
+    )
+}
+
+/// The preview of `keypad` in the configuration window: its keycaps as its
+/// window draws them, with the row, column, pins and keys of the computer
+/// of each in its tooltip; clicks do nothing.
+pub fn draw_preview(ui: &Ui, keypad: &Keypad) {
+    let setup = keypad.setup();
+    for line in &setup.layout {
+        for (number, &key) in line.iter().enumerate() {
+            if number > 0 {
+                ui.same_line();
+            }
+            let (label, extra) = match key {
+                KeyRef::Matrix(index) => (setup.keys[index].label.as_str(), false),
+                KeyRef::Extra(index) => (setup.extras[index].label.as_str(), true),
+            };
+            draw_key(ui, key, label, false, false, extra, false);
+            if ui.is_item_hovered() {
+                ui.tooltip_text(key_info(keypad, key));
+            }
+        }
+    }
+}
+
+/// What a key is: its row and column with their pins (or the line an
+/// extra key is wired to) and the keys of the computer bound to it.
+fn key_info(keypad: &Keypad, key: KeyRef) -> String {
     let setup = keypad.setup();
     let bound = |keys: &[&str]| {
         if keys.is_empty() {
@@ -145,7 +176,7 @@ pub fn key_tooltip(keypad: &Keypad, key: KeyRef) -> String {
             keys.join(", ")
         }
     };
-    let text = match key {
+    match key {
         KeyRef::Matrix(index) => {
             let key = &setup.keys[index];
             let row = setup.row_select.line_rule(key.row);
@@ -167,8 +198,7 @@ pub fn key_tooltip(keypad: &Keypad, key: KeyRef) -> String {
                 bound(&extra.keys)
             )
         }
-    };
-    format!("{text}\nLeft button: hold; right button: lock")
+    }
 }
 
 /// The window of keypad `index` and what it keeps between frames.

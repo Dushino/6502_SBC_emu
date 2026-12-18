@@ -24,10 +24,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Requirements
 
-- [ ] Requirement (author, 2026-12-18): a preview in the configuration window of how a
-      keypad and a seven-segment display will look (the keycaps in their layout, the digits
-      with their groups and colour), before *Save and power cycle*. Left out of plan step 44
-      by the author.
+_None open._
 
 ## Environment
 
@@ -51,6 +48,14 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-18): a preview in the configuration window of how a
+      keypad and a seven-segment display will look (the keycaps in their layout, the digits
+      with their groups and colour), before *Save and power cycle*. Left out of plan step 44
+      by the author. Decided by the author (2026-12-18), plan step 46: a tab *Preview* of the
+      keypad, the preview of a display under its form; a display with all segments lit
+      (`8.`), a tooltip of a digit with its pins; the keycaps as in the window of the keypad
+      with the tooltip of each key, clicks do nothing; with an error in the draft, the last
+      state that could be built, with a note. Done in plan step 46
 - [x] Requirement (author, 2026-12-18): an option whether the emulation runs after the start
       (yes or no); now the machine always runs as soon as the window opens. Decided by the
       author (2026-12-18): for each configuration (kept in its layout, as the speed), chosen

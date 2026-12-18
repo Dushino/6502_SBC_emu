@@ -89,6 +89,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 43 | Configuration window: system items, files, memory map | A3, A9 | done (manual check UI-20 not run yet) |
 | 44 | Configuration window: forms of keypads and displays | A9 | done |
 | 45 | New, open and save-as configuration; start without a configuration; run after start | A9 | done (manual check UI-21 not run yet) |
+| 46 | Configuration window: preview of keypads and displays | A9 | done |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -937,6 +938,35 @@ as a loop over the machines, `App::title`, the robot's `switched`. Opening
 another machine closes the main window and opens it again where it was (a
 new start, as decided); the switch was also checked in a real process
 (SDL started again). Manual check UI-21: the real desktop.
+
+### Step 46: Configuration window: preview of keypads and displays
+
+Requested by the author (todo.md, 2026-12-18), decided by the author
+(2026-12-18):
+
+- The keypad gets a fourth tab *Preview*; a display has its preview under
+  its form.
+- The preview is drawn from the machine the check of the draft builds, as
+  the windows of the keypad and the display will draw it after *Save*.
+- A display shows all its segments lit (`8.` in every digit, the point only
+  with its pin), in its colour and groups; the tooltip of a digit tells the
+  pins that select it and the pins of its segments.
+- A keypad shows its keycaps as its window (the layout, the extra keys in
+  their colour) with the tooltip of each key (row, column, pins, keys of
+  the computer); clicks do nothing.
+- With an error in the draft the preview shows the last state that could
+  be built, with a note.
+
+- **Tests:** the robot: the preview of the keypad of the KIM-1 (its keys,
+  a tooltip that follows a change of the form), the note of an error, the
+  display lit in its colour (and in another one chosen), the tooltip of a
+  digit.
+
+Done: the configuration window keeps the keypads and displays of the
+machine its check built (`built_keypads`, `built_displays`); the forms
+draw them with `keypad_window::draw_preview` (the keycaps of the window,
+`key_info` in the tooltip without the hints of the mouse) and
+`display7_window::draw_preview` (`preview_tooltip`).
 
 ## Later
 

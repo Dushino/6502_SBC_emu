@@ -498,3 +498,71 @@ fn without_running_after_the_start_the_machine_waits_at_the_reset_vector() {
     robot.click("Power cycle");
     assert!(robot.session().is_running());
 }
+
+#[test]
+fn the_configuration_window_previews_a_keypad_and_a_display() {
+    use crate::display7_window::segment_color;
+    use sbc_core::config::DisplayColor;
+    let temp = TempDir::new("configuration-preview");
+    let config = kim1_copy(&temp);
+    let mut robot = Robot::start(&config);
+    robot.key_with(&[Key::ModCtrl], Key::K);
+    robot.click("Keypads and displays");
+
+    // The keypad: its keycaps in the layout of its window, the tooltip of
+    // a key follows the form.
+    robot.click("KEYPAD 3x7");
+    robot.click("Preview");
+    robot.expect(&[
+        "As the window of the device will show it after Save and power cycle.",
+        "GO",
+        "ST",
+        "RS",
+        "AD",
+        "DA",
+    ]);
+    let go = robot.place_of("GO");
+    robot.hover_at(go);
+    robot.expect(&["GO: row 2", "Keys of the computer: Enter"]);
+    robot.expect_not(&["Left button: hold"]);
+    robot.click("Keys of the matrix");
+    let enter = robot.places_of("Enter")[0];
+    robot.pick_at(enter, "Space");
+    robot.click("Preview");
+    let go = robot.place_of("GO");
+    robot.hover_at(go);
+    robot.expect(&["Keys of the computer: Space"]);
+
+    // An error in the draft: the last preview stays, with a note.
+    robot.click("Matrix and pins");
+    let column = robot.places_of("PA6")[0];
+    robot.pick_at(column, "-");
+    assert!(robot.window.config_window.problem().is_some());
+    robot.click("Preview");
+    robot.expect(&[
+        "The draft has an error: the preview shows the last state that could be built.",
+        "GO",
+    ]);
+    robot.click("Revert");
+
+    // The display, under its form: all segments lit in its colour; green
+    // shows only once it is chosen.
+    robot.click("DISPLAY7 6");
+    let green = rgba(segment_color(DisplayColor::Green, 1.0));
+    let everywhere = [0.0, 0.0, 2000.0, 2000.0];
+    assert!(!robot.colors_in(everywhere).contains(&green));
+    robot.pick("Red", "Green");
+    let form = robot.place_of("Segments");
+    robot.scroll_at(form, -20.0);
+    robot.expect(&["As the window of the device will show it after Save and power cycle."]);
+    assert!(
+        robot.colors_in(everywhere).contains(&green),
+        "the preview in green"
+    );
+    let note = robot.find("As the window of the device will show it after Save and power cycle.");
+    robot.hover_at([note.min[0] + 30.0, note.max[1] + 40.0]);
+    robot.expect(&[
+        "Digit 0: selected by decoder output 4",
+        "Segments: a PA0, b PA1",
+    ]);
+}

@@ -13,6 +13,44 @@ use crate::device_form::{
     PinsForm, SelectForm, SelectKind,
 };
 use crate::panel;
+use crate::theme::palette;
+use crate::{display7_window, keypad_window};
+use sbc_core::display7::Display7;
+use sbc_core::keypad::Keypad;
+
+/// The preview of a keypad or a display: the one the check of the draft
+/// built last (`None` if none was), and whether the draft has an error
+/// since (the preview is older than the form).
+pub struct Preview<'a, T> {
+    /// The keypad or display as the machine has it.
+    pub item: Option<&'a T>,
+    /// The draft has an error.
+    pub stale: bool,
+}
+
+/// The note above a preview; returns whether there is a preview to draw.
+fn preview_note<T>(ui: &Ui, preview: &Preview<'_, T>) -> bool {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    match (preview.item, preview.stale) {
+        (None, _) => {
+            ui.text_disabled("No preview: the configuration has an error.");
+            false
+        }
+        (Some(_), true) => {
+            ui.text_colored(
+                palette().notice,
+                "The draft has an error: the preview shows the last state that could be built.",
+            );
+            true
+        }
+        (Some(_), false) => {
+            ui.text_disabled(
+                "As the window of the device will show it after Save and power cycle.",
+            );
+            true
+        }
+    }
+}
 
 /// A device with pins of the draft, to choose for the pins of a keypad or
 /// a display.
@@ -280,7 +318,12 @@ fn key_combo(ui: &Ui, id: &str, key: &mut String, keys: &[&'static str]) -> bool
 }
 
 /// The form of a keypad, in three tabs; returns whether a field changed.
-pub fn keypad_fields(ui: &Ui, form: &mut KeypadForm, devices: &[DeviceChoice]) -> bool {
+pub fn keypad_fields(
+    ui: &Ui,
+    form: &mut KeypadForm,
+    devices: &[DeviceChoice],
+    preview: Preview<'_, Keypad>,
+) -> bool {
     let mut changed = false;
     label(ui, "Comment");
     ui.set_next_item_width(-1.0);
@@ -294,6 +337,12 @@ pub fn keypad_fields(ui: &Ui, form: &mut KeypadForm, devices: &[DeviceChoice]) -
         }
         if let Some(_tab) = ui.tab_item("Extra keys and layout") {
             changed |= keypad_extras(ui, form);
+        }
+        if let Some(_tab) = ui.tab_item("Preview")
+            && preview_note(ui, &preview)
+            && let Some(keypad) = preview.item
+        {
+            keypad_window::draw_preview(ui, keypad);
         }
     }
     changed
@@ -472,7 +521,12 @@ fn keypad_extras(ui: &Ui, form: &mut KeypadForm) -> bool {
 }
 
 /// The form of a seven-segment display; returns whether a field changed.
-pub fn display_fields(ui: &Ui, form: &mut DisplayForm, devices: &[DeviceChoice]) -> bool {
+pub fn display_fields(
+    ui: &Ui,
+    form: &mut DisplayForm,
+    devices: &[DeviceChoice],
+    preview: Preview<'_, Display7>,
+) -> bool {
     let mut changed = false;
     label(ui, "Comment");
     ui.set_next_item_width(-1.0);
@@ -564,6 +618,12 @@ pub fn display_fields(ui: &Ui, form: &mut DisplayForm, devices: &[DeviceChoice])
     if ui.combo_simple_string("##display colour", &mut index, &names) {
         form.color = COLORS[index].0;
         changed = true;
+    }
+    ui.separator_with_text("Preview");
+    if preview_note(ui, &preview)
+        && let Some(display) = preview.item
+    {
+        display7_window::draw_preview(ui, display);
     }
     changed
 }

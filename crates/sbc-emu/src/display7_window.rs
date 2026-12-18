@@ -58,7 +58,7 @@ pub fn perceived(brightness: f32) -> f32 {
 }
 
 /// The colour of a segment that looks `look` bright (0 to 1).
-fn segment_color(color: DisplayColor, look: f32) -> [f32; 4] {
+pub fn segment_color(color: DisplayColor, look: f32) -> [f32; 4] {
     let (lit, unlit) = colors(color);
     let mix = |channel: usize| unlit[channel] + (lit[channel] - unlit[channel]) * look;
     [mix(0), mix(1), mix(2), 1.0]
@@ -188,6 +188,41 @@ pub fn digit_tooltip(display: &Display7, digit: usize, view: &DigitView) -> Stri
     format!(
         "Digit {digit}: {}\n{selected}\n{code}",
         display.digit_rule(digit)
+    )
+}
+
+/// The preview of `display` in the configuration window: all its segments
+/// lit (`8.` in every digit, the point only with its pin), in its colour
+/// and groups; the tooltip of a digit tells its pins.
+pub fn draw_preview(ui: &Ui, display: &Display7) {
+    let lit = DigitView {
+        segments: [1.0; 8],
+        selected: 1.0,
+        code: Some(0xFF),
+    };
+    let picture = vec![lit; display.setup().digits];
+    if let Some(digit) = draw_panel(ui, display, &picture, DEFAULT_SCALE as f32, false) {
+        ui.tooltip_text(preview_tooltip(display, digit));
+    }
+}
+
+/// The tooltip of digit `digit` in the preview: the pins that select it
+/// and the pins of its segments.
+pub fn preview_tooltip(display: &Display7, digit: usize) -> String {
+    let setup = display.setup();
+    let segments: Vec<String> = setup
+        .segment_pins
+        .names
+        .iter()
+        .zip(SEGMENT_NAMES)
+        .map(|(pin, segment)| format!("{segment} {pin}"))
+        .collect();
+    let level = if setup.segment_high { "high" } else { "low" };
+    format!(
+        "Digit {digit}: {}\nSegments: {} of {}, lit while {level}",
+        display.digit_rule(digit),
+        segments.join(", "),
+        setup.segment_pins.device
     )
 }
 

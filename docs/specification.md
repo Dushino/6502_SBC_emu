@@ -943,12 +943,13 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   by address with a form of the item selected (fields by its type), the
   system items and files, the keypads and displays in forms (the device and
   a pin for each line, rows and digits by pins or a decoder, the keys, the
-  extra keys, the layout, the options; or as text). *Save and power cycle*
+  extra keys, the layout, the options; or as text), each with a preview
+  (a keypad's keycaps in its layout, a display with all segments lit, with
+  the pins in their tooltips; the last state that could be built while the
+  draft has an error). *Save and power cycle*
   writes the file and power cycles; the comments, empty lines and order of
   the file are kept (a changed item is written on its line in the normal
-  form, a new one after the last of its kind or group). New, open and
-  save-as configurations follow (plan step 45), a preview of keypads and
-  displays is a requirement in `todo.md`.
+  form, a new one after the last of its kind or group).
 - **Debug setup** (author, 2026-12-16): breakpoints, watchpoints, pin
   points, the switches of `PORT_IN` and the locked keys of the keypads are
   not kept with the layout; *File → Save debug setup* writes them into a

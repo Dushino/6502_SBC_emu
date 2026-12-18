@@ -1091,14 +1091,23 @@ the file and the machine change only on *Save and power cycle*.
     or by a decoder (its input pins, bit 0 first, the output of line 0 and
     whether the next lines take the outputs above or below); a display may
     have nothing (one digit, always lit);
-  - a keypad in three tabs: *Matrix and pins* (the size, the rows, the
+  - a keypad in four tabs: *Matrix and pins* (the size, the rows, the
     columns and the level a pressed key pulls them to), *Keys of the matrix*
     (a label and a key of the computer for each key; an empty label is no
     key), *Extra keys and layout* (the keys wired to RES, NMI or IRQ, the
     lines of the window, which *From the matrix* fills after the rows and
-    the extra keys, ghosting and bounce);
+    the extra keys, ghosting and bounce) and *Preview*: the keycaps as the
+    window of the keypad will show them, the mouse over a key shows its row,
+    column, pins and keys of the computer;
   - a display: the digits, the segment pins (with *Decimal point*) and the
-    level that lights them, the digits, the groups and the colour.
+    level that lights them, the digits, the groups and the colour; under
+    them the preview: all segments lit (`8.` in every digit) in its colour
+    and groups, the mouse over a digit shows the pins that select it and the
+    pins of its segments.
+
+  The preview comes from the machine the check of the draft builds; while
+  the draft has an error it shows the last state that could be built, and
+  says so.
 
   *Edit as text* shows the item as in the file, with its continuation lines,
   and *Edit in the form* goes back; an item the form cannot read is shown as

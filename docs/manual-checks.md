@@ -463,7 +463,10 @@ text with a mistake and its correction; and
 (plan step 44) changes a key of the keypad of a copy of the KIM-1 (the file
 changes only there), fills the columns from `PA0`, adds an extra key and
 makes the layout from the matrix, and colours the display green, also
-through the text. The unit tests of
+through the text; and
+`the_configuration_window_previews_a_keypad_and_a_display` (plan step 46)
+checks the previews (the keycaps and their tooltips, the note of an error,
+the display in its colour, the tooltip of a digit). The unit tests of
 `sbc_core::config::document` keep every configuration of the repository
 unchanged. Run them with `cargo test -p sbc-emu configuration` and
 `cargo test -p sbc-core config::`.
@@ -477,7 +480,7 @@ real serial adapter. Work on a copy of the machine (or undo with git).
 | 2 | Select `$1C00`, *Browse...* the ROM file and choose the same file; *Revert* | The file is shown as `6530-002 fillerbyte00.bin`; nothing changed after *Revert* |
 | 3 | Start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`) with the USB serial adapter plugged in; select the ACIA, *Devices...* | The adapter is listed under `/dev/serial/by-id/`; choosing it keeps the line as in the file |
 | 4 | Change the clock to `3MHz`, *Save and power cycle*; look at the file in a text editor; change it back | Only the `CLOCK` line changed (its comment kept); the status bar shows 3 MHz |
-| 5 | In the KIM-1, *Keypads and displays*: select the keypad, look at its three tabs; select the display | The pins, keys, extra keys and layout are as in the file; the lists of pins and keys fit and can be read |
+| 5 | In the KIM-1, *Keypads and displays*: select the keypad, look at its tabs; select the display | The pins, keys, extra keys and layout are as in the file; the lists of pins and keys fit and can be read; the previews look like the windows of the keypad and the display |
 
 Results of the last run:
 
