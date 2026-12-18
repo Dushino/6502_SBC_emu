@@ -170,7 +170,7 @@ impl<'a> Cursor<'a> {
 }
 
 /// Removes a `;` comment, unless the `;` is inside a quoted path.
-fn strip_comment(line: &str) -> &str {
+pub(super) fn strip_comment(line: &str) -> &str {
     let mut quoted = false;
     for (index, c) in line.char_indices() {
         match c {
@@ -554,6 +554,74 @@ fn set_once<T>(
     }
     *slot = Some(Located { line, value });
     Ok(())
+}
+
+/// One item of a configuration read alone (by the configuration window).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParsedItem {
+    /// `CPU`
+    Cpu(CpuKind),
+    /// `CLOCK`, in hertz.
+    Clock(u64),
+    /// `VGA_SCALE`
+    VgaScale(u32),
+    /// `LABELS`
+    Labels(ConfigPath),
+    /// `LOAD`
+    Load(LoadItem),
+    /// `STIMULI`
+    Stimuli(ConfigPath),
+    /// `KEYPAD`
+    Keypad(KeypadConfig),
+    /// `DISPLAY7`
+    Display7(Display7Config),
+    /// An address item.
+    Map(MapItem),
+}
+
+/// Reads one item (without comment, its lines joined) of the configuration
+/// file `file`; what only the whole file can tell (overlaps, a part of a
+/// 6530 given twice) is not checked.
+pub fn parse_item(text: &str, file: &Path) -> Result<ParsedItem, String> {
+    let directory = file.parent().unwrap_or(Path::new(""));
+    let mut collector = Collector {
+        file,
+        directory,
+        cpu: None,
+        clock_hz: None,
+        vga_scale: None,
+        labels: Vec::new(),
+        loads: Vec::new(),
+        items: Vec::new(),
+        stimuli: None,
+        keypads: Vec::new(),
+        displays: Vec::new(),
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("the item is empty".to_string());
+    }
+    collector.line(text, 1)?;
+    let item = if let Some(cpu) = collector.cpu {
+        ParsedItem::Cpu(cpu.value)
+    } else if let Some(clock) = collector.clock_hz {
+        ParsedItem::Clock(clock.value)
+    } else if let Some(scale) = collector.vga_scale {
+        ParsedItem::VgaScale(scale.value)
+    } else if let Some(stimuli) = collector.stimuli {
+        ParsedItem::Stimuli(stimuli.value)
+    } else if let Some(labels) = collector.labels.pop() {
+        ParsedItem::Labels(labels.value)
+    } else if let Some(load) = collector.loads.pop() {
+        ParsedItem::Load(load.value)
+    } else if let Some(keypad) = collector.keypads.pop() {
+        ParsedItem::Keypad(keypad.value)
+    } else if let Some(display) = collector.displays.pop() {
+        ParsedItem::Display7(display.value)
+    } else {
+        ParsedItem::Map(collector.items.pop().expect("one item was read").value)
+    };
+    Ok(item)
 }
 
 /// Parses the text of the configuration file `file`. Relative paths in it

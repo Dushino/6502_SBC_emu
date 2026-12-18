@@ -66,6 +66,7 @@ fn ui5_load_and_power_cycle() {
     // 1. While running, a program cannot be loaded.
     robot.click("File");
     assert!(robot.greyed("Load program..."));
+    robot.click("Machine");
     assert!(!robot.greyed("Power cycle"));
     robot.key(Key::Escape);
 
@@ -180,7 +181,7 @@ fn ui5_load_and_power_cycle() {
     //     changes nothing.
     std::fs::rename(dir.join("g3test.bin"), dir.join("x.bin")).unwrap();
     let cycles = robot.session().machine().cycles();
-    robot.click("File");
+    robot.click("Machine");
     robot.click("Power cycle");
     // The window wraps the message: its first line.
     let message = "g3.cfg:12: ROM file `g3test.bin`: No such file";
@@ -204,7 +205,7 @@ fn ui5_load_and_power_cycle() {
         .map(|line| format!("{line}\n"))
         .collect();
     std::fs::write(dir.join("g3.cfg"), changed).unwrap();
-    robot.click("File");
+    robot.click("Machine");
     robot.click("Power cycle");
     robot.wait(Duration::from_secs(1));
     robot.expect_not(&["Power cycle failed", via]);
@@ -216,7 +217,7 @@ fn ui5_load_and_power_cycle() {
     // 12. The configuration as it was: 6.125 MHz, the VIA window back at
     //     its place.
     std::fs::write(dir.join("g3.cfg"), config).unwrap();
-    robot.click("File");
+    robot.click("Machine");
     robot.click("Power cycle");
     robot.wait(Duration::from_secs(1));
     robot.expect(&["6.125 MHz (100 %)"]);

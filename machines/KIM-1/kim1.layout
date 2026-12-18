@@ -3,7 +3,7 @@
 x=5
 y=54
 width=1287
-height=886
+height=1019
 maximized=0
 display0_scale=2
 display0_codes=0
@@ -15,7 +15,7 @@ open.stack=1
 open.breakpoints=1
 open.trace=1
 open.messages=1
-open.analyzer=0
+open.analyzer=1
 open.generator=0
 open.riot 1700=1
 open.riot 1740=1
@@ -49,22 +49,22 @@ event.GeneratorError=message=1 stop=1
 event.GeneratorDrivesOutput=message=1 stop=0
 
 [Window][messages]
-Pos=9,629
-Size=1269,218
+Pos=9,690
+Size=1269,290
 Collapsed=0
 DockId=0x00000002,0
 LastUsed=20261218
 
 [Window][riot 1700]
-Pos=9,629
-Size=1269,218
+Pos=9,690
+Size=1269,290
 Collapsed=0
 DockId=0x00000002,1
 LastUsed=20261218
 
 [Window][riot 1740]
-Pos=9,629
-Size=1269,218
+Pos=9,690
+Size=1269,290
 Collapsed=0
 DockId=0x00000002,2
 LastUsed=20261218
@@ -84,51 +84,54 @@ Collapsed=0
 LastUsed=20261218
 
 [Window][trace]
-Pos=9,629
-Size=1269,218
+Pos=9,690
+Size=1269,290
 Collapsed=0
 DockId=0x00000002,3
 LastUsed=20261218
 
 [Window][breakpoints]
-Pos=9,629
-Size=1269,218
+Pos=9,690
+Size=1269,290
 Collapsed=0
 DockId=0x00000002,4
 LastUsed=20261218
 
 [Window][analyzer]
+Pos=9,690
+Size=1269,290
 Collapsed=0
-DockId=0x00000002
+DockId=0x00000002,5
+LastUsed=20261218
 
 [Window][generator]
 Collapsed=0
 DockId=0x00000002
 
 [Window][stack]
-Pos=9,373
-Size=277,254
+Pos=9,446
+Size=277,242
 Collapsed=0
 DockId=0x00000006,0
 LastUsed=20261218
 
 [Window][registers]
 Pos=9,62
-Size=277,309
+Size=277,382
 Collapsed=0
 DockId=0x00000005,0
 LastUsed=20261218
 
 [Window][memory]
 Pos=624,62
-Size=654,565
+Size=654,626
 Collapsed=0
 DockId=0x00000008,0
 LastUsed=20261218
 
 [Window][disassembly]
 Pos=288,62
-Size=334,565
+Size=334,626
 Collapsed=0
 DockId=0x00000007,0
 LastUsed=20261218
@@ -164,13 +167,13 @@ Column 5  Weight=1.0000 ID=0x54B805DE
 LastUsed=20261218
 
 [Docking][Data]
-DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=14,116 Size=1269,785 Split=Y
-  DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,507 Split=X
+DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=14,116 Size=1269,918 Split=Y
+  DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,626 Split=X
     DockNode    ID=0x00000003 Parent=0x00000001 SizeRef=277,507 Split=Y
-      DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,277 Selected=0x3E5464B1
-      DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,228 Selected=0xBF1A71F8
+      DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,382 Selected=0x3E5464B1
+      DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,242 Selected=0xBF1A71F8
     DockNode    ID=0x00000004 Parent=0x00000001 SizeRef=985,507 Split=X
       DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=334,507 CentralNode=1 Selected=0x0C95BDFC
       DockNode  ID=0x00000008 Parent=0x00000004 SizeRef=654,507 Selected=0x48981C3D
-  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,218 Selected=0x1B2995B6
+  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,290 Selected=0xA9DCA2C1
 

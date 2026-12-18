@@ -614,6 +614,7 @@ impl Session {
             | Control::ToggleBreakpoint
             | Control::LoadProgram
             | Control::PowerCycle
+            | Control::Configuration
             | Control::Quit => {}
         }
     }

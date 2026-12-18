@@ -438,10 +438,11 @@ takes one away.
 | Run → Speed → Slower | Ctrl+PgDn, Ctrl+Keypad - | One speed slower, down to 1 000 000× slower. The keys are the same on every keyboard layout; Page Down for keyboards without a numeric keypad. |
 | Run → Speed → Faster | Ctrl+PgUp, Ctrl+Keypad + | One speed faster, up to maximum speed. |
 | File → Load program... | Ctrl+O | Opens the dialog for loading a program (section 3.7); only while paused. |
-| File → Power cycle | Ctrl+Shift+F5 | Switches the machine off and on, reading all files again (section 3.7). |
 | File → Save debug setup... | — | Saves the breakpoints, watchpoints, pin points, switches and locked keys into a file (section 3.11). |
 | File → Open debug setup... | — | Loads them back from such a file (section 3.11). |
 | File → Quit | Ctrl+Q | Ends the emulator, like closing the window. |
+| Machine → Configuration... | Ctrl+K | Opens the window that changes the configuration of the machine (section 3.12). |
+| Machine → Power cycle | Ctrl+Shift+F5 | Switches the machine off and on, reading all files again (section 3.7). |
 
 The buttons that make no sense at the moment are greyed out: while the
 program runs only Pause, Reset, NMI, IRQ and the speed work.
@@ -789,7 +790,7 @@ for the pause: *Load* is greyed out and the line under the list (below an
 error, if one is shown) says so. The dialog first shows the directory of the
 configuration file, later the directory where it was last.
 
-**File → Power cycle** (Ctrl+Shift+F5) switches the machine off and on, as
+**Machine → Power cycle** (Ctrl+Shift+F5) switches the machine off and on, as
 after rebuilding the BIOS:
 
 - The configuration file is read again, with every file it and the command
@@ -933,7 +934,7 @@ the program pauses if chosen (the status bar says so). What was recorded
 before the trigger is kept as far as the buffer holds it. *Disarm* goes back
 to recording without a trigger; *Clear* drops the recording and starts a new
 one. An armed trigger stays armed after a power cycle, so the start of the
-BIOS can be captured: arm, then *File → Power cycle*.
+BIOS can be captured: arm, then *Machine → Power cycle*.
 
 **Export.** *Export VCD...* saves the recording as a Value Change Dump
 (`.vcd`, next to the configuration by default), the format of the waveform
@@ -1034,6 +1035,58 @@ switches=$5A @ PORT_IN ($8300-$8300)
 locked=keypad 1: GO ST
 ```
 
+### 3.12 Configuration window
+
+*Machine → Configuration...* (Ctrl+K) changes the configuration file of
+the machine (section 2) without a text editor. The window works on a draft:
+the file and the machine change only on *Save and power cycle*.
+
+- **Memory map** (the first tab): a bar of the addresses `$0000-$FFFF`, the
+  items in colours by what they are (RAM green, ROM blue, peripherals
+  orange, VGA areas purple, the window of `MBANK` and `RAM BANK` yellow in
+  the lower half, `MIRROR` grey); the mouse over the bar shows the address
+  and the items there, a click selects the item. Under it the table of the
+  address items sorted by address (from, to, type, parameters, comment);
+  *Add* adds a RAM item in the first 256 free bytes, *Remove* removes the
+  item selected. The form under the table changes the item selected: the
+  range, the type and the fields of the type:
+  - `RAM BANK`: the bank; `ROM`: the file (*Browse...*) and the offset;
+  - `MBANK`: the number of banks and the window; `MIRROR`: the addresses
+    it repeats;
+  - `ACIA`: the serial device (*Devices...* lists those of
+    `/dev/serial/by-id/` connected when the window opened; empty: the
+    terminal window) and a fixed speed;
+  - `RIOT6530`: the chip, the part, and its file and offset (ROM) or its
+    chip selects and where PB7 goes (IO);
+  - `VGA_FONT`: the font file;
+  - and the comment of the item.
+- **System and files**: the CPU, the clock (empty: maximum speed), the VGA
+  scale, and the table of the files: labels, programs (with the bank) and
+  the stimuli, added with a file browser (*Add labels...*, *Add
+  program...*, *Add stimuli...*), changed in the form under the table,
+  removed with *Remove*.
+- **Keypads and displays**: the `KEYPAD` and `DISPLAY7` items as text, as
+  in the file (section 2.2), each with its continuation lines; *Add keypad*
+  and *Add display* add an example to change.
+
+The draft is checked after every change as a power cycle would build the
+machine (without opening the serial devices): the line under the tabs shows
+the first error with its line, the item is red in its table and the error
+is also under its form. *Save and power cycle* (only without an error)
+writes the file and switches the machine off and on; *Revert* drops the
+changes; closing the window with changes asks whether to save them. If
+another program changed the file since the window read it, *Save* says so
+and writes over it only when pressed again.
+
+The file keeps its comments, empty lines and order: an item that was not
+changed keeps its lines; a changed item is written on one line in the
+normal form (`$8000 - $80FF VIA`, paths in quotes only with a space), with
+its comment at its end where it was; a removed item takes the comment lines
+above it if nothing else stands in their paragraph; a new item goes after
+the last item of its kind (or of its group: system items, address items,
+files, keypads and displays), otherwise at the end of the file. Paths
+chosen with *Browse...* are written relative to the configuration file.
+
 ## 4. Working on the BIOS
 
 A typical session with the reference machine (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`,
@@ -1066,7 +1119,7 @@ the ESP32 peripheral on the USB serial adapter:
    10 000 µs between two system timer interrupts).
 7. Debug the start of the BIOS: set a breakpoint at `_RESET_HANDLER` (or at
    `_INIT`) and press *Reset*: the BIOS starts again and stops there.
-8. Change the BIOS, rebuild it with `make`, and press Ctrl+Shift+F5 (*File →
+8. Change the BIOS, rebuild it with `make`, and press Ctrl+Shift+F5 (*Machine →
    Power cycle*): the new ROM and labels are loaded and the machine starts
    from the beginning; breakpoints at labels move with their labels.
 9. Test a program for the machine: pause, *File → Load program...* (Ctrl+O),

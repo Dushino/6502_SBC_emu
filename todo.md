@@ -14,6 +14,8 @@ Every new bug or requirement is written here first and only then worked on.
       speed) by the author; for its steps 11-12 install GTKWave and PulseView (setup guide,
       section 11)
 - [ ] Manual check UI-15 steps 2 and 9 (how the digits and their ghosts look) by the author
+- [ ] Manual check UI-20 steps 1-4 (the configuration window on the real machines, a serial
+      adapter) by the author
 - [ ] Manual check UI-19 steps 1-5 (how both colour schemes look, the theme of the desktop
       followed) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
@@ -21,8 +23,24 @@ Every new bug or requirement is written here first and only then worked on.
 ## Requirements
 
 - [ ] Requirement (author, 2026-12-18): configure the computer and its peripherals from the
-      user interface (not only by editing the configuration file). To be specified with the
-      author.
+      user interface (not only by editing the configuration file). Decided by the author
+      (2026-12-18), plan steps 43-45:
+      - a window *Configuration*: the system items, a table of the memory map sorted by
+        address with a bar of $0000-$FFFF coloured by type, and a form of the selected item
+        with fields by its type (file choosers, the serial devices of `/dev/serial/by-id/`,
+        the mask and window of `MBANK`, …); checked while typing by the parser;
+      - the comments and the order of the file are kept: a changed item is written in a
+        normal form on its own line, a new one goes after the last of its group;
+      - *Save* writes the file and power cycles; with an error nothing is saved;
+      - `KEYPAD` and `DISPLAY7` as text with checking first; forms with the pins of the
+        devices in a later step;
+      - *New configuration…* (empty, or after G3 or KIM-1), *Open configuration…* (another
+        machine without restarting, with its layout), *Save configuration as…*, and
+        `sbc-emu` without an argument (the last configuration, or a choice);
+      - a menu *Machine*: *Configuration…* (Ctrl+K), *New…*, *Open…*, *Save as…*, *Power
+        cycle* (moved from *File*, its shortcut stays)
+      Plan step 43 (the window: system items, files, memory map) is done; steps 44 and 45
+      are left.
 
 ## Environment
 

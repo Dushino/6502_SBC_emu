@@ -161,7 +161,7 @@ fn ui11_pin_points() {
     robot.expect(&["Paused: pin D0 of PORT_IN ($8300-$8300) went high (changed from outside)"]);
 
     // 11. A power cycle keeps the points.
-    robot.click("File");
+    robot.click("Machine");
     robot.click("Power cycle");
     let switch = robot.switch_place("D0");
     assert!(robot.shows_color_in(mark(true), around(switch, 24.0)));

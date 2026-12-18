@@ -39,7 +39,9 @@ control, breakpoints, watchpoints, pin points, warnings, trace, a logic
 analyser with export to VCD, a pattern generator) works, and the main window
 runs the machine with the debugger panels and the peripheral windows (VGA
 display, ACIA terminal, VIA pins, bank switch); programs can be loaded while
-paused and the machine power cycled after rebuilding the BIOS. It runs the
+paused and the machine power cycled after rebuilding the BIOS; the
+configuration can be changed in a window of the emulator (*Machine →
+Configuration...*). It runs the
 real BIOS with the ESP32 peripheral. The other peripherals of the
 specification (6520 PIA, 6526 CIA, input and output ports) are there too,
 and a keypad matrix and seven-segment displays on the pins of devices (e.g.

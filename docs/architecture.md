@@ -57,7 +57,7 @@ error.
 | `keypad.rs` | Keypad matrices on the pins of devices: `Keypad` (`KeypadSetup` bound by `bind` from the configuration's `KeypadConfig`; keys and extra keys, rows straight or through a decoder, columns driven by `Device::drive_pin`, ghosting, deterministic contact bounce), `canonical_key`, `keys_of_label` |
 | `display7.rs` | Seven-segment displays on the pins of devices: `Display7` (`Display7Setup` bound by `bind` from `Display7Config`; looks at its pins after writes to their devices, keeps the spans of the last `PERSISTENCE_MS`, `picture` gives brightness, share selected and code per digit), `SEGMENT_NAMES` |
 | `wiring.rs` | What keypads and displays share: `Pins` (pins of a device, bound), `Selection` (lines selected by pins straight or through a decoder, up or down: `selected`, `rule`, `line_rule`), `bind_pins`, `bind_selection` |
-| `config/` | The configuration file: `parse_config`, `power_on` (builds the machine), `summary` |
+| `config/` | The configuration file: `parse_config`, `parse_item` (one item alone, for the configuration window), `power_on` (builds the machine), `summary`; `document`: the text of the file as items with their lines (`ConfigDocument`: `set_item`, `set_lines`, `remove`, `add_item`, `text`, `item_at_line`), changed while the comments and order of the rest stay |
 | `devices/` | Peripheral chips: `Pia` (6520), `Via` (6522), `Cia` (6526), `Acia` (6551), `Riot6530` (the ports and timer of a 6530), the ports `PortIn` and `PortOut`; the VGA4 adapter `Vga` (video RAM and picture); `lines`: the control lines CA1-CB2 shared by the PIA and the VIA (`ControlLine`, `LineState`) |
 | `serial.rs` | Serial lines: `SerialLink` (what the ACIA is connected to), `LineSettings`, `BaudRate`, the terminal (`TerminalLink`, `TerminalBuffer`), `OfflinePorts` / `OfflineLink` (a device left unconnected) |
 | `test_support.rs` | Helpers for unit tests only, e.g. `FakeDevice` |
@@ -102,6 +102,9 @@ SER-1).
 | `platform.rs` | SDL3 window, OpenGL, Dear ImGui with docking and multi-viewport, the frame loop; runs an `App` (`start`, `frame`, `stop`); textures for pictures (`create_texture`, `update_texture`, `sharp_image`); the colour scheme asked of the `App` before every frame (`scheme`, given the scheme of the desktop by `SystemScheme` only when it needs it: the XDG portal through SDL, then the GTK theme) and the style changed between frames; `StartupFocus`: the main window keeps the keyboard focus while the desktop windows of dragged-out panels appear at the start (on X11 the window manager focuses them although Dear ImGui asks not to); the fonts (`load_fonts`, `Fonts`, `FontsLoaded`): the font of the values (the built-in one as bitmap at 13 px, scalable at other sizes, or a TTF read from its file) and that of the texts (a TTF, or the font of the values), the only fonts in the atlas (cleared at once when they change, as removing a font makes all handles stale); the font of the texts is pushed for every frame, `panel::set_fonts` gives both to the panels; the style scaled from its unscaled base (`scale_all_sizes`, `set_font_size_base`); a change asked for by the `App` (`font_request`) is loaded between frames, and only the size changes when the font can stay (`reload_needed`) |
 | `theme.rs` | The colour schemes: `Scheme` (dark, light), `SchemeChoice` of *View → Colours* (system, light, dark; key `colours` of the settings file), the style of Dear ImGui of each (`apply_style`: Dear ImGui's dark or light style, frames with a border), the program's own colours of each (`Palette`, `DARK`, `LIGHT`; `palette()` gives those of the frame being drawn, set by the platform with `set_scheme`), the scheme of the GTK theme (`GTK_THEME`, `xfconf-query`, `gsettings`; `scheme_of_theme`: dark if the name says so) and `GtkWatcher`, a thread that asks for it again every 2 s. The colours of the hardware (seven-segment displays, LEDs, keycaps, the VGA picture) stay with their windows |
 | `fonts.rs` | The font settings of the program (`FontSettings`: the font of the values, the size, `TextFont` of the texts: the system's, the values', a file; file `~/.config/sbc-emu/settings`, keys `font`, `font_size`, `text_font`), the monospaced fonts of the system and those with Czech letters (`fc-list`, `parse_fc_list`: the regular cut of each family, a static file rather than a variable one), the proportional font of the system (`fc-match sans-serif:lang=cs`, `system_text_font`) |
+| `config_window.rs` | *Machine → Configuration...*: a draft of the configuration file (`ConfigDocument`), checked after every change by `power_on` with the draft in place of the file (`DraftFiles`) and `OfflinePorts` (`Problem`: the error and its item, by the line); the tabs *Memory map* (the bar, the table, the form of the item selected), *System and files*, *Keypads and displays* (text); *Save and power cycle* writes the file (a file changed meanwhile only at the second press) and asks the main window for the power cycle; closing with changes asks |
+| `config_form.rs` | The forms of the configuration window: `MapForm` (the fields of an address item by its `MapType`, as typed; `of` an item, `text` in the normal form), `FileForm` (`LABELS`, `LOAD`, `STIMULI`), `quote_path`, `relative_path` (files written relative to the configuration), `free_range` |
+| `file_chooser.rs` | A window that chooses a file with a `FileBrowser` (for the configuration window) |
 | `font_window.rs` | *View → Font...*: the lists of the fonts of the texts and of the values, the size, a preview of each; a change is a request to the platform, saved by the main window; a font that could not be loaded is replaced (`loaded`) |
 | `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar, the window of a failed power cycle; `run` starts it from the command line, `restore` takes over the saved layout and `layout_file` makes the one to save (both also for the test robot); `draw` draws a frame with or without OpenGL (without it the VGA window keeps the place of its picture empty); the time comes from a `Clock`: real time, or in tests a time the test sets (`Clock::Set`, which within one frame at maximum speed lets 1 ms pass per reading, so the frame ends) |
 | `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan steps 33-39) |
@@ -1093,6 +1096,33 @@ The VGA areas are `MapItem::Vga` with the `VgaArea` and, for `VGA_FONT`,
 the optional font file.
 Types of later plan steps are recognised and reported as not implemented
 yet, with the step that brings them.
+
+`parse_item(text, file)` reads one item alone (a `ParsedItem`), with the
+same code; what only the whole file can tell (overlaps, a part of a 6530
+given twice) is left to `power_on`.
+
+### Editing the file (configuration window)
+
+`config::document::ConfigDocument` holds the lines of the file and its
+items (an item with its continuation lines; `ItemKind` after its first
+word). Items keep their number (`ItemId`) while the document changes, so
+the window can keep a selection and map the line of an error back to an
+item (`item_at_line`). The text is rendered from the original lines:
+
+- an unchanged item keeps its lines; a changed one is written as given
+  (`set_item`: one line, its comment where its `;` was; `set_lines`: the
+  lines of a `KEYPAD` as typed);
+- a removed item goes with its lines; a paragraph (lines between empty
+  lines) whose items are all removed goes as a whole, with the empty lines
+  before it, so its comments do not stay behind;
+- a new item goes after the last item of its kind, otherwise after the
+  last of its group (system items, address items, files, keypads and
+  displays); a system item without its group goes before the first item,
+  any other at the end of the file after an empty line.
+
+Every configuration of the repository renders back unchanged, and each of
+its items read alone equals the item of the whole file (a test of
+`config/tests.rs`).
 
 ### Building the machine
 

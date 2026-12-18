@@ -105,6 +105,8 @@ pub enum Control {
     LoadProgram,
     /// Switch the machine off and on, reading all files again.
     PowerCycle,
+    /// Open the *Configuration* window.
+    Configuration,
     /// End the emulator.
     Quit,
 }
@@ -138,6 +140,7 @@ impl Control {
             Control::Faster => "Faster",
             Control::LoadProgram => "Load program...",
             Control::PowerCycle => "Power cycle",
+            Control::Configuration => "Configuration...",
             Control::Quit => "Quit",
         }
     }
@@ -154,6 +157,7 @@ impl Control {
             Control::ToggleBreakpoint => Some("F9"),
             Control::LoadProgram => Some("Ctrl+O"),
             Control::PowerCycle => Some("Ctrl+Shift+F5"),
+            Control::Configuration => Some("Ctrl+K"),
             Control::Quit => Some("Ctrl+Q"),
             Control::Slower => Some("Ctrl+PgDn, Ctrl+Keypad -"),
             Control::Faster => Some("Ctrl+PgUp, Ctrl+Keypad +"),
@@ -162,8 +166,8 @@ impl Control {
     }
 
     /// Whether the control can be used now: while the program runs, only
-    /// pausing, reset, NMI, run to cursor, breakpoints, power cycle and the
-    /// speed make sense; while it is paused, everything but pausing. The speed can be chosen only with
+    /// pausing, reset, NMI, run to cursor, breakpoints, power cycle, the
+    /// configuration and the speed make sense; while it is paused, everything but pausing. The speed can be chosen only with
     /// a configured clock (without one the emulator always runs at maximum
     /// speed).
     pub fn is_enabled(self, running: bool, has_clock: bool) -> bool {
@@ -180,6 +184,7 @@ impl Control {
             | Control::RunToCursor
             | Control::ToggleBreakpoint
             | Control::PowerCycle
+            | Control::Configuration
             | Control::Quit => true,
         }
     }
@@ -199,6 +204,8 @@ pub enum ShortcutKey {
     F10,
     /// F11
     F11,
+    /// K
+    K,
     /// O
     O,
     /// Q
@@ -224,6 +231,7 @@ pub fn control_for_key(key: ShortcutKey, shift: bool, ctrl: bool) -> Option<Cont
         (ShortcutKey::F10, false, false) => Some(Control::StepOver),
         (ShortcutKey::F11, false, false) => Some(Control::StepInto),
         (ShortcutKey::F11, true, false) => Some(Control::StepOut),
+        (ShortcutKey::K, false, true) => Some(Control::Configuration),
         (ShortcutKey::O, false, true) => Some(Control::LoadProgram),
         (ShortcutKey::Q, false, true) => Some(Control::Quit),
         (ShortcutKey::PageDown | ShortcutKey::KeypadSubtract, false, true) => Some(Control::Slower),
@@ -247,6 +255,7 @@ mod tests {
             (ShortcutKey::F11, false, false),
             (ShortcutKey::F11, true, false),
             (ShortcutKey::F5, true, true),
+            (ShortcutKey::K, false, true),
             (ShortcutKey::O, false, true),
             (ShortcutKey::Q, false, true),
         ];

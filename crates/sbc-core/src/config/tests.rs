@@ -1277,3 +1277,116 @@ fn mistakes_in_6530_parts_and_mirrors() {
         "/machines/g3.cfg:1: RIOT6532 is not implemented yet (deferred, see todo.md)"
     );
 }
+
+/// The configuration files of the repository (not the linker's `.ld.cfg`).
+fn repository_configurations() -> Vec<PathBuf> {
+    fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() && name != "target" && !name.starts_with('.') {
+                walk(&path, files);
+            } else if name.ends_with(".cfg") && !name.ends_with(".ld.cfg") {
+                files.push(path);
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    walk(&root.join("machines"), &mut files);
+    walk(&root.join("crates"), &mut files);
+    files.sort();
+    files
+}
+
+#[test]
+fn every_configuration_is_kept_by_the_document_and_its_items_read_alone() {
+    let files = repository_configurations();
+    assert!(files.len() >= 10, "{files:?}");
+    for file in files {
+        let name = file.display();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let document = document::ConfigDocument::new(&text);
+        assert_eq!(document.text(), text, "{name}");
+        let Ok(config) = parse_config(&text, &file) else {
+            continue;
+        };
+        let mut items = Vec::new();
+        let mut labels = Vec::new();
+        let mut loads = Vec::new();
+        let mut keypads = Vec::new();
+        let mut displays = Vec::new();
+        for entry in document.entries() {
+            match parse_item(&entry.text, &file).unwrap_or_else(|error| panic!("{name}: {error}")) {
+                ParsedItem::Cpu(cpu) => assert_eq!(cpu, config.cpu, "{name}"),
+                ParsedItem::Clock(hz) => assert_eq!(Some(hz), config.clock_hz, "{name}"),
+                ParsedItem::VgaScale(scale) => assert_eq!(scale, config.vga_scale, "{name}"),
+                ParsedItem::Stimuli(path) => {
+                    assert_eq!(Some(path), config.stimuli.clone().map(|s| s.value));
+                }
+                ParsedItem::Labels(path) => labels.push(path),
+                ParsedItem::Load(load) => loads.push(load),
+                ParsedItem::Keypad(keypad) => keypads.push(keypad),
+                ParsedItem::Display7(display) => displays.push(display),
+                ParsedItem::Map(item) => items.push(item),
+            }
+        }
+        let values = |located: &[Located<MapItem>]| {
+            located
+                .iter()
+                .map(|item| item.value.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(items, values(&config.items), "{name}");
+        let labels_of: Vec<ConfigPath> = config.labels.iter().map(|l| l.value.clone()).collect();
+        assert_eq!(labels, labels_of, "{name}");
+        let loads_of: Vec<LoadItem> = config.loads.iter().map(|l| l.value.clone()).collect();
+        assert_eq!(loads, loads_of, "{name}");
+        let keypads_of: Vec<KeypadConfig> =
+            config.keypads.iter().map(|k| k.value.clone()).collect();
+        assert_eq!(keypads, keypads_of, "{name}");
+        let displays_of: Vec<Display7Config> =
+            config.displays.iter().map(|d| d.value.clone()).collect();
+        assert_eq!(displays, displays_of, "{name}");
+    }
+}
+
+#[test]
+fn an_item_read_alone() {
+    let file = Path::new("/m/machine.cfg");
+    assert_eq!(
+        parse_item("CPU 65C02", file),
+        Ok(ParsedItem::Cpu(CpuKind::Wdc65c02))
+    );
+    assert_eq!(
+        parse_item("clock 1MHz", file),
+        Ok(ParsedItem::Clock(1_000_000))
+    );
+    assert_eq!(
+        parse_item("$8000 - $80FF VIA", file),
+        Ok(ParsedItem::Map(MapItem::Device {
+            range: range(0x8000, 0x80FF),
+            kind: DeviceKind::Via
+        }))
+    );
+    match parse_item("LOAD \"a b.com\" BANK 2", file) {
+        Ok(ParsedItem::Load(load)) => {
+            assert_eq!(load.file.resolved, Path::new("/m/a b.com"));
+            assert_eq!(load.bank, Some(2));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        parse_item("$8000 - $7FFF RAM", file),
+        Err("the range $8000 - $7FFF ends before it starts".to_string())
+    );
+    assert_eq!(parse_item("  ", file), Err("the item is empty".to_string()));
+    assert!(
+        parse_item("SPEED 2", file)
+            .unwrap_err()
+            .starts_with("unknown item `SPEED`")
+    );
+}

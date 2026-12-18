@@ -19,6 +19,7 @@ use sbc_host::HostSerialPorts;
 use crate::analyzer_settings::AnalyzerSettings;
 use crate::analyzer_window::AnalyzerWindow;
 use crate::cli::{EXIT_FAILURE, EXIT_OK, Outcome, RunOptions};
+use crate::config_window::ConfigWindow;
 use crate::controls::{Control, ShortcutKey, Speed, control_for_key};
 use crate::debug_setup::DebugSetup;
 use crate::disassembly_panel::{DisassemblyPanel, Request};
@@ -44,12 +45,13 @@ use crate::theme::{Scheme, SchemeChoice};
 use crate::trace_panel::TracePanel;
 
 /// The keys of the shortcuts.
-const SHORTCUT_KEYS: [(Key, ShortcutKey); 11] = [
+const SHORTCUT_KEYS: [(Key, ShortcutKey); 12] = [
     (Key::F5, ShortcutKey::F5),
     (Key::F6, ShortcutKey::F6),
     (Key::F9, ShortcutKey::F9),
     (Key::F10, ShortcutKey::F10),
     (Key::F11, ShortcutKey::F11),
+    (Key::K, ShortcutKey::K),
     (Key::O, ShortcutKey::O),
     (Key::Q, ShortcutKey::Q),
     (Key::PageDown, ShortcutKey::PageDown),
@@ -164,6 +166,8 @@ pub struct MainWindow {
     status: StatusDisplay,
     /// *View → Font...*.
     font_window: FontWindow,
+    /// *Machine → Configuration...*.
+    config_window: ConfigWindow,
     /// *View → Colours*.
     colours: SchemeChoice,
     /// Where the settings of the program are saved (the fonts and the
@@ -191,6 +195,7 @@ impl MainWindow {
             .parent()
             .filter(|dir| !dir.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
+        let config_window = ConfigWindow::new(startup.clone());
         Self {
             clock,
             load_dialog: LoadDialog::new(config_dir),
@@ -213,6 +218,7 @@ impl MainWindow {
             show_about: false,
             status: StatusDisplay::default(),
             font_window: FontWindow::new(FontSettings::default()),
+            config_window,
             colours: SchemeChoice::default(),
             settings_path: None,
             saved_font: FontSettings::default(),
@@ -308,6 +314,7 @@ impl MainWindow {
                 // guarantees that with `gl` the main OpenGL context is
                 // current.
                 Control::PowerCycle => unsafe { self.power_cycle(gl, now) },
+                Control::Configuration => self.config_window.open(),
                 Control::RunToCursor => {
                     if let Some(address) = cursor {
                         self.session.run_to(address, now);
@@ -560,10 +567,8 @@ impl MainWindow {
         };
         ui.main_menu_bar(|| {
             if let Some(_menu) = ui.begin_menu("File") {
-                for control in [Control::LoadProgram, Control::PowerCycle] {
-                    if item(ui, control, false) {
-                        controls.push(control);
-                    }
+                if item(ui, Control::LoadProgram, false) {
+                    controls.push(Control::LoadProgram);
                 }
                 ui.separator();
                 if ui.menu_item("Save debug setup...") {
@@ -575,6 +580,13 @@ impl MainWindow {
                 ui.separator();
                 if item(ui, Control::Quit, false) {
                     controls.push(Control::Quit);
+                }
+            }
+            if let Some(_menu) = ui.begin_menu("Machine") {
+                for control in [Control::Configuration, Control::PowerCycle] {
+                    if item(ui, control, false) {
+                        controls.push(control);
+                    }
                 }
             }
             if let Some(_menu) = ui.begin_menu("Run") {
@@ -945,6 +957,9 @@ impl MainWindow {
             self.setup_dialog.done(result);
         }
         self.font_window.draw(ui);
+        if self.config_window.draw(ui) {
+            controls.push(Control::PowerCycle);
+        }
         self.draw_power_cycle_error(ui);
         self.about(ui);
         self.apply(gl, &controls)

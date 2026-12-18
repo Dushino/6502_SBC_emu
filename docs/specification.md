@@ -936,6 +936,17 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   configuration and it can be versioned (author, 2026-12-16; earlier
   versions kept it in the user's settings directory and it is taken over
   once). `--layout <file>` names another file.
+- **Configuration window** (*Machine → Configuration...*, Ctrl+K; author,
+  2026-12-18): the configuration file edited without a text editor, as a
+  draft checked after every change as a power cycle would build the machine
+  (serial devices not opened): the memory map as a bar and a table sorted
+  by address with a form of the item selected (fields by its type), the
+  system items and files, the keypads and displays as text. *Save and power
+  cycle* writes the file and power cycles; the comments, empty lines and
+  order of the file are kept (a changed item is written on its line in the
+  normal form, a new one after the last of its kind or group). Forms of
+  keypads and displays, and new, open and save-as configurations, follow
+  (plan steps 44 and 45).
 - **Debug setup** (author, 2026-12-16): breakpoints, watchpoints, pin
   points, the switches of `PORT_IN` and the locked keys of the keypads are
   not kept with the layout; *File → Save debug setup* writes them into a
@@ -956,7 +967,7 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   in common debuggers), Ctrl+Q quit. Run to cursor in the `MBANK` window
   stops in the bank the disassembly shows (the selected one). The shortcuts
   work also while typing into a field, e.g. the terminal.
-- **Power cycle** (*File → Power cycle*, Ctrl+Shift+F5): reloads ROM files,
+- **Power cycle** (*Machine → Power cycle*, Ctrl+Shift+F5): reloads ROM files,
   labels and programs from the configuration and the command line,
   initialises RAM and video RAM as at power-on and resets the machine. Use it
   after rebuilding the BIOS. Breakpoints, watchpoints, event settings and messages stay;

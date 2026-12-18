@@ -86,6 +86,9 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 40 | Keyboard shortcuts for the speed | A9 | done |
 | 41 | A proportional font for the texts of the user interface | A9 | done |
 | 42 | A light colour scheme and the scheme of the system | A9 | done (manual check UI-19 not run yet) |
+| 43 | Configuration window: system items, files, memory map | A3, A9 | done (manual check UI-20 not run yet) |
+| 44 | Configuration window: forms of keypads and displays | A9 | planned |
+| 45 | New, open and save-as configuration; start without a configuration | A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -790,6 +793,74 @@ follows the scheme and its desktop is set by the test
 (`set_system_scheme`). Without any answer of the desktop (no portal
 preference, no GTK theme found) the colours are dark, as before. Manual
 check UI-19: how both schemes look and a real desktop followed.
+
+### Step 43: Configuration window: system items, files, memory map
+
+Requested by the author (todo.md, 2026-12-18), decided by the author
+(2026-12-18). A new menu *Machine*: *Configuration...* (Ctrl+K) and *Power
+cycle* (moved from *File*, Ctrl+Shift+F5 as before). The window
+*Configuration* edits a draft of the configuration file of the machine:
+
+- **System and files** (a tab): `CPU`, `CLOCK` (empty: maximum speed),
+  `VGA_SCALE`; the `LABELS`, `LOAD` (with the bank) and `STIMULI` files in a
+  table, added, removed and chosen with a file browser.
+- **Memory map** (a tab): a bar of `$0000-$FFFF` coloured by the type of the
+  items, a table of the address items sorted by address (from, to, type,
+  parameters, comment), *Add* and *Remove*, and a form of the selected item:
+  the range, the type and fields by type (a file and offset for `ROM`, the
+  bank of `RAM BANK`, the mask and window of `MBANK`, the target of
+  `MIRROR`, the serial device and fixed speed of `ACIA` with the devices of
+  `/dev/serial/by-id/`, the chip, part and options of `RIOT6530`, the font of
+  `VGA_FONT`), and the comment.
+- **Keypads and displays** (a tab): `KEYPAD` and `DISPLAY7` items as text,
+  as in the file (continuation lines and comments included).
+- The draft is checked after every change as a power cycle would build it,
+  without opening serial devices: the first error is shown with its item
+  (the row is marked). *Save and power cycle* writes the file and power
+  cycles; with an error it is greyed out. *Revert* reads the file again.
+  Closing with changes asks first; a file changed by another program since
+  it was read is not overwritten without a second press.
+- **The file keeps its comments and order** (`sbc_core::config::document`):
+  an unchanged item keeps its lines; a changed one is written on one line
+  in a normal form, with its comment at the end; a removed one goes with
+  the comment lines above it if they form a paragraph with it alone; a new
+  one goes after the last item of its kind (or of its group: system items,
+  address items, files, keypads and displays).
+
+- **Tests:** the document (the lines kept, changed, removed and added, the
+  line of each item for errors), the normal form of every item read back
+  equal (all configurations of the repository), the form of each type of
+  item; the robot: the window opened from the menu and by Ctrl+K, a clock
+  changed, an item added, an error shown and corrected, saved with the
+  comments kept and the machine power cycled with the new item, revert,
+  the question on closing.
+
+Done: `sbc_core::config::document` (`ConfigDocument`, `ItemKind`, `Entry`,
+`item_text`, `item_count`, `line_comment`, `line_with_comment`) and
+`parse_item`; `config_form.rs` (`MapForm`, `MapType`, `FileForm`,
+`relative_path`, `free_range`), `config_window.rs`, `file_chooser.rs`; the
+menu *Machine* with `Control::Configuration` (Ctrl+K) and *Power cycle*.
+The robot finds the box of a combo box with its label on the left
+(`Text::item_left_at`) and all places of a text (`places_of`). After *Save*
+the window takes the focus again, as the windows of new devices appear in
+front of it. Manual check UI-20: the real machines and a serial adapter.
+
+### Step 44: Configuration window: forms of keypads and displays
+
+`KEYPAD` and `DISPLAY7` edited in forms: the size, the device of the rows,
+columns, segments and digits by address with the pins chosen from the pins
+of the device, the decoder, the levels, the keys (labels and keys of the
+computer), the layout, extra keys, ghosting, bounce; the digits, groups and
+colour of a display. To be detailed before the step.
+
+### Step 45: New, open and save-as configuration; start without a configuration
+
+*Machine → New configuration...* (empty, or after the Ex65C02SBC_G3 or the
+KIM-1), *Open configuration...* (another machine without restarting the
+emulator, with its layout; the layout of the one before is saved), *Save
+configuration as...* (the machine goes on with the new file), and `sbc-emu`
+without an argument (the configuration of the last start, or a choice). To
+be detailed before the step.
 
 ## Later
 

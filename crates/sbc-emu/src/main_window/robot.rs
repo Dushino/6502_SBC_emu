@@ -168,6 +168,24 @@ impl Text {
         words
     }
 
+    /// The left edge of the item (see [`Text::items`]) at `x`, e.g. of the
+    /// box of a combo box right of its label; the left edge of the text if
+    /// none is there.
+    fn item_left_at(&self, x: f32) -> f32 {
+        self.items()
+            .into_iter()
+            .map(|(offset, item)| {
+                let first = self.text[..offset]
+                    .chars()
+                    .count()
+                    .min(self.cells.len() - 1);
+                let last = (first + item.chars().count().max(1) - 1).min(self.cells.len() - 1);
+                (self.cells[first][0], self.cells[last][1])
+            })
+            .find(|(left, right)| x >= left - 4.0 && x <= right + 4.0)
+            .map_or(self.min[0], |(left, _)| left)
+    }
+
     /// The items of the text, as widgets put them side by side: parts
     /// apart by two spaces or more; with their byte offsets.
     fn items(&self) -> Vec<(usize, &str)> {
@@ -957,6 +975,25 @@ impl Robot {
         shown.middle_at(offset, text.chars().count())
     }
 
+    /// All places where an item (see [`Robot::place_of`]) that is exactly
+    /// `text` is shown, from the top.
+    pub fn places_of(&self, text: &str) -> Vec<[f32; 2]> {
+        let mut places: Vec<[f32; 2]> = self
+            .texts
+            .iter()
+            .flat_map(|shown| {
+                shown
+                    .items()
+                    .into_iter()
+                    .filter(|(_, item)| *item == text)
+                    .map(|(offset, item)| shown.middle_at(offset, item.chars().count()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        places.sort_by(|a, b| a[1].total_cmp(&b[1]));
+        places
+    }
+
     /// The text of [`Robot::place_of`] and where in it `text` starts.
     fn locate(&self, text: &str) -> (Text, usize) {
         let items: Vec<(&Text, usize)> = self
@@ -1173,6 +1210,7 @@ impl Robot {
             .cloned()
             .unwrap_or_else(|| panic!("no combo box at {combo:?}; the frame:{}", self.screen()));
         let line = preview.max[1] - preview.min[1];
+        let left = preview.item_left_at(combo[0]);
         let before: Vec<Text> = self.texts.clone();
         self.click_at(combo);
         for turn in 0..60 {
@@ -1181,7 +1219,7 @@ impl Robot {
                 .iter()
                 .filter(|text| {
                     let distance = (text.middle()[1] - combo[1]).abs();
-                    (text.min[0] - preview.min[0]).abs() < 12.0
+                    (text.min[0] - left).abs() < 12.0
                         && distance > 4.0
                         && distance < 12.0 * line
                         && !before.contains(text)

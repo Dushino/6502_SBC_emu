@@ -309,7 +309,7 @@ fn ui13_pattern_generator() {
     robot.expect(&["try.stim, line 10: waiting for IRQ fall"]);
 
     // 14. A power cycle starts the file again from its first line.
-    robot.click("File");
+    robot.click("Machine");
     robot.click("Power cycle");
     robot.expect(&["try.stim, line 5: waiting until cycle"]);
 }

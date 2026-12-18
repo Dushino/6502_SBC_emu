@@ -105,7 +105,7 @@ fn ui7_ports() {
     }
 
     // 8. A power cycle keeps the switches and their modes.
-    robot.click("File");
+    robot.click("Machine");
     robot.click("Power cycle");
     robot.click("PORT_IN");
     robot.expect(&["$81  %10000001"]);

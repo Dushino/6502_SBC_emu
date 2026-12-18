@@ -208,3 +208,170 @@ fn the_colours_are_chosen_in_the_view_menu_and_kept() {
     assert_eq!(robot.scheme(), Scheme::Light);
     assert_eq!(robot.color_of("File"), black);
 }
+
+/// The place of the lowest item that is `text` (the form lies under the
+/// table).
+fn lowest(robot: &Robot, text: &str) -> [f32; 2] {
+    robot
+        .places_of(text)
+        .pop()
+        .unwrap_or_else(|| panic!("`{text}` is not shown; the frame:{}", robot.screen()))
+}
+
+/// Writes `new` into the lowest field that shows `shown`.
+fn edit_field(robot: &mut Robot, shown: &str, new: &str) {
+    let at = lowest(robot, shown);
+    robot.click_at(at);
+    robot.key_with(&[Key::ModCtrl], Key::A);
+    robot.type_text(new);
+}
+
+#[test]
+fn the_configuration_window_changes_the_machine() {
+    use sbc_core::config::{DeviceKind, MapItem};
+    let temp = TempDir::new("configuration");
+    let config = ports_copy(&temp, "ports.cfg", "");
+    let original = std::fs::read_to_string(&config).unwrap();
+    let mut robot = Robot::start(&config);
+
+    // Ctrl+K opens it on the memory map; Close closes it.
+    robot.key_with(&[Key::ModCtrl], Key::K);
+    assert!(robot.window.config_window.is_open());
+    robot.expect(&[
+        "Configuration - ports.cfg",
+        "Memory map",
+        "System and files",
+    ]);
+    robot.expect(&["$831F", "Comment"]);
+    robot.click("Close");
+    assert!(!robot.window.config_window.is_open());
+
+    // The menu Machine opens it too.
+    robot.click_menu("Machine");
+    robot.click("Configuration...");
+    assert!(robot.window.config_window.is_open());
+
+    // A new item, a VIA at $8320-$832F.
+    robot.click("Add");
+    edit_field(&mut robot, "$0000", "$8320");
+    edit_field(&mut robot, "$00FF", "$832F");
+    let combo = lowest(&robot, "RAM");
+    robot.pick_at(combo, "VIA - 6522");
+    robot.expect(&["Changed; not saved yet."]);
+    assert!(!robot.greyed("Save and power cycle"));
+
+    // Over the CIA: the error of the check, nothing can be saved.
+    edit_field(&mut robot, "$8320", "$8310");
+    let problem = robot
+        .window
+        .config_window
+        .problem()
+        .cloned()
+        .expect("an overlap");
+    assert!(problem.text.contains("overlap"), "{}", problem.text);
+    robot.expect(&[&problem.text]);
+    assert!(robot.greyed("Save and power cycle"));
+    edit_field(&mut robot, "$8310", "$8320");
+    assert_eq!(robot.window.config_window.problem(), None);
+
+    // Saved: the item after the last address item, the rest as it was;
+    // the machine was power cycled with it.
+    robot.click("Save and power cycle");
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert_eq!(
+        text,
+        original.replace(
+            "$F000 - $F7FF VGA_FONT\n",
+            "$F000 - $F7FF VGA_FONT\n$8320 - $832F VIA\n"
+        )
+    );
+    let via = robot.session().config().items.iter().any(|item| {
+        matches!(&item.value, MapItem::Device { range, kind: DeviceKind::Via }
+            if range.start() == 0x8320 && range.end() == 0x832F)
+    });
+    assert!(via, "the machine has the new VIA");
+    robot.expect(&["Saved; the machine was power cycled."]);
+    assert!(robot.greyed("Save and power cycle"));
+
+    // The clock changed and reverted.
+    robot.click("System and files");
+    edit_field(&mut robot, "6.125MHz", "1MHz");
+    assert!(robot.window.config_window.text().contains("CLOCK 1MHz\n"));
+    robot.click("Revert");
+    robot.expect(&["6.125MHz", "As in the file."]);
+    assert!(!robot.window.config_window.changed());
+
+    // Closed with a change: asked first; Cancel keeps it open, Discard
+    // drops the change.
+    edit_field(&mut robot, "6.125MHz", "2MHz");
+    robot.click("Close");
+    robot.expect(&["The configuration has changes that are not saved."]);
+    robot.click("Cancel");
+    assert!(robot.window.config_window.is_open());
+    robot.click("Close");
+    robot.click("Discard");
+    assert!(!robot.window.config_window.is_open());
+    assert!(!robot.window.config_window.changed());
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        text,
+        "not written"
+    );
+}
+
+#[test]
+fn the_configuration_window_adds_files_and_displays() {
+    let temp = TempDir::new("configuration-files");
+    let config = ports_copy(&temp, "ports.cfg", "");
+    std::fs::write(temp.path().join("a.lbl"), "al 008000 .VIA\n").unwrap();
+    let mut robot = Robot::start(&config);
+    robot.key_with(&[Key::ModCtrl], Key::K);
+
+    // The bar of the memory map: a click at $8000 selects the VIA.
+    let label = robot.places_of("$8000")[0];
+    robot.click_at([label[0] + 1.5, label[1] - 12.0]);
+    robot.expect(&["VIA - 6522"]);
+
+    // A file of labels, chosen in the file chooser.
+    robot.click("System and files");
+    robot.click("Add labels...");
+    robot.expect(&["Add labels", "a.lbl"]);
+    robot.double_click("a.lbl");
+    robot.expect(&["Labels", "a.lbl"]);
+    assert!(
+        robot
+            .window
+            .config_window
+            .text()
+            .ends_with("\n\nLABELS a.lbl\n")
+    );
+
+    // A display as text: a mistake is shown, then corrected.
+    robot.click("Keypads and displays");
+    robot.click("Add display");
+    assert_eq!(robot.window.config_window.problem(), None);
+    let text = lowest(
+        &robot,
+        "DISPLAY7 4 SEGMENTS $8000 PA0-PA7 LOW DIGITS $8000 PB0-PB3 LOW",
+    );
+    robot.click_at(text);
+    robot.key_with(&[Key::ModCtrl], Key::A);
+    robot.type_text("DISPLAY7 20 SEGMENTS $8000 PA0-PA6 HIGH");
+    robot.expect(&["`20` is not a number of digits: 1 to 16"]);
+    assert!(robot.greyed("Save and power cycle"));
+    robot.key_with(&[Key::ModCtrl], Key::A);
+    robot.type_text("DISPLAY7 2 SEGMENTS $8000 PA0-PA6 HIGH DIGITS $8000 PB0-PB1 LOW");
+    assert_eq!(robot.window.config_window.problem(), None);
+
+    robot.click("Save and power cycle");
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(
+        text.ends_with(
+            "$F000 - $F7FF VGA_FONT\n\n\nLABELS a.lbl\n\
+             DISPLAY7 2 SEGMENTS $8000 PA0-PA6 HIGH DIGITS $8000 PB0-PB1 LOW\n"
+        ),
+        "{text}"
+    );
+    assert_eq!(robot.session().config().displays.len(), 1);
+    assert_eq!(robot.session().config().labels.len(), 1);
+}

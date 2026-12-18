@@ -8,6 +8,7 @@
 
 mod build;
 mod display7;
+pub mod document;
 mod keypad;
 mod parse;
 mod words;
@@ -19,7 +20,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 pub use build::{CommandLineLoad, LoadedProgram, MachineSetup, StartupOptions, power_on, summary};
-pub use parse::{parse_config, parse_frequency};
+pub use parse::{ParsedItem, parse_config, parse_frequency, parse_item};
 
 use crate::address::AddressRange;
 use crate::cpu::CpuKind;
