@@ -43,6 +43,7 @@ use crate::points_panel::PointsPanel;
 use crate::registers_panel::RegistersPanel;
 use crate::session::{PowerCycleError, Session, StatusLine};
 use crate::setup_dialog::{SetupAction, SetupDialog};
+use crate::source_panel::SourcePanel;
 use crate::stack_panel::StackPanel;
 use crate::status::StatusDisplay;
 use crate::theme::{Scheme, SchemeChoice};
@@ -127,6 +128,7 @@ impl Clock {
 struct Panels {
     registers: RegistersPanel,
     disassembly: DisassemblyPanel,
+    source: SourcePanel,
     memory: MemoryPanel,
     stack: StackPanel,
     points: PointsPanel,
@@ -237,7 +239,11 @@ impl MainWindow {
             power_cycle_error: None,
             show_power_cycle_error: false,
             peripherals: Peripherals::new(&session),
-            panels: Panels::default(),
+            panels: Panels {
+                // The source of a program with a debug file only.
+                source: SourcePanel::new(!session.sources().files.is_empty()),
+                ..Panels::default()
+            },
             apply_layout: (!saved_layout).then_some(DockLayoutApply::IfMissing),
             show_about: false,
             status: StatusDisplay::default(),
@@ -396,6 +402,7 @@ impl MainWindow {
         vec![
             (id(panels.registers.key()), &mut panels.registers.open),
             (id(panels.disassembly.key()), &mut panels.disassembly.open),
+            (id(panels.source.key()), &mut panels.source.open),
             (id(panels.memory.key()), &mut panels.memory.open),
             (id(panels.stack.key()), &mut panels.stack.open),
             (id(panels.points.key()), &mut panels.points.open),
@@ -417,6 +424,7 @@ impl MainWindow {
         options.set("speed", self.session.speed().key());
         options.set_flag("run_after_start", self.session.run_after_start());
         self.panels.disassembly.save_options(&mut options);
+        self.panels.source.save_options(&mut options);
         self.panels.memory.save_options(&mut options);
         self.analyzer.save_options(&mut options);
         self.load_dialog.save_options(&mut options);
@@ -463,6 +471,7 @@ impl MainWindow {
             }
         }
         self.panels.disassembly.load_options(options);
+        self.panels.source.load_options(options);
         self.panels.memory.load_options(options);
         self.analyzer.load_options(options);
         self.load_dialog.load_options(options);
@@ -560,6 +569,7 @@ impl MainWindow {
         ]);
         let mut right: Vec<&WindowKey> = self.peripherals.vga_key().into_iter().collect();
         right.push(panels.memory.key());
+        right.push(panels.source.key());
         DockLayout::split(
             DockSplit::Down,
             0.3,
@@ -708,6 +718,7 @@ impl MainWindow {
                 for (name, open) in [
                     ("Registers", &mut panels.registers.open),
                     ("Disassembly", &mut panels.disassembly.open),
+                    ("Source", &mut panels.source.open),
                     ("Memory", &mut panels.memory.open),
                     ("Stack", &mut panels.stack.open),
                     ("Breakpoints", &mut panels.points.open),
@@ -1050,6 +1061,7 @@ impl MainWindow {
         // SAFETY: guaranteed by the caller.
         unsafe { self.peripherals.draw_vga(ui, gl, session) };
         panels.memory.draw(ui, session);
+        panels.source.draw(ui, session);
         match panels.disassembly.draw(ui, session, now) {
             Some(Request::RunToCursor) => controls.push(Control::RunToCursor),
             Some(Request::ToggleBreakpoint) => controls.push(Control::ToggleBreakpoint),
@@ -1152,6 +1164,7 @@ pub fn run(options: &RunOptions) -> Outcome {
                                 config: empty,
                                 loads: Vec::new(),
                                 labels: Vec::new(),
+                                debug_infos: Vec::new(),
                             };
                             start.choose = true;
                             continue;
@@ -1183,6 +1196,7 @@ pub fn run(options: &RunOptions) -> Outcome {
                     config: switch.config,
                     loads: Vec::new(),
                     labels: Vec::new(),
+                    debug_infos: Vec::new(),
                 };
                 start = Start {
                     layout: None,

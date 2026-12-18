@@ -29,6 +29,8 @@ pub enum ItemKind {
     VgaScale,
     /// `LABELS`
     Labels,
+    /// `DEBUGINFO`
+    DebugInfo,
     /// `LOAD`
     Load,
     /// `STIMULI`
@@ -67,6 +69,7 @@ impl ItemKind {
             "CLOCK" => ItemKind::Clock,
             "VGA_SCALE" => ItemKind::VgaScale,
             "LABELS" => ItemKind::Labels,
+            "DEBUGINFO" => ItemKind::DebugInfo,
             "LOAD" => ItemKind::Load,
             "STIMULI" => ItemKind::Stimuli,
             "KEYPAD" => ItemKind::Keypad,
@@ -79,7 +82,9 @@ impl ItemKind {
         match self {
             ItemKind::Cpu | ItemKind::Clock | ItemKind::VgaScale => Group::System,
             ItemKind::Address => Group::Address,
-            ItemKind::Labels | ItemKind::Load | ItemKind::Stimuli => Group::Files,
+            ItemKind::Labels | ItemKind::DebugInfo | ItemKind::Load | ItemKind::Stimuli => {
+                Group::Files
+            }
             ItemKind::Keypad | ItemKind::Display7 => Group::Devices,
             ItemKind::Other => Group::Other,
         }

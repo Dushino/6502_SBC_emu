@@ -234,6 +234,7 @@ struct Collector<'p> {
     clock_hz: Option<Located<u64>>,
     vga_scale: Option<Located<u32>>,
     labels: Vec<Located<ConfigPath>>,
+    debug_infos: Vec<Located<ConfigPath>>,
     loads: Vec<Located<LoadItem>>,
     items: Vec<Located<MapItem>>,
     stimuli: Option<Located<ConfigPath>>,
@@ -296,6 +297,12 @@ impl Collector<'_> {
                 self.labels.push(Located { line, value: file });
                 Ok(())
             }
+            "DEBUGINFO" => {
+                let file = self.config_path(cursor.path()?);
+                cursor.expect_end()?;
+                self.debug_infos.push(Located { line, value: file });
+                Ok(())
+            }
             "LOAD" => {
                 let file = self.config_path(cursor.path()?);
                 let bank = if cursor.optional_keyword("BANK")? {
@@ -332,8 +339,8 @@ impl Collector<'_> {
                 Ok(())
             }
             _ => Err(format!(
-                "unknown item `{keyword}`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, \
-                 STIMULI, KEYPAD, DISPLAY7 or an address range"
+                "unknown item `{keyword}`; expected CPU, CLOCK, VGA_SCALE, LABELS, DEBUGINFO, \
+                 LOAD, STIMULI, KEYPAD, DISPLAY7 or an address range"
             )),
         }
     }
@@ -567,6 +574,8 @@ pub enum ParsedItem {
     VgaScale(u32),
     /// `LABELS`
     Labels(ConfigPath),
+    /// `DEBUGINFO`
+    DebugInfo(ConfigPath),
     /// `LOAD`
     Load(LoadItem),
     /// `STIMULI`
@@ -591,6 +600,7 @@ pub fn parse_item(text: &str, file: &Path) -> Result<ParsedItem, String> {
         clock_hz: None,
         vga_scale: None,
         labels: Vec::new(),
+        debug_infos: Vec::new(),
         loads: Vec::new(),
         items: Vec::new(),
         stimuli: None,
@@ -612,6 +622,8 @@ pub fn parse_item(text: &str, file: &Path) -> Result<ParsedItem, String> {
         ParsedItem::Stimuli(stimuli.value)
     } else if let Some(labels) = collector.labels.pop() {
         ParsedItem::Labels(labels.value)
+    } else if let Some(debug) = collector.debug_infos.pop() {
+        ParsedItem::DebugInfo(debug.value)
     } else if let Some(load) = collector.loads.pop() {
         ParsedItem::Load(load.value)
     } else if let Some(keypad) = collector.keypads.pop() {
@@ -635,6 +647,7 @@ pub fn parse_config(text: &str, file: &Path) -> Result<Config, ConfigError> {
         clock_hz: None,
         vga_scale: None,
         labels: Vec::new(),
+        debug_infos: Vec::new(),
         loads: Vec::new(),
         items: Vec::new(),
         stimuli: None,
@@ -694,6 +707,7 @@ pub fn parse_config(text: &str, file: &Path) -> Result<Config, ConfigError> {
     Ok(Config {
         file: file.to_path_buf(),
         cpu: cpu.value,
+        debug_infos: collector.debug_infos,
         clock_hz: collector.clock_hz.map(|clock| clock.value),
         vga_scale: collector
             .vga_scale

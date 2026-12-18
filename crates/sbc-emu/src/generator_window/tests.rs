@@ -45,6 +45,7 @@ fn session(more: &str, stim: &[(&str, &str)]) -> (Session, Files) {
         config: PathBuf::from("/m/machine.cfg"),
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     // The ROM as bytes.
     struct WithRom<'a>(&'a Files, Vec<u8>);

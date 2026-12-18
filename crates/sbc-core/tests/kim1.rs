@@ -23,6 +23,7 @@ fn power() -> Machine {
         config,
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     let setup = power_on(&options, &DiskFiles, &NoSerialPorts).expect("the KIM-1 builds");
     let mut machine = setup.machine;

@@ -14,17 +14,30 @@ Every new bug or requirement is written here first and only then worked on.
       speed) by the author; for its steps 11-12 install GTKWave and PulseView (setup guide,
       section 11)
 - [ ] Manual check UI-15 steps 2 and 9 (how the digits and their ghosts look) by the author
-- [ ] Manual check UI-21 steps 1-4 (another machine on the desktop, the start without a
-      configuration, run after start) by the author
-- [ ] Manual check UI-20 steps 1-5 (the configuration window on the real machines, a serial
-      adapter, the forms of the keypad and display) by the author
 - [ ] Manual check UI-19 steps 1-5 (how both colour schemes look, the theme of the desktop
       followed) by the author
+- [ ] Manual check UI-20 steps 1-5 (the configuration window on the real machines, a serial
+      adapter, the forms of the keypad and display) by the author
+- [ ] Manual check UI-21 steps 1-4 (another machine on the desktop, the start without a
+      configuration, run after start) by the author
+- [ ] Manual check UI-22 steps 1-3 (the panel *Source* with the real BIOS) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
 
-_None open._
+- [ ] Requirement (author, 2026-12-18): source-level debugging with the debug file of ld65
+      (`.dbg`): the source lines of the program in the debugger, breakpoints on them,
+      stepping by lines (plan, *Later*). Decided by the author (2026-12-18), plan steps
+      47-49: both levels, the assembly lines of the `.dbg` and the `.zap` lines of the
+      comments `zapc` writes into the assembly; a panel *Source* (the file around the PC,
+      the current line, breakpoints in the margin, a list of the files) and the source lines
+      as grey comments in the disassembly (can be switched off); a configuration item
+      `DEBUGINFO <file.dbg>` (repeatable) and `--dbg` on the command line, its symbols also
+      as labels; F11 and F10 step by source lines while the panel *Source* has the focus;
+      breakpoints on lines kept as file and line, found again after a rebuild and a power
+      cycle and kept in the debug setup; a note when a source file is newer than the build.
+      Plan step 47 (the debug file, the panel *Source*, the source lines in the disassembly)
+      is done; steps 48 and 49 are left
 
 ## Environment
 

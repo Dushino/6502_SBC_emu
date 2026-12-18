@@ -3,7 +3,7 @@
 x=5
 y=54
 width=1287
-height=1019
+height=1127
 maximized=0
 display0_scale=2
 display0_codes=0
@@ -21,13 +21,14 @@ open.riot 1700=1
 open.riot 1740=1
 open.keypad 0=1
 open.display7 0=1
-speed=1000
+speed=1
+run_after_start=0
 disassembly.follow_pc=1
-disassembly.top=$1F4B
+disassembly.top=$1EF8
 disassembly.cursor=$1F5E
 disassembly.goto=
 memory.view=0
-memory.top=$0000
+memory.top=$0080
 memory.goto=
 analyzer.follow=1
 analyzer.export=machines/KIM-1/kim1-analyser.vcd
@@ -49,22 +50,22 @@ event.GeneratorError=message=1 stop=1
 event.GeneratorDrivesOutput=message=1 stop=0
 
 [Window][messages]
-Pos=9,690
-Size=1269,290
+Pos=9,754
+Size=1269,334
 Collapsed=0
 DockId=0x00000002,0
 LastUsed=20261218
 
 [Window][riot 1700]
-Pos=9,690
-Size=1269,290
+Pos=9,754
+Size=1269,334
 Collapsed=0
 DockId=0x00000002,1
 LastUsed=20261218
 
 [Window][riot 1740]
-Pos=9,690
-Size=1269,290
+Pos=9,754
+Size=1269,334
 Collapsed=0
 DockId=0x00000002,2
 LastUsed=20261218
@@ -84,22 +85,22 @@ Collapsed=0
 LastUsed=20261218
 
 [Window][trace]
-Pos=9,690
-Size=1269,290
+Pos=9,754
+Size=1269,334
 Collapsed=0
 DockId=0x00000002,3
 LastUsed=20261218
 
 [Window][breakpoints]
-Pos=9,690
-Size=1269,290
+Pos=9,754
+Size=1269,334
 Collapsed=0
 DockId=0x00000002,4
 LastUsed=20261218
 
 [Window][analyzer]
-Pos=9,690
-Size=1269,290
+Pos=9,754
+Size=1269,334
 Collapsed=0
 DockId=0x00000002,5
 LastUsed=20261218
@@ -109,29 +110,29 @@ Collapsed=0
 DockId=0x00000002
 
 [Window][stack]
-Pos=9,446
-Size=277,242
+Pos=9,512
+Size=277,240
 Collapsed=0
 DockId=0x00000006,0
 LastUsed=20261218
 
 [Window][registers]
 Pos=9,62
-Size=277,382
+Size=277,448
 Collapsed=0
 DockId=0x00000005,0
 LastUsed=20261218
 
 [Window][memory]
 Pos=624,62
-Size=654,626
+Size=654,690
 Collapsed=0
 DockId=0x00000008,0
 LastUsed=20261218
 
 [Window][disassembly]
 Pos=288,62
-Size=334,626
+Size=334,690
 Collapsed=0
 DockId=0x00000007,0
 LastUsed=20261218
@@ -182,13 +183,13 @@ Column 4  Weight=1.0000 ID=0xD6A23E19
 LastUsed=20261218
 
 [Docking][Data]
-DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=14,116 Size=1269,918 Split=Y
-  DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,626 Split=X
+DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=14,116 Size=1269,1026 Split=Y
+  DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,690 Split=X
     DockNode    ID=0x00000003 Parent=0x00000001 SizeRef=277,507 Split=Y
-      DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,382 Selected=0x3E5464B1
-      DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,242 Selected=0xBF1A71F8
+      DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,448 Selected=0x3E5464B1
+      DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,240 Selected=0xBF1A71F8
     DockNode    ID=0x00000004 Parent=0x00000001 SizeRef=985,507 Split=X
       DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=334,507 CentralNode=1 Selected=0x0C95BDFC
       DockNode  ID=0x00000008 Parent=0x00000004 SizeRef=654,507 Selected=0x48981C3D
-  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,290 Selected=0xA9DCA2C1
+  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,334 Selected=0xDFA24411
 

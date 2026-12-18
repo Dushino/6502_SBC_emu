@@ -68,6 +68,7 @@ fn machine(dir: &TestDir, device: &Path) -> MachineSetup {
         config,
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     power_on(&options, &DiskFiles, &HostSerialPorts).expect("the machine builds")
 }

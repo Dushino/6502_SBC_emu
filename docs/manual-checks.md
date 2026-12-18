@@ -29,8 +29,9 @@ after changes to the user interface, and all of them before a release.
 | [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | 2026-12-16, passed |
 | [UI-18](#ui-18-options-and-debug-setups) | Options and debug setups | automatic (plan step 37) |
 | [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | the choice and the scheme of the system automatic (plan step 42); steps 1-5 not run yet |
-| [UI-21](#ui-21-machines-plan-step-45) | Machines: new, open, save as, start without a configuration | the dialogs and switches automatic (plan step 45); steps 1-4 not run yet |
 | [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | the window, the draft, saving, the forms automatic (plan steps 43, 44); steps 1-5 not run yet |
+| [UI-21](#ui-21-machines-plan-step-45) | Machines: new, open, save as, start without a configuration | the dialogs and switches automatic (plan step 45); steps 1-4 not run yet |
+| [UI-22](#ui-22-source-plan-step-47) | The panel *Source* and the source lines | automatic (plan step 47); steps 1-3 not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -55,6 +56,7 @@ programs or hardware:
 | How the colour schemes look, the theme of the desktop (UI-19) | 1-5 | 5 min |
 | The configuration window on the real machines, the serial devices (UI-20) | 1-5 | 10 min |
 | Another machine on the desktop, the start without a configuration (UI-21) | 1-4 | 5 min |
+| The panel *Source* with the real BIOS (UI-22) | 1-3 | 5 min |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -508,6 +510,29 @@ What needs a person: the real desktop.
 | 2 | *Machine → Open recent* → the G3 | The G3 again, its windows where they were left |
 | 3 | Close the emulator; start it without an argument (`cargo run -p sbc-emu`) | The G3 (the last one) starts |
 | 4 | The KIM-1: *Run → Run after start* off; *Machine → Power cycle*; close and start the KIM-1 again | Both times the machine waits (*Paused*, PC at the reset vector); F5 runs it; switched on again afterwards |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-22: Source (plan step 47)
+
+The test robot checks the panel with the test ROM of the G3 and its debug
+file: `the_source_panel_follows_the_pc_and_the_disassembly_shows_source_lines`
+in `crates/sbc-emu/src/main_window/tests.rs` (the line of the PC marked and
+followed while stepping, the source lines of the disassembly switched off
+and on, the note of a changed source after a power cycle). Run it with
+`cargo test -p sbc-emu source_panel`.
+
+What needs a person: the real BIOS.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Build the BIOS (`make` in `~/src/Ex65C02SBC_G3/BIOS`), start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`), open the tab *Source*; pause (F6), step (F11) | `./src/bios.s` with the addresses of its lines; the line of the PC marked and followed; the disassembly has the lines of `bios.s` above the instructions |
+| 2 | Choose another file in the list; scroll; switch *Follow PC* on again | The view stays where it was put; with *Follow PC* it returns to the PC |
+| 3 | Change `src/bios.zap` and run only `zapc` (or edit `src/bios.s`); *Machine → Power cycle* | The note *changed since the program was built*; after `make` and a power cycle it is gone |
 
 Results of the last run:
 

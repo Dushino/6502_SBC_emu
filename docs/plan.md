@@ -90,6 +90,9 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 44 | Configuration window: forms of keypads and displays | A9 | done |
 | 45 | New, open and save-as configuration; start without a configuration; run after start | A9 | done (manual check UI-21 not run yet) |
 | 46 | Configuration window: preview of keypads and displays | A9 | done |
+| 47 | Source-level debugging, part 1: the debug file of ld65 and the panel *Source* | A3, A8, A9 | done (manual check UI-22 not run yet) |
+| 48 | Source-level debugging, part 2: breakpoints on source lines, stepping by lines | A8, A9 | planned |
+| 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -968,10 +971,67 @@ draw them with `keypad_window::draw_preview` (the keycaps of the window,
 `key_info` in the tooltip without the hints of the mouse) and
 `display7_window::draw_preview` (`preview_tooltip`).
 
+### Step 47: Source-level debugging, part 1: the debug file of ld65 and the panel *Source*
+
+Requested by the author (todo.md, 2026-12-18), decided by the author
+(2026-12-18) for steps 47-49: both levels of source (the assembly lines of
+the debug file of ld65, and the `.zap` lines that `zapc` writes as
+comments into the assembly), a panel *Source*, the source lines in the
+disassembly, the debug file given in the configuration, stepping by lines
+while the panel has the focus, breakpoints on lines kept as file and line.
+
+- **The debug file** (`sbc_core::formats::debug_info`): the files (name,
+  size, modification time), the lines with their address ranges (from
+  their spans and segments), the labels (`type=lab` symbols). A source file
+  named relative to the directory ld65 ran in is looked for next to the
+  debug file and in the directories above it.
+- **Configuration:** `DEBUGINFO <file.dbg>` (repeatable, like `LABELS`) and
+  `--dbg <file.dbg>` on the command line; read at power-on and at every
+  power cycle; its labels join those of the label files.
+- **The panel *Source*** (*View → Source*): the list of the source files,
+  the file around the PC with line numbers and the address of each line
+  that has code, the line of the PC marked as in the disassembly, *Follow
+  PC*; a note when a source file is newer than the debug file or missing.
+- **The disassembly** shows the source line above the instructions of each
+  line as a grey comment (a check box *Source*, saved with the layout).
+- The test ROM of the G3 gets its debug file (`build.sh` with `--dbgfile`).
+
+- **Tests:** the debug file read (files, lines, addresses, labels; spans of
+  several parts; errors), the source files found; the configuration item and
+  the command line; the robot: the panel follows the PC, the source lines in
+  the disassembly, the note of a newer source.
+
+Done: `sbc_core::formats::debug_info` (`parse_debug_info`, `DebugInfo`),
+`DEBUGINFO` and `--dbg` (`Config::debug_infos`, `StartupOptions::debug_infos`
+and `StartupOptions::new`, `MachineSetup::debug_infos`, the summary of
+`--check`), the item in the configuration window (*Add debug info...*) and
+in copies of a configuration; `source_files.rs` (the session keeps the
+sources and finds the line of an address), `source_panel.rs`, the source
+lines of the disassembly (*Source lines*, `disassembly.source` in the
+layout); the panel is docked with the VGA and the memory by default and
+opened when the machine has a debug file. The labels of a debug file leave
+out the names of `__`, as label files do (`zapc` writes its branch labels
+so). The test ROM of the G3 has its debug file (`g3test.dbg`), and the G3
+machine its `DEBUGINFO`. Checked with the real BIOS (`bios.s` of `zapc`).
+
+### Step 48: Source-level debugging, part 2: breakpoints on source lines, stepping by lines
+
+A breakpoint on a source line (the margin of the panel *Source*, F9 on the
+line), kept as file and line, found again after a rebuild and a power cycle
+(as breakpoints on labels) and kept in the debug setup; F11 and F10 step by
+source lines while the panel *Source* has the focus (into and over calls).
+To be detailed before the step.
+
+### Step 49: Source-level debugging, part 3: the `.zap` source of `zapc`
+
+The comments `; <file>.zap <line>: <text>` that `zapc` writes into the
+assembly give the `.zap` line of each assembly line; the panel *Source*
+switches between *Assembly* and *Zap*, with breakpoints and stepping on
+`.zap` lines. To be detailed before the step.
+
 ## Later
 
 Not planned in detail yet:
 
 - RIOT 6532 (deferred, see `todo.md`).
 - Windows port.
-- Source-level debugging using the ld65 debug file (`.dbg`).

@@ -53,6 +53,7 @@ fn options() -> StartupOptions {
         config: PathBuf::from("/m/machine.cfg"),
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     }
 }
 
@@ -446,6 +447,7 @@ fn banks_in_the_cpu_view() {
         config: PathBuf::from("/m/machine.cfg"),
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     let setup = power_on(&options, &files, &NoSerialPorts).unwrap();
     let mut session = Session::new(setup, Duration::ZERO);
@@ -928,6 +930,7 @@ fn the_ports_test_machine_copies_its_font_to_vga4_without_messages() {
         )),
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     let setup = power_on(&options, &sbc_core::config::DiskFiles, &NoSerialPorts).unwrap();
     let mut session = Session::new(setup, Duration::ZERO);

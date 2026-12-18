@@ -19,7 +19,10 @@ mod tests;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-pub use build::{CommandLineLoad, LoadedProgram, MachineSetup, StartupOptions, power_on, summary};
+pub use build::{
+    CommandLineLoad, LoadedDebugInfo, LoadedProgram, MachineSetup, StartupOptions, power_on,
+    summary,
+};
 pub use parse::{ParsedItem, parse_config, parse_frequency, parse_item};
 
 use crate::address::AddressRange;
@@ -396,6 +399,8 @@ pub struct Config {
     pub vga_scale: u32,
     /// `LABELS` files, in order.
     pub labels: Vec<Located<ConfigPath>>,
+    /// `DEBUGINFO` files (debug files of ld65), in order.
+    pub debug_infos: Vec<Located<ConfigPath>>,
     /// `LOAD` items, in order.
     pub loads: Vec<Located<LoadItem>>,
     /// Address-mapped items, in order.

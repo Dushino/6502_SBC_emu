@@ -343,6 +343,7 @@ impl Robot {
             config: config.into(),
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         };
         Self::start_with(startup, &LayoutFile::default(), None)
     }
@@ -354,6 +355,7 @@ impl Robot {
             config: config.into(),
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         };
         Self::start_with(
             startup,
@@ -512,6 +514,7 @@ impl Robot {
             config: switch.config,
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         };
         let mut robot = Self::start_with(startup, &saved, settings);
         robot.window.after_start(switch.open_config_window, false);

@@ -1528,6 +1528,7 @@ mod tests {
             config: PathBuf::from("/m/machine.cfg"),
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         };
         Session::new(
             power_on(&options, &files, &NoSerialPorts).unwrap(),

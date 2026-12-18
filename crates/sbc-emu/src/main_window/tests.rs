@@ -10,7 +10,7 @@ use super::robot::{Robot, core_data, emu_data, rgba};
 use crate::controls::Speed;
 use crate::layout::LayoutFile;
 use crate::test_support::TempDir;
-use crate::theme::{LIGHT, Scheme};
+use crate::theme::{LIGHT, Scheme, palette};
 
 #[test]
 fn the_speed_is_chosen_in_the_toolbar_and_the_menu() {
@@ -128,6 +128,7 @@ fn an_old_layout_with_maximum_speed() {
         config: emu_data("ports/ports.cfg"),
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     let saved = LayoutFile::parse("[sbc-emu][options]\nmax_speed=1\n");
     let robot = Robot::start_with(startup, &saved, None);
@@ -565,4 +566,93 @@ fn the_configuration_window_previews_a_keypad_and_a_display() {
         "Digit 0: selected by decoder output 4",
         "Segments: a PA0, b PA1",
     ]);
+}
+
+/// A copy of the debug file of the test ROM of the G3 and of its source in
+/// `temp`, the source with the time it had when it was built (as after a
+/// build; a checkout gives it the time of the checkout).
+fn g3test_debug_copy(temp: &TempDir) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sbc-core/tests/data/g3");
+    let debug = std::fs::read_to_string(dir.join("g3test.dbg")).unwrap();
+    std::fs::write(temp.path().join("g3test.dbg"), &debug).unwrap();
+    let source = temp.path().join("g3test.s");
+    std::fs::copy(dir.join("g3test.s"), &source).unwrap();
+    let info = sbc_core::formats::parse_debug_info(&debug).unwrap();
+    let built = std::time::UNIX_EPOCH + Duration::from_secs(info.files[0].mtime);
+    std::fs::File::options()
+        .write(true)
+        .open(&source)
+        .unwrap()
+        .set_modified(built)
+        .unwrap();
+}
+
+#[test]
+fn the_source_panel_follows_the_pc_and_the_disassembly_shows_source_lines() {
+    let temp = TempDir::new("source-panel");
+    g3test_debug_copy(&temp);
+    let config = ports_copy(&temp, "ports.cfg", "DEBUGINFO g3test.dbg");
+    let mut robot = Robot::start(&config);
+    assert_eq!(robot.session().sources().files.len(), 1);
+    assert!(robot.session().labels().address_of("reset").is_some());
+
+    // The panel, opened for a machine with a debug file: the source of the
+    // PC, its line marked.
+    robot.click_tab("Source");
+    robot.expect(&["g3test.s", "Follow PC"]);
+    robot.expect_not(&["changed since"]);
+    robot.key(Key::F6);
+    robot.frames(2);
+    let pc_line_shown = |robot: &Robot| {
+        let pc = robot.session().machine().cpu().registers().pc;
+        let line = robot
+            .session()
+            .source_line_at(pc)
+            .expect("a source line of the PC");
+        let address = robot.session().source_address(line).unwrap();
+        let text = robot.find(&format!("{}  {address:04X}", line.line));
+        assert_eq!(
+            text.colors[0],
+            rgba(palette().pc),
+            "the line of the PC is marked"
+        );
+    };
+    pc_line_shown(&robot);
+    let pc = robot.session().machine().cpu().registers().pc;
+
+    // The disassembly shows the source lines above their instructions, until
+    // they are switched off.
+    let starting = robot
+        .session()
+        .source_line_starting_at(pc)
+        .expect("the PC starts a line");
+    let comment = format!("; g3test.s:{}", starting.line);
+    robot.expect(&[&comment]);
+    robot.click("Source lines");
+    robot.expect_not(&[&comment]);
+    robot.click("Source lines");
+    robot.expect(&[&comment]);
+
+    // Steps: the mark follows the PC.
+    let before = robot.session().source_line_at(pc);
+    for _ in 0..5 {
+        robot.key(Key::F11);
+    }
+    assert_ne!(
+        robot
+            .session()
+            .source_line_at(robot.session().machine().cpu().registers().pc),
+        before
+    );
+    pc_line_shown(&robot);
+
+    // The source changed after the build: the panel says so after a power
+    // cycle.
+    let source = temp.path().join("g3test.s");
+    let text = std::fs::read_to_string(&source).unwrap();
+    std::fs::write(&source, format!("{text}; one more line\n")).unwrap();
+    robot.click("Machine");
+    robot.click("Power cycle");
+    robot.click_tab("Source");
+    robot.expect(&["`g3test.s` changed since the program was built"]);
 }

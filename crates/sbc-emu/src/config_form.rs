@@ -409,6 +409,8 @@ impl MapForm {
 pub enum FileKind {
     /// `LABELS <file>`
     Labels,
+    /// `DEBUGINFO <file>`
+    DebugInfo,
     /// `LOAD <file> [BANK <n>]`
     Load,
     /// `STIMULI <file>`
@@ -417,12 +419,18 @@ pub enum FileKind {
 
 impl FileKind {
     /// The kinds in the order of the buttons.
-    pub const ALL: [FileKind; 3] = [FileKind::Labels, FileKind::Load, FileKind::Stimuli];
+    pub const ALL: [FileKind; 4] = [
+        FileKind::Labels,
+        FileKind::DebugInfo,
+        FileKind::Load,
+        FileKind::Stimuli,
+    ];
 
     /// The item as the configuration writes it.
     pub fn name(self) -> &'static str {
         match self {
             FileKind::Labels => "LABELS",
+            FileKind::DebugInfo => "DEBUGINFO",
             FileKind::Load => "LOAD",
             FileKind::Stimuli => "STIMULI",
         }
@@ -432,6 +440,7 @@ impl FileKind {
     pub fn label(self) -> &'static str {
         match self {
             FileKind::Labels => "Labels",
+            FileKind::DebugInfo => "Debug info",
             FileKind::Load => "Program",
             FileKind::Stimuli => "Stimuli",
         }
@@ -441,6 +450,7 @@ impl FileKind {
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
             FileKind::Labels => &["lbl"],
+            FileKind::DebugInfo => &["dbg"],
             FileKind::Load => &["com", "xex"],
             FileKind::Stimuli => &["stim"],
         }

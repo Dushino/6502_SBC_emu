@@ -434,6 +434,7 @@ impl ConfigWindow {
         self.file_form = id.and_then(|id| self.document.entry(id)).and_then(|entry| {
             let (kind, file, bank) = match parse_item(&entry.text, &self.startup.config) {
                 Ok(ParsedItem::Labels(file)) => (FileKind::Labels, file, None),
+                Ok(ParsedItem::DebugInfo(file)) => (FileKind::DebugInfo, file, None),
                 Ok(ParsedItem::Load(load)) => (FileKind::Load, load.file, load.bank),
                 Ok(ParsedItem::Stimuli(file)) => (FileKind::Stimuli, file, None),
                 _ => return None,
@@ -1077,7 +1078,7 @@ impl ConfigWindow {
             .filter(|entry| {
                 matches!(
                     entry.kind,
-                    ItemKind::Labels | ItemKind::Load | ItemKind::Stimuli
+                    ItemKind::Labels | ItemKind::DebugInfo | ItemKind::Load | ItemKind::Stimuli
                 )
             })
             .collect();
@@ -1108,6 +1109,9 @@ impl ConfigWindow {
                     });
                     let (what, file, bank) = match parsed {
                         Ok(ParsedItem::Labels(file)) => ("Labels", file.written, String::new()),
+                        Ok(ParsedItem::DebugInfo(file)) => {
+                            ("Debug info", file.written, String::new())
+                        }
                         Ok(ParsedItem::Load(load)) => (
                             "Program",
                             load.file.written,
@@ -1566,6 +1570,7 @@ $E000 - $FFFF ROM rom.bin
             config,
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         });
         window.open();
         window
@@ -1661,6 +1666,7 @@ $E000 - $FFFF ROM rom.bin
             config: PathBuf::from("/nowhere/machine.cfg"),
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         });
         window.open();
         assert!(window.read_error.is_some());

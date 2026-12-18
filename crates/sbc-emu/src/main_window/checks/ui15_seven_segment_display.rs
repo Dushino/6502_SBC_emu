@@ -31,6 +31,7 @@ fn ui15_seven_segment_display() {
         config: config.clone(),
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     let summary = crate::cli::check(&options, &DiskFiles, &NoSerialPorts).stdout;
     let displays: Vec<&str> = summary

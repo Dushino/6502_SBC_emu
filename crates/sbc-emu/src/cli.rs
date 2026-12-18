@@ -94,7 +94,7 @@ pub fn usage_text() -> String {
         "{PROGRAM_NAME} {version} - emulator of a 6502 single-board computer
 
 Usage: {PROGRAM_NAME} [<config-file>] [--load <file.com>:<bank>]... [--labels <file.lbl>]...
-       [--layout <file.layout>] [--check]
+       [--dbg <file.dbg>]... [--layout <file.layout>] [--check]
 
 Arguments:
   <config-file>               Machine configuration file; without it, the one of the
@@ -104,6 +104,7 @@ Options:
   --load <file.com>:<bank>    Load an Atari .com program into a RAM bank (repeatable);
                               without MBANK in the configuration, give only the file
   --labels <file.lbl>         Load debugger labels (repeatable)
+  --dbg <file.dbg>            Load a debug file of ld65: source lines and labels (repeatable)
   --layout <file.layout>      Keep the windows in this file instead of the one next to
                               the configuration (<config-file> with the extension .layout)
   --check                     Check the configuration, print a summary of the machine and exit
@@ -155,6 +156,7 @@ fn parse_startup(args: &[String]) -> Action {
     let mut config = None;
     let mut loads = Vec::new();
     let mut labels = Vec::new();
+    let mut debug_infos = Vec::new();
     let mut check = false;
     let mut max_frames = None;
     let mut screenshot = None;
@@ -179,6 +181,10 @@ fn parse_startup(args: &[String]) -> Action {
                     Err(message) => return usage_error(&message),
                 }
             }
+            "--dbg" => match rest.next() {
+                Some(file) => debug_infos.push(PathBuf::from(file)),
+                None => return usage_error("--dbg needs a file"),
+            },
             "--check" => check = true,
             "--screenshot" => match rest.next() {
                 Some(file) => screenshot = Some(PathBuf::from(file)),
@@ -218,6 +224,7 @@ fn parse_startup(args: &[String]) -> Action {
         config,
         loads,
         labels,
+        debug_infos,
     };
     if check {
         Action::Check(options)
@@ -300,6 +307,7 @@ mod tests {
             config: std::path::PathBuf::from("/m/machine.cfg"),
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         };
         let outcome = check(&options, &Files, &sbc_core::serial::NoSerialPorts);
         assert_eq!(outcome.exit_code, EXIT_OK);
@@ -366,6 +374,19 @@ mod tests {
                 .starts_with("error: missing configuration file")
         );
         assert!(outcome.stderr.contains("Usage:"));
+    }
+
+    #[test]
+    fn debug_files_are_given_with_dbg() {
+        let (check, options) = startup(&["--dbg", "a.dbg", "m.cfg", "--dbg", "b.dbg", "--check"]);
+        assert!(check);
+        assert_eq!(
+            options.debug_infos,
+            [PathBuf::from("a.dbg"), PathBuf::from("b.dbg")]
+        );
+        let outcome = run(&["m.cfg", "--dbg"]);
+        assert_eq!(outcome.exit_code, EXIT_USAGE);
+        assert!(outcome.stderr.starts_with("error: --dbg needs a file"));
     }
 
     fn startup(list: &[&str]) -> (bool, StartupOptions) {

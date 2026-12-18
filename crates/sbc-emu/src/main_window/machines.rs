@@ -39,6 +39,7 @@ fn check_machine(config: &Path, text: Option<&str>) -> Result<(), String> {
         config: config.to_path_buf(),
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     let result = match text {
         Some(text) => power_on(&startup, &DraftFiles { config, text }, &OfflinePorts),
@@ -188,6 +189,7 @@ impl MainWindow {
                     config: path.clone(),
                     loads: self.startup.loads.clone(),
                     labels: self.startup.labels.clone(),
+                    debug_infos: self.startup.debug_infos.clone(),
                 };
                 self.layout_path = layout_path(&path);
                 self.config_window.set_startup(self.startup.clone());

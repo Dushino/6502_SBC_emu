@@ -41,6 +41,8 @@ mod registers_panel;
 mod riot_window;
 mod session;
 mod setup_dialog;
+mod source_files;
+mod source_panel;
 mod stack_panel;
 mod status;
 mod stim_table;

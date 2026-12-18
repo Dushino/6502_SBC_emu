@@ -17,6 +17,7 @@ use crate::label_field::LabelField;
 use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
+use crate::source_panel::expand_tabs;
 use crate::theme::palette;
 
 /// The breakpoint marker of a line.
@@ -45,6 +46,9 @@ pub struct Line {
     pub is_pc: bool,
     /// The breakpoint marker.
     pub marker: Marker,
+    /// The source line that starts here (`bios.s:42  JSR …`), shown above
+    /// the instruction.
+    pub source: Option<String>,
 }
 
 /// `count` lines of disassembly from `top`; `marker` tells the breakpoint
@@ -72,6 +76,7 @@ pub fn lines(
             text: instruction.text(labels),
             is_pc: instruction.address == pc,
             marker: marker(instruction.address),
+            source: None,
         })
         .collect()
 }
@@ -96,14 +101,14 @@ pub fn scroll(kind: CpuKind, read: &dyn Fn(u16) -> u8, top: u16, delta: i32) -> 
     }
 }
 
-/// How many of the `lines` fit into `rows` rows of text: every label takes
-/// a row of its own above its instruction.
+/// How many of the `lines` fit into `rows` rows of text: every label and
+/// the source line take a row of their own above the instruction.
 pub fn fitting(lines: &[Line], rows: usize) -> usize {
     let mut used = 0;
     lines
         .iter()
         .take_while(|line| {
-            used += line.labels.len() + 1;
+            used += line.labels.len() + usize::from(line.source.is_some()) + 1;
             used <= rows
         })
         .count()
@@ -132,6 +137,8 @@ pub struct DisassemblyPanel {
     key: WindowKey,
     /// The view keeps the PC visible.
     follow_pc: bool,
+    /// The source lines are shown above their instructions.
+    show_source: bool,
     /// First address of the view.
     top: u16,
     /// The selected line.
@@ -163,6 +170,7 @@ impl Default for DisassemblyPanel {
             open: true,
             key: panel::key("disassembly", "Disassembly"),
             follow_pc: true,
+            show_source: true,
             top: 0,
             cursor: None,
             goto: LabelField::default(),
@@ -190,6 +198,7 @@ impl DisassemblyPanel {
     /// *Go to* field.
     pub fn save_options(&self, options: &mut Options) {
         options.set_flag("disassembly.follow_pc", self.follow_pc);
+        options.set_flag("disassembly.source", self.show_source);
         options.set_address("disassembly.top", self.top);
         if let Some(cursor) = self.cursor {
             options.set_address("disassembly.cursor", cursor);
@@ -201,6 +210,9 @@ impl DisassemblyPanel {
     pub fn load_options(&mut self, options: &Options) {
         if let Some(follow) = options.flag("disassembly.follow_pc") {
             self.follow_pc = follow;
+        }
+        if let Some(show) = options.flag("disassembly.source") {
+            self.show_source = show;
         }
         if let Some(top) = options.address("disassembly.top") {
             self.top = top;
@@ -226,6 +238,7 @@ impl DisassemblyPanel {
             open,
             key,
             follow_pc,
+            show_source,
             top,
             cursor,
             goto,
@@ -261,6 +274,11 @@ impl DisassemblyPanel {
             );
             ui.same_line();
             ui.checkbox("Follow PC", follow_pc);
+            let sources = session.sources();
+            if !sources.files.is_empty() {
+                ui.same_line();
+                ui.checkbox("Source lines", show_source);
+            }
             if goto.draw_list(ui) || entered {
                 let text = &goto.text;
                 match parse_location(text).and_then(|location| {
@@ -307,8 +325,20 @@ impl DisassemblyPanel {
                 }
             };
             let labels = session.labels();
+            let show_source = *show_source;
             let view_at = |top: u16| {
                 let mut view = lines(kind, &read, labels, &marker, pc, top, count);
+                if show_source {
+                    for line in &mut view {
+                        line.source = session.source_line_starting_at(line.address).map(|at| {
+                            format!(
+                                "{}  {}",
+                                sources.place(at),
+                                expand_tabs(sources.text(at)).trim()
+                            )
+                        });
+                    }
+                }
                 view.truncate(fitting(&view, count));
                 view
             };
@@ -325,6 +355,9 @@ impl DisassemblyPanel {
             for line in &view {
                 for label in &line.labels {
                     ui.text_colored(palette().label, format!("     {label}:"));
+                }
+                if let Some(source) = &line.source {
+                    ui.text_disabled(format!("     ; {source}"));
                 }
                 let pc_mark = if line.is_pc { '>' } else { ' ' };
                 let text = format!(
@@ -450,6 +483,7 @@ mod tests {
                 text: "LDX #$FF".to_string(),
                 is_pc: false,
                 marker: Marker::None,
+                source: None,
             }
         );
         assert_eq!(view[1].marker, Marker::Enabled);
@@ -497,6 +531,11 @@ mod tests {
         assert_eq!(fitting(&view, 6), 3);
         assert_eq!(fitting(&view, 3), 1);
         assert_eq!(fitting(&view, 2), 0);
+        // A source line above an instruction takes a row too.
+        let mut view = view;
+        view[1].source = Some("main.s:3  txs".to_string());
+        assert_eq!(fitting(&view, 7), 3);
+        assert_eq!(fitting(&view, 8), 4);
     }
 
     #[test]
@@ -555,6 +594,7 @@ mod tests {
             config: PathBuf::from("/m/m.cfg"),
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         };
         let setup = power_on(&options, &Files, &NoSerialPorts).unwrap();
         let mut session = Session::new(setup, Duration::ZERO);
@@ -631,6 +671,7 @@ mod tests {
             config: PathBuf::from("/m/m.cfg"),
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         };
         let setup = power_on(&options, &Files, &NoSerialPorts).unwrap();
         let mut session = Session::new(setup, Duration::ZERO);

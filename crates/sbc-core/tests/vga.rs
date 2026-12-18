@@ -106,6 +106,7 @@ fn run_program() -> Machine {
         config: PathBuf::from("/g3/g3.cfg"),
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     let mut machine = power_on(&options, &files, &NoSerialPorts).unwrap().machine;
     loop {

@@ -147,6 +147,9 @@ pub fn moved_config(text: &str, from: &Path, to: &Path) -> String {
                 form.text()
             }
             Ok(ParsedItem::Labels(file)) => file_text(FileKind::Labels, &moved(&file.written), ""),
+            Ok(ParsedItem::DebugInfo(file)) => {
+                file_text(FileKind::DebugInfo, &moved(&file.written), "")
+            }
             Ok(ParsedItem::Stimuli(file)) => {
                 file_text(FileKind::Stimuli, &moved(&file.written), "")
             }

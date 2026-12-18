@@ -516,6 +516,7 @@ mod window_tests {
             config: PathBuf::from("/m/machine.cfg"),
             loads: Vec::new(),
             labels: Vec::new(),
+            debug_infos: Vec::new(),
         };
         let setup = power_on(&options, &Files(config.to_string()), &NoSerialPorts).unwrap();
         Session::new(setup, Duration::ZERO)

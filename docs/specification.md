@@ -65,6 +65,7 @@ sbc-emu [<config-file>] [--load <file.com>:<bank>]... [--labels <file.lbl>]... [
 | `<config-file>` | Machine configuration, see section 4; without it the window starts the configuration of the last start, or the empty machine (a 65C02 with RAM) and a choice (author, 2026-12-18); `--check` needs one |
 | `--load <file.com>:<bank>` | Load an Atari `.com` program into the given RAM bank (section 10); without `MBANK` only `--load <file.com>`. May be repeated. |
 | `--labels <file.lbl>` | Load debugger labels (section 9.4). May be repeated. |
+| `--dbg <file.dbg>` | Load a debug file of ld65 (section 9.4): source lines and labels. May be repeated. |
 | `--check` | Build the machine, print a summary of it and exit; for checking configurations. |
 
 Options may be given in any order.
@@ -96,6 +97,7 @@ the file name and line number and the emulator exits with a non-zero exit code.
 | `CLOCK <frequency>` | CPU clock, e.g. `CLOCK 6.125MHz`, `CLOCK 500kHz`, `CLOCK 6125000` (units Hz, kHz, MHz; a whole number of hertz). Optional; without it the emulator runs at maximum speed and the timing of peripherals (e.g. ACIA bit times) assumes 1 MHz. |
 | `VGA_SCALE <n>` | Initial size of the VGA window: one VGA pixel is shown as n×n screen pixels, 1 to 8. Optional, default 2. |
 | `LABELS <file>` | Load debugger labels. May be repeated. |
+| `DEBUGINFO <file>` | Load a debug file of ld65 (`ld65 --dbgfile`): the source lines of the program and its labels (section 9.4). May be repeated. |
 | `LOAD <file.com> BANK <n>` | Load an Atari `.com` program into RAM bank n. Without `MBANK` in the configuration: `LOAD <file.com>`. May be repeated. |
 | `STIMULI <file>` | The stimuli file the pattern generator starts at power-on (section 9.7). Optional, at most once; a mistake in the file is a configuration error. |
 | `KEYPAD <rows>x<columns> ROWS <address> <pins> HIGH\|LOW\|DECODER <first>[-<last>] COLUMNS <address> <pins> HIGH\|LOW KEYS "<row 0>" … [LAYOUT "<line>" …] [EXTRA <label>:RESET\|NMI\|IRQ[:<key>] …] [GHOSTING] [BOUNCE <ms>]` | A keypad matrix on the pins of devices (section 7.10). Pins are named as the devices name them, ranges allowed (`PB0-PB3`); the address picks the device whose range contains it. May be repeated. |
@@ -725,13 +727,25 @@ the cycle count.
 - The disassembly uses the syntax of ca65: an operand address that has a
   label is shown by the label's name; an unknown opcode is shown as
   `.byte $xx`.
+- **Debug files of ld65** (author, 2026-12-18; plan steps 47-49):
+  `DEBUGINFO` in the configuration or `--dbg` on the command line, the
+  debug information of cc65 (version 2) that `ld65 --dbgfile` writes: the
+  source files, the address ranges of every source line, the labels (their
+  `lab` symbols, without the names of `__`, which join the label files).
+  The source files are looked for next to the debug file and in the
+  directories above it; a source changed since the build gets a note. Read
+  again at every power cycle.
 
 ### 9.5 Views
 
 - **Registers and flags:** A, X, Y, S, PC, P; editable while paused (values
   typed in hexadecimal).
 - **Disassembly** around the PC, with labels, breakpoint markers and the
-  current instruction highlighted.
+  current instruction highlighted; with a debug file, the source line that
+  starts at an instruction above it (can be switched off).
+- **Source** (with a debug file): the source file around the PC, the
+  address of each line that made code, the line of the PC marked, *Follow
+  PC*, a list of the files.
 - **Memory:** hex and ASCII dump, editable while paused. It shows either the
   CPU view (with the currently selected bank) or a chosen bank. Only RAM can
   be changed (also banked and under the VGA areas, where the VGA gets the

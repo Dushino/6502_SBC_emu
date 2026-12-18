@@ -7,7 +7,9 @@ use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
 use crate::devices::{Acia, Cia, Pia, PortIn, PortOut, Riot6530, Via};
 use crate::display7::{self, Display7};
-use crate::formats::{Labels, parse_com, parse_font, parse_labels, rom_content};
+use crate::formats::{
+    DebugInfo, Labels, parse_com, parse_debug_info, parse_font, parse_labels, rom_content,
+};
 use crate::generator::Generator;
 use crate::keypad::{self, Keypad};
 use crate::machine::Machine;
@@ -73,6 +75,32 @@ pub struct StartupOptions {
     pub loads: Vec<CommandLineLoad>,
     /// `--labels` files, in order.
     pub labels: Vec<PathBuf>,
+    /// `--dbg` files (debug files of ld65), in order.
+    pub debug_infos: Vec<PathBuf>,
+}
+
+impl StartupOptions {
+    /// The configuration file `config` alone, without anything of the
+    /// command line.
+    pub fn new(config: impl Into<PathBuf>) -> Self {
+        Self {
+            config: config.into(),
+            loads: Vec::new(),
+            labels: Vec::new(),
+            debug_infos: Vec::new(),
+        }
+    }
+}
+
+/// A debug file of ld65 read at power-on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadedDebugInfo {
+    /// The file, as written in the configuration or on the command line.
+    pub written: String,
+    /// The file to open (its source files are looked for next to it).
+    pub path: PathBuf,
+    /// What it tells.
+    pub info: DebugInfo,
 }
 
 /// A program loaded at power-on, for the summary.
@@ -94,8 +122,11 @@ pub struct MachineSetup {
     pub machine: Machine,
     /// The configuration.
     pub config: Config,
-    /// Labels of all label files.
+    /// Labels of all label files and debug files.
     pub labels: Labels,
+    /// The debug files of ld65, the configuration first, then the command
+    /// line.
+    pub debug_infos: Vec<LoadedDebugInfo>,
     /// Programs loaded, configuration first, then command line.
     pub programs: Vec<LoadedProgram>,
     /// What was left out without stopping the power-on, for people, e.g.
@@ -292,6 +323,24 @@ pub fn power_on(
                 .map(|warning| format!("label file `{}`, {warning}", item.value.written)),
         );
     }
+    // The debug files of the configuration; their labels join.
+    let mut debug_infos = Vec::new();
+    for item in &config.debug_infos {
+        let info = read_text(files, &item.value.resolved)
+            .and_then(|text| parse_debug_info(&text))
+            .map_err(|message| {
+                config_error(
+                    Some(item.line),
+                    format!("debug file `{}`: {message}", item.value.written),
+                )
+            })?;
+        labels.merge(&info.labels);
+        debug_infos.push(LoadedDebugInfo {
+            written: item.value.written.clone(),
+            path: item.value.resolved.clone(),
+            info,
+        });
+    }
     for path in &options.labels {
         let parsed = read_text(files, path)
             .and_then(|text| parse_labels(&text).map_err(|error| error.to_string()))
@@ -308,6 +357,22 @@ pub fn power_on(
                 .iter()
                 .map(|warning| format!("label file `{}`, {warning}", path.display())),
         );
+    }
+    for path in &options.debug_infos {
+        let info = read_text(files, path)
+            .and_then(|text| parse_debug_info(&text))
+            .map_err(|message| ConfigError {
+                origin: Origin::CommandLine {
+                    argument: format!("--dbg {}", path.display()),
+                },
+                message,
+            })?;
+        labels.merge(&info.labels);
+        debug_infos.push(LoadedDebugInfo {
+            written: path.display().to_string(),
+            path: path.clone(),
+            info,
+        });
     }
 
     let mut machine = Machine::new(config.cpu, bus);
@@ -362,6 +427,7 @@ pub fn power_on(
         machine,
         config,
         labels,
+        debug_infos,
         programs,
         warnings,
     })
@@ -512,6 +578,15 @@ pub fn summary(setup: &MachineSetup) -> String {
         );
     }
     let _ = writeln!(text, "Labels:        {}", setup.labels.len());
+    for debug in &setup.debug_infos {
+        let lines: usize = debug.info.lines.len();
+        let _ = writeln!(
+            text,
+            "Debug file:    {} ({} source files, {lines} lines)",
+            debug.written,
+            debug.info.files.len()
+        );
+    }
     if let Some(stimuli) = &config.stimuli {
         let _ = writeln!(
             text,

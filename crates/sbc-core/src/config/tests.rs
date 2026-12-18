@@ -205,7 +205,7 @@ fn error_messages_name_the_file_and_line() {
     let cases = [
         (
             "CPU 6502\nFOO 1",
-            "/machines/g3.cfg:2: unknown item `FOO`; expected CPU, CLOCK, VGA_SCALE, LABELS, LOAD, STIMULI, KEYPAD, DISPLAY7 or an address range",
+            "/machines/g3.cfg:2: unknown item `FOO`; expected CPU, CLOCK, VGA_SCALE, LABELS, DEBUGINFO, LOAD, STIMULI, KEYPAD, DISPLAY7 or an address range",
         ),
         (
             "CPU 6502\n$0000-$00FF RAMM",
@@ -377,6 +377,7 @@ fn options() -> StartupOptions {
         config: PathBuf::from(CONFIG_FILE),
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     }
 }
 
@@ -1316,6 +1317,7 @@ fn every_configuration_is_kept_by_the_document_and_its_items_read_alone() {
         };
         let mut items = Vec::new();
         let mut labels = Vec::new();
+        let mut debug_infos = Vec::new();
         let mut loads = Vec::new();
         let mut keypads = Vec::new();
         let mut displays = Vec::new();
@@ -1328,6 +1330,7 @@ fn every_configuration_is_kept_by_the_document_and_its_items_read_alone() {
                     assert_eq!(Some(path), config.stimuli.clone().map(|s| s.value));
                 }
                 ParsedItem::Labels(path) => labels.push(path),
+                ParsedItem::DebugInfo(path) => debug_infos.push(path),
                 ParsedItem::Load(load) => loads.push(load),
                 ParsedItem::Keypad(keypad) => keypads.push(keypad),
                 ParsedItem::Display7(display) => displays.push(display),
@@ -1343,6 +1346,9 @@ fn every_configuration_is_kept_by_the_document_and_its_items_read_alone() {
         assert_eq!(items, values(&config.items), "{name}");
         let labels_of: Vec<ConfigPath> = config.labels.iter().map(|l| l.value.clone()).collect();
         assert_eq!(labels, labels_of, "{name}");
+        let debug_of: Vec<ConfigPath> =
+            config.debug_infos.iter().map(|d| d.value.clone()).collect();
+        assert_eq!(debug_infos, debug_of, "{name}");
         let loads_of: Vec<LoadItem> = config.loads.iter().map(|l| l.value.clone()).collect();
         assert_eq!(loads, loads_of, "{name}");
         let keypads_of: Vec<KeypadConfig> =
@@ -1388,5 +1394,84 @@ fn an_item_read_alone() {
         parse_item("SPEED 2", file)
             .unwrap_err()
             .starts_with("unknown item `SPEED`")
+    );
+}
+
+/// A debug file of ld65 with one source line at `$8400` and the label
+/// `main` there.
+const DEBUG_FILE: &str = "\
+version\tmajor=2,minor=0
+file\tid=0,name=\"main.s\",size=10,mtime=0x1,mod=0
+line\tid=0,file=0,line=4,span=0
+seg\tid=0,name=\"CODE\",start=0x008400,size=0x0003,addrsize=absolute,type=ro
+span\tid=0,seg=0,start=0,size=3
+sym\tid=0,name=\"main\",addrsize=absolute,scope=0,def=1,val=0x8400,seg=0,type=lab
+";
+
+#[test]
+fn debug_files_of_the_configuration_and_the_command_line() {
+    let mut files = g3_files();
+    let config = G3.replace(
+        "LABELS ../bios/bios.lbl",
+        "LABELS ../bios/bios.lbl\nDEBUGINFO ../bios/bios.dbg",
+    );
+    files.add(CONFIG_FILE, config.as_str());
+    files.add("/machines/../bios/bios.dbg", DEBUG_FILE);
+    files.add(
+        "/work/other.dbg",
+        DEBUG_FILE.replace("main", "other").as_str(),
+    );
+    let mut startup = options();
+    startup.debug_infos.push(PathBuf::from("/work/other.dbg"));
+    let setup = power_on(&startup, &files, &NoSerialPorts).unwrap();
+    assert_eq!(setup.config.debug_infos.len(), 1);
+    let written: Vec<&str> = setup
+        .debug_infos
+        .iter()
+        .map(|debug| debug.written.as_str())
+        .collect();
+    assert_eq!(written, ["../bios/bios.dbg", "/work/other.dbg"]);
+    assert_eq!(
+        setup.debug_infos[0].path,
+        Path::new("/machines/../bios/bios.dbg")
+    );
+    assert_eq!(
+        setup.debug_infos[0]
+            .info
+            .line_at(0x8401)
+            .map(|line| line.line),
+        Some(4)
+    );
+    // Their labels join those of the label file.
+    assert_eq!(setup.labels.address_of("START"), Some(0x8400));
+    assert_eq!(setup.labels.address_of("main"), Some(0x8400));
+    assert_eq!(setup.labels.address_of("other"), Some(0x8400));
+    assert!(summary(&setup).contains("Debug file:    ../bios/bios.dbg (1 source files, 1 lines)"));
+
+    // A debug file that cannot be read: the error names it and its line.
+    files.add("/machines/../bios/bios.dbg", "al 008400 .START\n");
+    let Err(error) = power_on(&options(), &files, &NoSerialPorts) else {
+        panic!("the debug file must be rejected");
+    };
+    assert_eq!(
+        error.to_string(),
+        "/machines/g3.cfg:11: debug file `../bios/bios.dbg`: not a debug file of ld65 (no `version`)"
+    );
+    files.add("/machines/../bios/bios.dbg", DEBUG_FILE);
+    let mut startup = options();
+    startup.debug_infos.push(PathBuf::from("/nowhere.dbg"));
+    let Err(error) = power_on(&startup, &files, &NoSerialPorts) else {
+        panic!("the missing debug file must be rejected");
+    };
+    assert!(
+        error
+            .to_string()
+            .starts_with("command line `--dbg /nowhere.dbg`: "),
+        "{error}"
+    );
+    assert_eq!(
+        parse_item("DEBUGINFO a.dbg", Path::new("/m/x.cfg"))
+            .map(|item| matches!(item, ParsedItem::DebugInfo(_))),
+        Ok(true)
     );
 }

@@ -35,6 +35,7 @@ fn power() -> MachineSetup {
         config,
         loads: Vec::new(),
         labels: Vec::new(),
+        debug_infos: Vec::new(),
     };
     power_on(&options, &DiskFiles, &NoSerialPorts).expect("the test machine builds")
 }

@@ -21,6 +21,7 @@ use sbc_core::machine::{Machine, Pacer, SpeedMeter};
 use sbc_core::serial::{OfflinePorts, SerialPorts};
 
 use crate::controls::{Control, Speed};
+use crate::source_files::{SourceRef, Sources};
 use crate::status::{
     STOPPED, WAITING, describe_command, describe_stop, format_address, format_cycles, format_speed,
     percent_decimals,
@@ -97,6 +98,8 @@ pub struct Session {
     /// The machine runs as soon as it is powered on (also after a power
     /// cycle); otherwise it waits at the reset vector.
     run_after_start: bool,
+    /// The source files of the debug files, read at power-on.
+    sources: Sources,
 }
 
 impl Session {
@@ -107,8 +110,10 @@ impl Session {
             .config
             .clock_hz
             .map(|clock_hz| Pacer::new(clock_hz, now, setup.machine.cycles()));
+        let sources = Sources::load(&setup.debug_infos);
         let mut session = Self {
             setup,
+            sources,
             debugger: Debugger::new(),
             pacer,
             meter: SpeedMeter::new(SpeedMeter::DEFAULT_WINDOW),
@@ -143,6 +148,27 @@ impl Session {
     /// The labels of all label files.
     pub fn labels(&self) -> &Labels {
         &self.setup.labels
+    }
+
+    /// The source files of the debug files of the machine.
+    pub fn sources(&self) -> &Sources {
+        &self.sources
+    }
+
+    /// The source line of the byte at `address`.
+    pub fn source_line_at(&self, address: u16) -> Option<SourceRef> {
+        self.sources.line_at(&self.setup.debug_infos, address)
+    }
+
+    /// The source line whose bytes start at `address`.
+    pub fn source_line_starting_at(&self, address: u16) -> Option<SourceRef> {
+        self.sources
+            .line_starting_at(&self.setup.debug_infos, address)
+    }
+
+    /// The first address of the source line `line`, if it made code.
+    pub fn source_address(&self, line: SourceRef) -> Option<u16> {
+        self.sources.address_of(&self.setup.debug_infos, line)
     }
 
     /// The configuration the machine was built from.
@@ -692,6 +718,8 @@ impl Session {
         if let Err(error) = &result {
             self.report_power_cycle_error(error);
         }
+        // The program may have been built again: its sources too.
+        self.sources = Sources::load(&self.setup.debug_infos);
         if self.run_after_start {
             self.start(Command::Run, now);
         } else {

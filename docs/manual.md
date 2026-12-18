@@ -18,7 +18,7 @@ the pins of the chips (e.g. for a KIM-1). Not implemented: the 6532 RIOT
 
 ```text
 sbc-emu [<config-file>] [--load <file.com>:<bank>]... [--labels <file.lbl>]...
-        [--layout <file.layout>] [--check]
+        [--dbg <file.dbg>]... [--layout <file.layout>] [--check]
 ```
 
 `sbc-emu` is one executable file, built by `scripts/build.sh` in the
@@ -54,6 +54,7 @@ in the normal (debug) build too, but the window reacts more smoothly.
 | `<config-file>` | The machine configuration (section 2). Without it, the one of the last start (or the empty machine and a choice); `--check` needs one. |
 | `--load <file.com>:<bank>` | Load an Atari `.com` program into RAM bank `<bank>`. If the configuration has no `MBANK`, give only the file: `--load prog.com`. May be repeated. |
 | `--labels <file.lbl>` | Load debugger labels written by `ld65 -Ln`. May be repeated. |
+| `--dbg <file.dbg>` | Load a debug file of ld65 (`ld65 --dbgfile`): the source lines of the program and its labels (section 2.6). May be repeated. |
 | `--layout <file.layout>` | Keep the windows in this file instead of the one next to the configuration (section 3.5). |
 | `--check` | Build the machine, print a summary and exit. Use it to check a configuration. |
 | `-h`, `--help` | Print the usage. |
@@ -132,6 +133,7 @@ peripherals, and the files loaded at power-on.
 | `CLOCK <frequency>` | The CPU clock; the emulator keeps real time. Written as `6.125MHz`, `6.125 MHz`, `500kHz` or `6125000` (hertz). Without it, the timing of peripherals (e.g. ACIA bit times) assumes 1 MHz. | maximum speed |
 | `VGA_SCALE <n>` | Size of the VGA window: one VGA pixel as n × n screen pixels, 1 to 8. The scale chosen in the window is remembered (section 3.6); `VGA_SCALE` applies at the first start and again when it is changed here. | 2 |
 | `LABELS <file>` | Debugger labels from `ld65 -Ln`. May be repeated. | — |
+| `DEBUGINFO <file>` | The debug file of ld65 (`ld65 --dbgfile`): the source lines of the program (the panel *Source*, section 3.4) and its labels. May be repeated. | — |
 | `LOAD <file.com> [BANK <n>]` | Load an Atari `.com` program at power-on. `BANK` is required when the machine has `MBANK` and not allowed otherwise. May be repeated. | — |
 | `STIMULI <file>` | A stimuli file the pattern generator starts at power-on (and after every power cycle); its window opens (section 3.10). A mistake in the file is an error of the configuration, with the line of the file. | — |
 | `KEYPAD …` | A keypad matrix on the pins of devices; see below. May be repeated. | — |
@@ -362,6 +364,7 @@ $7800 - $7FFF VGA_BG
 $F000 - $F7FF VGA_FONT                      ; font is copied by the BIOS
 
 LABELS ../../Ex65C02SBC_G3/BIOS/out/bios.lbl
+DEBUGINFO ../../Ex65C02SBC_G3/BIOS/out/bios.dbg   ; source lines (ld65 --dbgfile)
 ```
 
 - `bios.0` is a 32 KiB image of `$8000-$FFFF`; the first `$400` bytes lie
@@ -413,6 +416,17 @@ $FFFF: a constant, not an address; left out`. The labels of all files are
 combined; the debugger
 shows them (disassembly, registers, trace, messages, status bar) and accepts
 them wherever an address is entered, also with an offset (`_CH_PTR+1`).
+
+**Debug files** (`DEBUGINFO`, `--dbg`) are written by ld65 with the option
+`--dbgfile` (for ca65 sources also assembled with `-g`, so that local
+labels are in). They tell the source line of every byte of the program, for
+the panel *Source* and the source lines of the disassembly (section 3.4),
+and the labels of the program, which join those of the label files (again
+without the names of `__`). ld65 names the source files relative to the
+directory it ran in: the emulator looks for them next to the debug file
+and in the directories above it (`out/bios.dbg` finds `./src/bios.s` in
+the directory of `out/`). Debug files and their sources are read again at
+every power cycle, so a rebuilt program brings its new lines.
 
 ## 3. The main window
 
@@ -538,7 +552,18 @@ to select it (the cursor for Ctrl+F10 and F9); click the left margin or
 double-click a line to set or remove a breakpoint (a red dot; grey if
 disabled). The right mouse button offers *Run to cursor*, *Toggle
 breakpoint*, *Breakpoint only in bank n* (in the `MBANK` window) and *Set PC
-here* (while paused).
+here* (while paused). With a debug file (section 2.6) the line of the
+source that starts at an instruction is shown above it as a grey comment
+(`; bios.s:42  JSR _VGA_INIT`); *Source lines* switches them off.
+
+**Source** (*View → Source*; opened for a machine with a debug file). The
+source file of the program around the PC: the number of each line and the
+address of each line that made code; the line of the PC is marked `>` and
+highlighted. The list above chooses the file; with *Follow PC* the view
+goes to the line of the PC (also in another file); the mouse wheel scrolls
+(and switches *Follow PC* off). A source file changed since the program
+was built (another size or a later time than the debug file says), or one
+that is not found, gets a note above the lines.
 
 **Memory.** A hexadecimal and ASCII dump of the whole address space, 16 bytes
 per row. *Go to* jumps to an address or label. With `MBANK` the view is the
@@ -1074,10 +1099,10 @@ the file and the machine change only on *Save and power cycle*.
   - `VGA_FONT`: the font file;
   - and the comment of the item.
 - **System and files**: the CPU, the clock (empty: maximum speed), the VGA
-  scale, and the table of the files: labels, programs (with the bank) and
-  the stimuli, added with a file browser (*Add labels...*, *Add
-  program...*, *Add stimuli...*), changed in the form under the table,
-  removed with *Remove*.
+  scale, and the table of the files: labels, debug files, programs (with
+  the bank) and the stimuli, added with a file browser (*Add labels...*,
+  *Add debug info...*, *Add program...*, *Add stimuli...*), changed in the
+  form under the table, removed with *Remove*.
 - **Keypads and displays**: the list of the `KEYPAD` and `DISPLAY7` items;
   *Add keypad* and *Add display* add an example to change, *Remove* removes
   the one selected. The selected item is changed in a form (section 2.2

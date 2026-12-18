@@ -5,12 +5,14 @@
 //! file from disk and reporting its name is left to the caller.
 
 pub mod com;
+pub mod debug_info;
 pub mod font;
 pub mod labels;
 pub mod rom;
 pub mod stimuli;
 
 pub use com::{ComError, Segment, parse_com};
+pub use debug_info::{DebugInfo, SourceFile, SourceLine, parse_debug_info};
 pub use font::{FONT_SIZE, FontError, parse_font};
 pub use labels::{LabelError, LabelFile, LabelWarning, Labels, parse_labels};
 pub use rom::{RomError, rom_content};
