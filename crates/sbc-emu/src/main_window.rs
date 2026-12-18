@@ -43,7 +43,7 @@ use crate::status::StatusDisplay;
 use crate::trace_panel::TracePanel;
 
 /// The keys of the shortcuts.
-const SHORTCUT_KEYS: [(Key, ShortcutKey); 7] = [
+const SHORTCUT_KEYS: [(Key, ShortcutKey); 11] = [
     (Key::F5, ShortcutKey::F5),
     (Key::F6, ShortcutKey::F6),
     (Key::F9, ShortcutKey::F9),
@@ -51,6 +51,10 @@ const SHORTCUT_KEYS: [(Key, ShortcutKey); 7] = [
     (Key::F11, ShortcutKey::F11),
     (Key::O, ShortcutKey::O),
     (Key::Q, ShortcutKey::Q),
+    (Key::PageDown, ShortcutKey::PageDown),
+    (Key::PageUp, ShortcutKey::PageUp),
+    (Key::KeypadSubtract, ShortcutKey::KeypadSubtract),
+    (Key::KeypadAdd, ShortcutKey::KeypadAdd),
 ];
 
 /// Title of the window telling that a power cycle failed.
@@ -578,6 +582,12 @@ impl MainWindow {
                 }
                 ui.separator();
                 if let Some(_speeds) = ui.begin_menu_with_enabled("Speed", session.has_clock()) {
+                    for control in [Control::Slower, Control::Faster] {
+                        if item(ui, control, false) {
+                            controls.push(control);
+                        }
+                    }
+                    ui.separator();
                     for speed in Speed::ALL {
                         let control = Control::Speed(speed);
                         if item(ui, control, session.speed() == speed) {
@@ -751,7 +761,9 @@ fn toolbar(ui: &Ui, session: &Session, controls: &mut Vec<Control>) -> bool {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(if session.has_clock() {
-            "Real time, slower, or as fast as the computer can"
+            "Real time, slower, or as fast as the computer can\n\
+             Slower: Ctrl+PgDn or Ctrl and - of the keypad\n\
+             Faster: Ctrl+PgUp or Ctrl and + of the keypad"
         } else {
             "Without CLOCK the machine always runs at maximum speed"
         });

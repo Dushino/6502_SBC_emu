@@ -25,8 +25,10 @@ Every new bug or requirement is written here first and only then worked on.
       do not need a monospaced one (the tabs of the windows, labels, menus, buttons, …); the
       columns of values (memory, disassembly, registers, …) keep the monospaced font. To be
       specified with the author.
-- [ ] Requirement (author, 2026-12-18): keyboard shortcuts for the speed (e.g. Ctrl+Minus one
-      step slower, Ctrl+Plus one step faster). To be specified with the author.
+- [ ] Requirement (author, 2026-12-18): a light colour scheme besides the dark one, and the
+      scheme chosen automatically after the scheme of the system (light or dark desktop).
+      To be specified with the author (e.g. how the choice is made: automatic, light, dark;
+      the colours of the windows that draw their own: pins, analyser, displays, keypad).
 
 ## Environment
 
@@ -50,6 +52,14 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-18): keyboard shortcuts for the speed (e.g. Ctrl+Minus one
+      step slower, Ctrl+Plus one step faster). Decided by the author (2026-12-18): Ctrl and
+      minus / plus of the numeric keypad, and Ctrl+PageDown / Ctrl+PageUp for keyboards
+      without one (the same on every layout; F7 and F8 are keys of the KIM-1, and the
+      backend gives minus and plus of the main keyboard by their place on a US keyboard);
+      faster goes up to maximum speed, slower down to 1 000 000× slower, nothing at the
+      ends; *Run → Speed* gets *Slower* and *Faster* with the shortcuts, and the tooltip of
+      the combo box names them. Plan step 40, done
 - [x] Requirement (author, 2026-12-18): run slowed down by powers of ten: 10×, 100×, 1000×,
       10 000×, 100 000× and 1 000 000× slower than the clock of the machine. Decided by the
       author (2026-12-18): a combo box *Speed* in the toolbar in place of the check box

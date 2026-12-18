@@ -83,6 +83,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 37 | Automatic checks UI-15, UI-16, UI-18; the list left for the author | A9, A10 | done |
 | 38 | Automatic checks UI-10 and the rest of UI-3 | A9, A10 | done |
 | 39 | Slowed-down run (10× to 1 000 000× slower) | A7, A9 | done |
+| 40 | Keyboard shortcuts for the speed | A9 | done |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -683,6 +684,26 @@ the submenu *Run → Speed*, the option `speed` of the layout (the old
 box, the menu, a machine without `CLOCK`, an old layout); the robot clicks
 a menu of the menu bar (`click_menu`). The checks UI-15 and UI-18 choose
 the speed in the combo box.
+
+### Step 40: Keyboard shortcuts for the speed
+
+Requested by the author (todo.md, 2026-12-18). Ctrl+PageDown and Ctrl with
+minus of the numeric keypad make the machine one step slower, Ctrl+PageUp
+and Ctrl with plus of the keypad one step faster, along the speeds of the
+combo box (from 1 000 000× slower up to maximum speed; nothing at the
+ends). They work as the other shortcuts, also while typing into a field;
+without `CLOCK` they do nothing. *Run → Speed* begins with *Slower* and
+*Faster* with their shortcuts; the tooltip of the combo box names them.
+
+- **Tests:** the steps of the speeds and their ends, the keys of the
+  controls, the session; the test robot: the keys, also in the field of
+  the terminal (no character typed), and the menu items.
+
+Done: `Speed::slower` and `faster`, `Control::Slower` and `Faster`, the
+shortcut keys `PageDown`, `PageUp`, `KeypadSubtract`, `KeypadAdd` (with
+Ctrl); *Slower* and *Faster* at the top of *Run → Speed*; the tooltip of
+the combo box; tests in `controls.rs`, the session and
+`main_window/tests.rs`.
 
 ## Later
 

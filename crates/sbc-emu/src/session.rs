@@ -607,6 +607,8 @@ impl Session {
             Control::Reset => self.reset(now),
             Control::Nmi => self.setup.machine.trigger_nmi(),
             Control::Speed(speed) => self.set_speed(speed, now),
+            Control::Slower => self.set_speed(self.speed.slower(), now),
+            Control::Faster => self.set_speed(self.speed.faster(), now),
             // They need the cursor of the disassembly, a dialog, the files
             // or the window: the window does them.
             Control::RunToCursor

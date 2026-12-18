@@ -226,6 +226,22 @@ fn maximum_speed_switch_with_a_clock() {
 }
 
 #[test]
+fn slower_and_faster_step_along_the_speeds() {
+    let mut session = session(Some("1MHz"));
+    session.apply(Control::Slower, ms(0));
+    session.apply(Control::Slower, ms(0));
+    assert_eq!(session.speed(), Speed::Slowed(100));
+    for _ in 0..3 {
+        session.apply(Control::Faster, ms(0));
+    }
+    assert_eq!(session.speed(), Speed::Maximum);
+    // Without a clock nothing changes.
+    let mut session = self::session(None);
+    session.apply(Control::Slower, ms(0));
+    assert_eq!(session.speed(), Speed::Maximum);
+}
+
+#[test]
 fn slowed_down_runs_the_cycles_of_the_slower_clock() {
     let mut session = session(Some("1MHz"));
     session.apply(Control::Speed(Speed::Slowed(1000)), ms(0));

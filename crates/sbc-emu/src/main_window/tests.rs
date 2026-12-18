@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use dear_imgui_rs::Key;
 use sbc_core::config::StartupOptions;
 
 use super::checks::ports_copy;
@@ -36,6 +37,46 @@ fn the_speed_is_chosen_in_the_toolbar_and_the_menu() {
     robot.expect(&["Running at maximum speed"]);
     assert!(robot.shows_line(&["Maximum speed", "Speed"]));
     assert_eq!(robot.session().speed(), Speed::Maximum);
+}
+
+#[test]
+fn the_keys_of_the_speed() {
+    let mut robot = Robot::start(emu_data("ports/ports.cfg"));
+    let ctrl = |robot: &mut Robot, key: Key| robot.key_with(&[Key::ModCtrl], key);
+    ctrl(&mut robot, Key::PageDown);
+    robot.expect(&["Running 10× slower"]);
+    ctrl(&mut robot, Key::KeypadSubtract);
+    robot.expect(&["Running 100× slower"]);
+    assert!(robot.shows_line(&["100× slower", "Speed"]));
+    ctrl(&mut robot, Key::PageUp);
+    ctrl(&mut robot, Key::KeypadAdd);
+    assert_eq!(robot.session().speed(), Speed::Slowed(1));
+    ctrl(&mut robot, Key::PageUp);
+    ctrl(&mut robot, Key::PageUp);
+    assert_eq!(robot.session().speed(), Speed::Maximum, "and no further");
+
+    // Also while typing into the terminal: no character is typed (the test
+    // program echoes what comes).
+    robot.click_tab("6551 ACIA ($8100-$81FF)");
+    robot.click("Type here: keys go to the ACIA, Enter sends CR");
+    robot.key_down(Key::ModCtrl);
+    robot.key_down(Key::KeypadSubtract);
+    // The character the system gives with the key.
+    robot.type_text("-");
+    robot.key_up(Key::KeypadSubtract);
+    robot.key_up(Key::ModCtrl);
+    robot.wait(Duration::from_millis(100));
+    assert_eq!(robot.session().speed(), Speed::Slowed(1));
+    // The ACIA got no byte (an echoed `-` would be $2D).
+    robot.expect(&["Data $00"]);
+
+    // The menu names the keys.
+    robot.click_menu("Run");
+    robot.click_near("Speed", "Shift+F11");
+    assert!(robot.shows_line(&["Slower", "Ctrl+PgDn, Ctrl+Keypad -"]));
+    assert!(robot.shows_line(&["Faster", "Ctrl+PgUp, Ctrl+Keypad +"]));
+    robot.click("Slower");
+    assert_eq!(robot.session().speed(), Speed::Slowed(10));
 }
 
 #[test]

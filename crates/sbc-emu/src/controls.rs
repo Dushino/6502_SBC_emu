@@ -47,6 +47,24 @@ impl Speed {
         }
     }
 
+    /// One step slower along [`Speed::ALL`]; the slowest stays.
+    pub fn slower(self) -> Speed {
+        let index = Speed::ALL
+            .iter()
+            .position(|speed| *speed == self)
+            .unwrap_or(1);
+        Speed::ALL[(index + 1).min(Speed::ALL.len() - 1)]
+    }
+
+    /// One step faster along [`Speed::ALL`]; maximum speed stays.
+    pub fn faster(self) -> Speed {
+        let index = Speed::ALL
+            .iter()
+            .position(|speed| *speed == self)
+            .unwrap_or(1);
+        Speed::ALL[index.saturating_sub(1)]
+    }
+
     /// The speed of a [`Speed::key`]; `None` if it is none of them.
     pub fn from_key(key: &str) -> Option<Speed> {
         Speed::ALL
@@ -79,6 +97,10 @@ pub enum Control {
     Nmi,
     /// Run at this speed.
     Speed(Speed),
+    /// Run one step slower.
+    Slower,
+    /// Run one step faster.
+    Faster,
     /// Open the *Load program* dialog.
     LoadProgram,
     /// Switch the machine off and on, reading all files again.
@@ -112,6 +134,8 @@ impl Control {
             Control::Reset => "Reset",
             Control::Nmi => "NMI",
             Control::Speed(speed) => speed.label(),
+            Control::Slower => "Slower",
+            Control::Faster => "Faster",
             Control::LoadProgram => "Load program...",
             Control::PowerCycle => "Power cycle",
             Control::Quit => "Quit",
@@ -131,6 +155,8 @@ impl Control {
             Control::LoadProgram => Some("Ctrl+O"),
             Control::PowerCycle => Some("Ctrl+Shift+F5"),
             Control::Quit => Some("Ctrl+Q"),
+            Control::Slower => Some("Ctrl+PgDn, Ctrl+Keypad -"),
+            Control::Faster => Some("Ctrl+PgUp, Ctrl+Keypad +"),
             Control::Reset | Control::Nmi | Control::Speed(_) => None,
         }
     }
@@ -149,7 +175,7 @@ impl Control {
             | Control::StepOut
             | Control::RunToCursor
             | Control::LoadProgram => !running,
-            Control::Speed(_) => has_clock,
+            Control::Speed(_) | Control::Slower | Control::Faster => has_clock,
             Control::Reset
             | Control::Nmi
             | Control::ToggleBreakpoint
@@ -177,6 +203,14 @@ pub enum ShortcutKey {
     O,
     /// Q
     Q,
+    /// Page Down
+    PageDown,
+    /// Page Up
+    PageUp,
+    /// Minus of the numeric keypad
+    KeypadSubtract,
+    /// Plus of the numeric keypad
+    KeypadAdd,
 }
 
 /// The control of a key pressed with or without Shift and Ctrl.
@@ -192,6 +226,8 @@ pub fn control_for_key(key: ShortcutKey, shift: bool, ctrl: bool) -> Option<Cont
         (ShortcutKey::F11, true, false) => Some(Control::StepOut),
         (ShortcutKey::O, false, true) => Some(Control::LoadProgram),
         (ShortcutKey::Q, false, true) => Some(Control::Quit),
+        (ShortcutKey::PageDown | ShortcutKey::KeypadSubtract, false, true) => Some(Control::Slower),
+        (ShortcutKey::PageUp | ShortcutKey::KeypadAdd, false, true) => Some(Control::Faster),
         _ => None,
     }
 }
@@ -268,6 +304,36 @@ mod tests {
             assert!(!Control::Speed(speed).is_enabled(false, false));
         }
         assert!(Control::Quit.is_enabled(true, false));
+    }
+
+    #[test]
+    fn speeds_step_by_step_to_the_ends() {
+        assert_eq!(Speed::Slowed(1).slower(), Speed::Slowed(10));
+        assert_eq!(Speed::Maximum.slower(), Speed::Slowed(1));
+        assert_eq!(Speed::Slowed(1_000_000).slower(), Speed::Slowed(1_000_000));
+        assert_eq!(Speed::Slowed(10).faster(), Speed::Slowed(1));
+        assert_eq!(Speed::Slowed(1).faster(), Speed::Maximum);
+        assert_eq!(Speed::Maximum.faster(), Speed::Maximum);
+        let mut speed = Speed::Maximum;
+        for expected in Speed::ALL.into_iter().skip(1) {
+            speed = speed.slower();
+            assert_eq!(speed, expected);
+        }
+    }
+
+    #[test]
+    fn the_keys_of_the_speed() {
+        for key in [ShortcutKey::PageDown, ShortcutKey::KeypadSubtract] {
+            assert_eq!(control_for_key(key, false, true), Some(Control::Slower));
+            assert_eq!(control_for_key(key, false, false), None, "only with Ctrl");
+        }
+        for key in [ShortcutKey::PageUp, ShortcutKey::KeypadAdd] {
+            assert_eq!(control_for_key(key, false, true), Some(Control::Faster));
+            assert_eq!(control_for_key(key, true, true), None);
+        }
+        assert!(Control::Slower.is_enabled(true, true));
+        assert!(!Control::Faster.is_enabled(false, false), "without a clock");
+        assert_eq!(Control::Slower.shortcut(), Some("Ctrl+PgDn, Ctrl+Keypad -"));
     }
 
     #[test]

@@ -435,6 +435,8 @@ takes one away.
 | NMI | | One NMI. |
 | IRQ | | The IRQ line is active while the button is held. |
 | Speed (toolbar), Run → Speed | | *1× (real time)*: as fast as the real computer of `CLOCK`; *10× slower* … *1 000 000× slower*: that many times slower (with a 1 MHz clock 1000× slower runs 1000 cycles a second), to watch a program, its pins and displays at work; *Maximum speed*: as fast as the computer can. Everything that counts the cycles of the machine slows down with it: timers, the bit times of the ACIA, the brightness of the displays, the pattern generator, the logic analyser, the stopwatch. Only with `CLOCK`; without it the emulator always runs at maximum speed. |
+| Run → Speed → Slower | Ctrl+PgDn, Ctrl+Keypad - | One speed slower, down to 1 000 000× slower. The keys are the same on every keyboard layout; Page Down for keyboards without a numeric keypad. |
+| Run → Speed → Faster | Ctrl+PgUp, Ctrl+Keypad + | One speed faster, up to maximum speed. |
 | File → Load program... | Ctrl+O | Opens the dialog for loading a program (section 3.7); only while paused. |
 | File → Power cycle | Ctrl+Shift+F5 | Switches the machine off and on, reading all files again (section 3.7). |
 | File → Save debug setup... | — | Saves the breakpoints, watchpoints, pin points, switches and locked keys into a file (section 3.11). |
