@@ -556,7 +556,9 @@ disabled). The right mouse button offers *Run to cursor*, *Toggle
 breakpoint*, *Breakpoint only in bank n* (in the `MBANK` window) and *Set PC
 here* (while paused). With a debug file (section 2.6) the line of the
 source that starts at an instruction is shown above it as a grey comment
-(`; bios.s:42  JSR _VGA_INIT`); *Source lines* switches them off.
+(`; bios.s:42  JSR _VGA_INIT`), at the level the panel *Source* shows
+(`; bios.zap:33  init()` for a program of `zapc`); *Source lines* switches
+them off.
 
 **Source** (*View → Source*; opened for a machine with a debug file). The
 source file of the program around the PC: the number of each line and the
@@ -567,9 +569,25 @@ goes to the line of the PC (also in another file); the mouse wheel scrolls
 was built (another size or a later time than the debug file says), or one
 that is not found, gets a note above the lines.
 
+**Programs of `zapc`.** When the assembly of the program has the comments
+that the compiler `zapc` writes before the code of each line of its `.zap`
+source (`; /path/bios.zap 33: init()`), the panel has a second list, the
+level: *Zap* (the default) shows the `.zap` files, *Assembly* the assembly
+files of the debug file. The code after such a comment belongs to its `.zap`
+line, up to the next comment or the header of the next procedure or
+function (`; -- Procedure X --`); the start of a procedure before its first
+comment belongs to no line. A `.zap` file is read from the path of the
+comments, or else found by its name next to the assembly file or in a
+folder above it; one changed after the debug file was written gets a note.
+The `.zap` files are named by their names alone (`bios.zap:33`), by the
+whole path only when two of them have the same name. The level is kept in
+the layout of the machine.
+
 Click a line to select it. A click on the left margin, a double click, or
 F9 on the selected line sets or removes a **breakpoint on the line** (a red
-dot; grey if disabled). On a line without code (a comment, an empty line)
+dot; grey if disabled). The dot shows on every line whose code holds the
+address of a breakpoint, whatever level or panel it was set in; F9 there
+removes it. On a line without code (a comment, an empty line)
 the breakpoint goes to the next line with code; a line whose code lies in
 several places (a macro used more than once) stops at each of them. The
 right mouse button offers *Run to cursor* (Ctrl+F10), *Toggle breakpoint*
@@ -579,8 +597,8 @@ address of the line; if the line has no code any more, it stays in the
 list but does not stop, and the *Messages* panel says so.
 
 While the panel has the keyboard focus (click it), **F11 and F10 step by
-source lines**: the program runs until the PC reaches the start of another
-source line. F11 goes into calls and interrupts (code without source
+source lines** of the level shown: the program runs until the PC reaches
+the start of another source line. F11 goes into calls and interrupts (code without source
 lines, e.g. a routine of another ROM, runs through); F10 executes calls
 and interrupts as a whole. A breakpoint stops the step; F6 pauses it.
 Shift+F11 steps out of the subroutine as before. With the focus in another

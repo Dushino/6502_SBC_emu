@@ -1,0 +1,5 @@
+al 00F010 ._TWICE
+al 00F009 .__ZAP_while_body_1
+al 00F003 ._MAIN
+al 00F000 ._INIT
+al 000000 ._COUNTER

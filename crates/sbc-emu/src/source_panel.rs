@@ -1,9 +1,10 @@
-//! The panel *Source* (`docs/manual.md`, section 3.4; plan steps 47 and
-//! 48): a source file of the debug files of ld65 around the PC, with the
+//! The panel *Source* (`docs/manual.md`, section 3.4; plan steps 47 to
+//! 49): a source file of the debug files of ld65 around the PC, with the
 //! number of each line and the address of each line that made code; the
 //! line of the PC marked as in the disassembly; *Follow PC*; breakpoints on
 //! lines (the margin, a double click, F9, the menu of a line), run to the
-//! line, set the PC there.
+//! line, set the PC there. A program of `zapc` is shown in its `.zap` files
+//! or in its assembly (the combo of the level).
 
 use std::time::Duration;
 
@@ -14,7 +15,7 @@ use crate::disassembly_panel::BREAKPOINT_COLOR;
 use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
-use crate::source_files::SourceRef;
+use crate::source_files::{SourceLevel, SourceRef};
 use crate::theme::palette;
 
 /// The columns a tab moves the text to.
@@ -203,6 +204,19 @@ impl SourcePanel {
             }
             *file = (*file).min(sources.files.len() - 1);
 
+            if session.has_zap() {
+                let labels = SourceLevel::ALL.map(SourceLevel::label);
+                let level = session.source_level();
+                let mut index = SourceLevel::ALL
+                    .iter()
+                    .position(|item| *item == level)
+                    .unwrap_or(0);
+                ui.set_next_item_width(panel::px(ui, 100.0));
+                if ui.combo_simple_string("##source level", &mut index, &labels) {
+                    action = Some(Action::Level(SourceLevel::ALL[index]));
+                }
+                ui.same_line();
+            }
             let names: Vec<&str> = sources
                 .files
                 .iter()
@@ -318,6 +332,15 @@ impl SourcePanel {
             }
         });
         match action {
+            Some(Action::Level(level)) => {
+                // Other files: the view starts anew (at the PC with Follow
+                // PC).
+                session.set_source_level(level);
+                self.file = 0;
+                self.file_name.clear();
+                self.top = 0;
+                self.cursor = None;
+            }
             Some(Action::Toggle(line)) => session.toggle_source_breakpoint(line),
             Some(Action::RunTo(line)) => run_to_line(session, line, now),
             Some(Action::SetPc(line)) => {
@@ -335,6 +358,8 @@ impl SourcePanel {
 /// What the user chose on a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
+    /// Show the sources of another level.
+    Level(SourceLevel),
     /// Toggle the breakpoint of the line.
     Toggle(SourceRef),
     /// Run to the line.

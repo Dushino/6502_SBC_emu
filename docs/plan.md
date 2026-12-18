@@ -92,7 +92,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 46 | Configuration window: preview of keypads and displays | A9 | done |
 | 47 | Source-level debugging, part 1: the debug file of ld65 and the panel *Source* | A3, A8, A9 | done (manual check UI-22 not run yet) |
 | 48 | Source-level debugging, part 2: breakpoints on source lines, stepping by lines | A8, A9 | done (manual check UI-22 steps 4-5 not run yet) |
-| 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | planned |
+| 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | done (manual check UI-22 step 6 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -1048,10 +1048,38 @@ switched *Follow PC* off.
 
 ### Step 49: Source-level debugging, part 3: the `.zap` source of `zapc`
 
-The comments `; <file>.zap <line>: <text>` that `zapc` writes into the
-assembly give the `.zap` line of each assembly line; the panel *Source*
-switches between *Assembly* and *Zap*, with breakpoints and stepping on
-`.zap` lines. To be detailed before the step.
+Decided by the author (2026-12-18):
+
+- The comments `; <file>.zap <line>: <text>` that `zapc` writes into the
+  assembly give the `.zap` line of the code after them: the code belongs to
+  the last such comment above it, up to the next one or the header of the
+  next procedure or function (`; -- Procedure X --`, `; -- Function X --`).
+  The prologue of a procedure before its first comment belongs to no line
+  (F11 into a call stops at its first `.zap` line); the condition of a
+  `while` compiled at the end of the loop goes to the last line of its body
+  (`zapc` writes no comment there; a comment before the condition would
+  give it to the `while` line).
+- The panel *Source* has the level *Zap / Assembly*; *Zap* is offered when
+  the assembly has such comments, and is the default then; the list of files
+  shows the `.zap` files.
+- The grey source lines of the disassembly follow the level of the panel.
+- Breakpoints and stepping on `.zap` lines as on the lines of the assembly
+  (`bios.zap:33`; the whole path only when two files have the same name);
+  the dot of a breakpoint shows on every line whose code has its address,
+  whatever level it was set at.
+- The `.zap` files are read from the paths of the comments; a file that is
+  not there is looked for by its name next to the assembly and above it.
+
+Done: `formats::zap` (`zap_comment`, `zap_lines`, `zap_debug_info`: a
+debug file of the `.zap` lines made from the assembly and the ranges of its
+lines); in `sbc-emu` `SourceLevel` and `zap_level` (the `.zap` sources with
+their notes); the session keeps both levels (`load_sources`,
+`set_source_level`; the sources, the PC line and the line starts of the
+stepping follow the level shown, breakpoints resolve at both); the combo of
+the level in the panel *Source*, kept in the layout (`source.level`); the
+test program `crates/sbc-emu/tests/data/zap` (written by hand as `zapc`
+writes it). Found on the way and fixed (todo.md): the dot of a breakpoint
+showed only on a line that starts at its address.
 
 ## Later
 

@@ -43,6 +43,7 @@ use crate::points_panel::PointsPanel;
 use crate::registers_panel::RegistersPanel;
 use crate::session::{PowerCycleError, Session, StatusLine};
 use crate::setup_dialog::{SetupAction, SetupDialog};
+use crate::source_files::SourceLevel;
 use crate::source_panel::{SourcePanel, run_to_line};
 use crate::stack_panel::StackPanel;
 use crate::status::StatusDisplay;
@@ -441,6 +442,10 @@ impl MainWindow {
         options.set_flag("run_after_start", self.session.run_after_start());
         self.panels.disassembly.save_options(&mut options);
         self.panels.source.save_options(&mut options);
+        // Only a program of `zapc` has a level to choose.
+        if self.session.has_zap() {
+            options.set("source.level", self.session.source_level().key());
+        }
         self.panels.memory.save_options(&mut options);
         self.analyzer.save_options(&mut options);
         self.load_dialog.save_options(&mut options);
@@ -488,6 +493,9 @@ impl MainWindow {
         }
         self.panels.disassembly.load_options(options);
         self.panels.source.load_options(options);
+        if let Some(level) = options.get("source.level").and_then(SourceLevel::from_key) {
+            self.session.set_source_level(level);
+        }
         self.panels.memory.load_options(options);
         self.analyzer.load_options(options);
         self.load_dialog.load_options(options);

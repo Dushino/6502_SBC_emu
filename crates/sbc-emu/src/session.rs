@@ -5,10 +5,11 @@
 use std::path::Path;
 use std::time::Duration;
 
+use sbc_core::address::AddressRange;
 use sbc_core::bus::{Device, ItemId, LoadError};
 use sbc_core::config::{
-    Config, DeviceKind, FileSource, KeyLine, LoadedProgram, MachineSetup, MapItem,
-    NOMINAL_CLOCK_HZ, StartupOptions, line_starts, power_on,
+    Config, DeviceKind, FileSource, KeyLine, LoadedDebugInfo, LoadedProgram, MachineSetup, MapItem,
+    NOMINAL_CLOCK_HZ, StartupOptions, Symbols, line_starts, power_on,
 };
 use sbc_core::cpu::{Halt, Registers};
 use sbc_core::debugger::{
@@ -21,7 +22,7 @@ use sbc_core::machine::{Machine, Pacer, SpeedMeter};
 use sbc_core::serial::{OfflinePorts, SerialPorts};
 
 use crate::controls::{Control, Speed};
-use crate::source_files::{SourceRef, Sources};
+use crate::source_files::{SourceLevel, SourceRef, Sources, zap_level};
 use crate::status::{
     STOPPED, WAITING, describe_command, describe_stop, format_address, format_cycles, format_speed,
     percent_decimals,
@@ -66,6 +67,13 @@ pub struct PowerCycleError {
     pub powered_on: bool,
 }
 
+/// Whether `code` holds one of `addresses`.
+fn holds_any(code: &[AddressRange], addresses: &[u16]) -> bool {
+    addresses
+        .iter()
+        .any(|address| code.iter().any(|range| range.contains(*address)))
+}
+
 /// Whether the configuration connects an ACIA to a serial device.
 fn uses_serial_devices(config: &Config) -> bool {
     config.items.iter().any(|item| {
@@ -100,6 +108,15 @@ pub struct Session {
     run_after_start: bool,
     /// The source files of the debug files, read at power-on.
     sources: Sources,
+    /// The `.zap` sources of the assembly in `sources` (empty without
+    /// comments of `zapc`).
+    zap_sources: Sources,
+    /// The debug files of the `.zap` lines.
+    zap_infos: Vec<LoadedDebugInfo>,
+    /// The debug files of both levels, for locations of breakpoints.
+    symbol_infos: Vec<LoadedDebugInfo>,
+    /// The level of sources shown and stepped by.
+    level: SourceLevel,
 }
 
 impl Session {
@@ -110,10 +127,13 @@ impl Session {
             .config
             .clock_hz
             .map(|clock_hz| Pacer::new(clock_hz, now, setup.machine.cycles()));
-        let sources = Sources::load(&setup.debug_infos);
         let mut session = Self {
             setup,
-            sources,
+            sources: Sources::default(),
+            zap_sources: Sources::default(),
+            zap_infos: Vec::new(),
+            symbol_infos: Vec::new(),
+            level: SourceLevel::default(),
             debugger: Debugger::new(),
             pacer,
             meter: SpeedMeter::new(SpeedMeter::DEFAULT_WINDOW),
@@ -123,11 +143,70 @@ impl Session {
             run_after_start: true,
         };
         session.report_load_warnings();
-        session
-            .debugger
-            .set_line_starts(line_starts(&session.setup.debug_infos));
+        session.load_sources();
         session.start(Command::Run, now);
         session
+    }
+
+    /// Reads the source files of the debug files and their `.zap` level.
+    fn load_sources(&mut self) {
+        self.sources = Sources::load(&self.setup.debug_infos);
+        let (zap_infos, zap_sources) = zap_level(&self.setup.debug_infos, &self.sources);
+        self.zap_infos = zap_infos;
+        self.zap_sources = zap_sources;
+        self.symbol_infos = self
+            .setup
+            .debug_infos
+            .iter()
+            .chain(&self.zap_infos)
+            .cloned()
+            .collect();
+        self.update_line_starts();
+    }
+
+    /// Lets the debugger step by the lines of the level shown.
+    fn update_line_starts(&mut self) {
+        self.debugger
+            .set_line_starts(line_starts(self.level_infos()));
+    }
+
+    /// Whether the program has a `.zap` level (its assembly was made by
+    /// `zapc`).
+    pub fn has_zap(&self) -> bool {
+        !self.zap_infos.is_empty()
+    }
+
+    /// The level of sources shown and stepped by: assembly when the
+    /// program has no `.zap` level.
+    pub fn source_level(&self) -> SourceLevel {
+        if self.has_zap() {
+            self.level
+        } else {
+            SourceLevel::Assembly
+        }
+    }
+
+    /// Shows and steps by the sources of `level` (kept also for programs
+    /// without a `.zap` level, for the next one with it).
+    pub fn set_source_level(&mut self, level: SourceLevel) {
+        self.level = level;
+        self.update_line_starts();
+    }
+
+    /// The debug files of the level shown.
+    fn level_infos(&self) -> &[LoadedDebugInfo] {
+        match self.source_level() {
+            SourceLevel::Zap => &self.zap_infos,
+            SourceLevel::Assembly => &self.setup.debug_infos,
+        }
+    }
+
+    /// The labels and the source lines of both levels.
+    fn symbols(&self) -> Symbols<'_> {
+        Symbols {
+            labels: &self.setup.labels,
+            debug_infos: &self.symbol_infos,
+        }
     }
 
     /// Writes the warnings of the power-on into the messages.
@@ -153,25 +232,28 @@ impl Session {
         &self.setup.labels
     }
 
-    /// The source files of the debug files of the machine.
+    /// The source files of the level shown.
     pub fn sources(&self) -> &Sources {
-        &self.sources
+        match self.source_level() {
+            SourceLevel::Zap => &self.zap_sources,
+            SourceLevel::Assembly => &self.sources,
+        }
     }
 
-    /// The source line of the byte at `address`.
+    /// The source line (of the level shown) of the byte at `address`.
     pub fn source_line_at(&self, address: u16) -> Option<SourceRef> {
-        self.sources.line_at(&self.setup.debug_infos, address)
+        self.sources().line_at(self.level_infos(), address)
     }
 
-    /// The source line whose bytes start at `address`.
+    /// The source line (of the level shown) whose bytes start at
+    /// `address`.
     pub fn source_line_starting_at(&self, address: u16) -> Option<SourceRef> {
-        self.sources
-            .line_starting_at(&self.setup.debug_infos, address)
+        self.sources().line_starting_at(self.level_infos(), address)
     }
 
     /// The first address of the source line `line`, if it made code.
     pub fn source_address(&self, line: SourceRef) -> Option<u16> {
-        self.sources.address_of(&self.setup.debug_infos, line)
+        self.sources().address_of(self.level_infos(), line)
     }
 
     /// The configuration the machine was built from.
@@ -274,18 +356,21 @@ impl Session {
         location: Location,
         bank: Option<u8>,
     ) -> Result<BreakpointId, PointError> {
-        let (setup, debugger) = (&self.setup, &mut self.debugger);
-        debugger
+        let symbols = Symbols {
+            labels: &self.setup.labels,
+            debug_infos: &self.symbol_infos,
+        };
+        self.debugger
             .breakpoints_mut()
-            .add(location, bank, &setup.symbols(), setup.machine.bus())
+            .add(location, bank, &symbols, self.setup.machine.bus())
     }
 
     /// The source line a breakpoint on `line` goes to (the line itself or
     /// the next one with code), as a location: the file as the debug file
     /// names it.
     fn source_location(&self, line: SourceRef) -> Option<(Location, Vec<u16>)> {
-        let source = self.sources.files.get(line.file)?;
-        let symbols = self.setup.symbols();
+        let source = self.sources().files.get(line.file)?;
+        let symbols = self.symbols();
         let (file, number) = symbols.line_with_code(&source.name, line.line)?;
         let location = Location::Source { file, line: number };
         let addresses = location.addresses(&symbols);
@@ -298,24 +383,37 @@ impl Session {
         self.source_location(line)?.1.first().copied()
     }
 
+    /// The addresses of the code of the line `line` of the source file
+    /// `file` (as the debug files of either level name it).
+    fn line_code(&self, file: &str, line: u32) -> Vec<AddressRange> {
+        self.symbol_infos
+            .iter()
+            .filter_map(|debug| {
+                let index = debug.info.file_named(file)?;
+                Some(debug.info.line(index, line)?.ranges.clone())
+            })
+            .flatten()
+            .collect()
+    }
+
     /// Removes the breakpoints of the source line `line` (or of the next
-    /// line with code) if there are any, also those at its addresses;
-    /// otherwise adds one on the line (a click on the margin of the panel
-    /// *Source*, F9 there).
+    /// line with code) if there are any, also those at addresses of its
+    /// code; otherwise adds one on the line (a click on the margin of the
+    /// panel *Source*, F9 there).
     pub fn toggle_source_breakpoint(&mut self, line: SourceRef) {
-        let Some((location, addresses)) = self.source_location(line) else {
+        let Some((location, _)) = self.source_location(line) else {
             return;
+        };
+        let code = match &location {
+            Location::Source { file, line } => self.line_code(file, *line),
+            _ => Vec::new(),
         };
         let existing: Vec<BreakpointId> = self
             .debugger
             .breakpoints()
             .iter()
             .filter(|breakpoint| {
-                breakpoint.location == location
-                    || breakpoint
-                        .addresses
-                        .iter()
-                        .any(|address| addresses.contains(address))
+                breakpoint.location == location || holds_any(&code, &breakpoint.addresses)
             })
             .map(|breakpoint| breakpoint.id)
             .collect();
@@ -330,17 +428,18 @@ impl Session {
     }
 
     /// The marker of the source line `line`: whether breakpoints stop at
-    /// one of its addresses (only disabled ones, or none).
+    /// an address of its code (only disabled ones, or none), whatever level
+    /// they were set at.
     pub fn source_marker(&self, line: SourceRef) -> Option<bool> {
-        let source = self.sources.files.get(line.file)?;
-        let addresses = self.setup.symbols().line(&source.name, line.line);
-        let mut found = None;
-        for address in addresses {
-            for breakpoint in self.debugger.breakpoints().at(address) {
-                found = Some(found.unwrap_or(false) || breakpoint.enabled);
-            }
-        }
-        found
+        let source = self.sources().files.get(line.file)?;
+        let code = self.line_code(&source.name, line.line);
+        self.debugger
+            .breakpoints()
+            .iter()
+            .filter(|breakpoint| holds_any(&code, &breakpoint.addresses))
+            .fold(None, |found, breakpoint| {
+                Some(found.unwrap_or(false) || breakpoint.enabled)
+            })
     }
 
     /// Steps one source line (F11 and F10 in the panel *Source*): into
@@ -381,14 +480,17 @@ impl Session {
         kind: WatchKind,
         bank: Option<u8>,
     ) -> Result<WatchpointId, PointError> {
-        let (setup, debugger) = (&self.setup, &mut self.debugger);
-        debugger.watchpoints_mut().add(
+        let symbols = Symbols {
+            labels: &self.setup.labels,
+            debug_infos: &self.symbol_infos,
+        };
+        self.debugger.watchpoints_mut().add(
             start,
             end,
             kind,
             bank,
-            &setup.symbols(),
-            setup.machine.bus(),
+            &symbols,
+            self.setup.machine.bus(),
         )
     }
 
@@ -794,18 +896,18 @@ impl Session {
             .clock_hz
             .map(|clock_hz| Pacer::new(clock_hz, now, self.setup.machine.cycles()));
         self.slow_down(now);
-        let lost = self
-            .debugger
-            .power_cycled(&self.setup.symbols(), &self.setup.machine);
-        self.debugger
-            .set_line_starts(line_starts(&self.setup.debug_infos));
+        // The program may have been built again: its sources too.
+        self.load_sources();
+        let symbols = Symbols {
+            labels: &self.setup.labels,
+            debug_infos: &self.symbol_infos,
+        };
+        let lost = self.debugger.power_cycled(&symbols, &self.setup.machine);
         self.report_load_warnings();
         self.report_lost_breakpoints(&lost.breakpoints);
         if let Err(error) = &result {
             self.report_power_cycle_error(error);
         }
-        // The program may have been built again: its sources too.
-        self.sources = Sources::load(&self.setup.debug_infos);
         if self.run_after_start {
             self.start(Command::Run, now);
         } else {

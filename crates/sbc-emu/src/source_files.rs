@@ -1,13 +1,54 @@
 //! The source files of the debug files of ld65 (plan step 47): found next
 //! to the debug file or in the directories above it (ld65 names them
 //! relative to the directory it ran in), read when the machine is powered
-//! on, with a note when one is missing or newer than the build.
+//! on, with a note when one is missing or newer than the build. And the
+//! `.zap` level (plan step 49): the `.zap` sources whose lines `zapc` wrote
+//! as comments into the assembly, as debug files of their own.
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use sbc_core::config::LoadedDebugInfo;
-use sbc_core::formats::{SourceFile, SourceLine};
+use sbc_core::formats::{SourceFile, SourceLine, zap_debug_info, zap_lines};
+
+/// The level of the source shown and stepped: the `.zap` lines of `zapc`,
+/// or the lines of the debug files (the assembly).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SourceLevel {
+    /// The `.zap` lines (where the assembly has the comments of `zapc`).
+    #[default]
+    Zap,
+    /// The lines of the debug files.
+    Assembly,
+}
+
+impl SourceLevel {
+    /// Both, in the order of the list.
+    pub const ALL: [SourceLevel; 2] = [SourceLevel::Zap, SourceLevel::Assembly];
+
+    /// Its name in the list.
+    pub fn label(self) -> &'static str {
+        match self {
+            SourceLevel::Zap => "Zap",
+            SourceLevel::Assembly => "Assembly",
+        }
+    }
+
+    /// As the layout keeps it.
+    pub fn key(self) -> &'static str {
+        match self {
+            SourceLevel::Zap => "zap",
+            SourceLevel::Assembly => "assembly",
+        }
+    }
+
+    /// The level of a [`SourceLevel::key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|level| level.key() == key.trim())
+    }
+}
 
 /// How many directories above the debug file a source file is looked for
 /// in.
@@ -80,6 +121,114 @@ fn changed(path: &Path, file: &SourceFile) -> Option<String> {
             file.name
         )
     })
+}
+
+/// The modification time of `path` (seconds since 1970).
+fn modified(path: &Path) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|time| time.as_secs())
+}
+
+/// The `.zap` level of the sources `assembly` of `debug_infos`: for each
+/// debug file whose assembly has comments of `zapc`, a debug file of the
+/// `.zap` lines (its files named by the last part of their paths), and the
+/// `.zap` sources. A `.zap` file is read from the path of its comments, or
+/// else found by its name next to the assembly or above it; one changed
+/// after the debug file was written gets a note.
+pub fn zap_level(
+    debug_infos: &[LoadedDebugInfo],
+    assembly: &Sources,
+) -> (Vec<LoadedDebugInfo>, Sources) {
+    let mut infos = Vec::new();
+    let mut files = Vec::new();
+    for (debug, loaded) in debug_infos.iter().enumerate() {
+        let sources: Vec<&Source> = assembly
+            .files
+            .iter()
+            .filter(|source| source.debug == debug)
+            .collect();
+        let lines: Vec<_> = sources
+            .iter()
+            .flat_map(|source| zap_lines(&loaded.info, source.file, &source.lines.join("\n")))
+            .collect();
+        let (info, paths) = zap_debug_info(&lines);
+        if info.lines.is_empty() {
+            continue;
+        }
+        let built = modified(&loaded.path);
+        let index = infos.len();
+        for (number, (file, written)) in info.files.iter().zip(&paths).enumerate() {
+            let written_path = Path::new(written);
+            let path = if written_path.is_file() {
+                Some(written_path.to_path_buf())
+            } else {
+                let name = written_path.file_name().unwrap_or_default();
+                sources
+                    .iter()
+                    .filter_map(|source| source.path.as_deref())
+                    .find_map(|assembly| {
+                        assembly
+                            .parent()?
+                            .ancestors()
+                            .take(LEVELS_UP + 1)
+                            .map(|dir| dir.join(name))
+                            .find(|path| path.is_file())
+                    })
+            };
+            let (lines, note) = match &path {
+                Some(path) => match std::fs::read(path) {
+                    Ok(bytes) => {
+                        let changed = modified(path)
+                            .zip(built)
+                            .is_some_and(|(source, build)| source > build);
+                        (
+                            String::from_utf8_lossy(&bytes)
+                                .lines()
+                                .map(str::to_string)
+                                .collect(),
+                            changed.then(|| {
+                                format!(
+                                    "`{}` changed since the program was built: the lines may \
+                                     not match it",
+                                    file.name
+                                )
+                            }),
+                        )
+                    }
+                    Err(error) => (
+                        Vec::new(),
+                        Some(format!("`{}` cannot be read: {error}", path.display())),
+                    ),
+                },
+                None => (
+                    Vec::new(),
+                    Some(format!(
+                        "`{written}` is not found, nor `{}` next to the assembly",
+                        file.name
+                    )),
+                ),
+            };
+            files.push(Source {
+                debug: index,
+                file: number,
+                name: file.name.clone(),
+                path,
+                lines,
+                note,
+            });
+        }
+        infos.push(LoadedDebugInfo {
+            written: format!("{} (.zap)", loaded.written),
+            path: loaded.path.clone(),
+            info,
+        });
+    }
+    (infos, Sources { files })
 }
 
 impl Sources {
@@ -250,6 +399,56 @@ mod tests {
             sources.line_at(&debug_infos, reset + 1).map(|at| at.file),
             Some(0)
         );
+    }
+
+    #[test]
+    fn the_zap_level_of_the_test_program() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/zap");
+        let path = dir.join("prog.dbg");
+        let info = parse_debug_info(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let debug_infos = [LoadedDebugInfo {
+            written: "prog.dbg".to_string(),
+            path,
+            info,
+        }];
+        let assembly = Sources::load(&debug_infos);
+        assert_eq!(assembly.files[0].name, "prog.s");
+        let (infos, zap) = zap_level(&debug_infos, &assembly);
+        assert_eq!(infos.len(), 1);
+        assert_eq!(zap.files.len(), 1);
+        let file = &zap.files[0];
+        assert_eq!(file.name, "prog.zap");
+        assert_eq!(
+            file.path.as_deref(),
+            Some(dir.join("prog.zap").as_path()),
+            "found by its name next to the assembly"
+        );
+        assert_eq!(
+            zap.text(SourceRef { file: 0, line: 11 }).trim(),
+            "counter += 1"
+        );
+        // `_MAIN` starts with its prologue: no `.zap` line; then line 9.
+        let main = debug_infos[0].info.labels.address_of("_MAIN").unwrap();
+        assert_eq!(zap.line_at(&infos, main), None);
+        let call = zap
+            .address_of(&infos, SourceRef { file: 0, line: 9 })
+            .unwrap();
+        assert_eq!(call, main + 3, "after LDX #$FF and TXS");
+        assert_eq!(
+            zap.line_at(&infos, call + 1).map(|line| line.line),
+            Some(9),
+            "inside the JSR"
+        );
+        assert_eq!(
+            zap.address_of(&infos, SourceRef { file: 0, line: 10 }),
+            None,
+            "while 1"
+        );
+        assert_eq!(
+            SourceLevel::from_key("assembly"),
+            Some(SourceLevel::Assembly)
+        );
+        assert_eq!(SourceLevel::default(), SourceLevel::Zap);
     }
 
     #[test]

@@ -10,7 +10,7 @@ vga_scale_config=3
 [sbc-emu][options]
 open.registers=1
 open.disassembly=1
-open.source=0
+open.source=1
 open.memory=1
 open.stack=1
 open.breakpoints=1
@@ -26,12 +26,12 @@ speed=1
 run_after_start=0
 disassembly.follow_pc=0
 disassembly.source=1
-disassembly.top=$9EE7
-disassembly.cursor=$9F0A
+disassembly.top=$C8C5
+disassembly.cursor=$9D8F
 disassembly.goto=KBD_GET
 source.follow_pc=1
-source.file=
-source.top=1
+source.file=./src/main.s
+source.top=46
 memory.view=0
 memory.top=$0000
 memory.goto=
@@ -152,6 +152,25 @@ Size=495,452
 Collapsed=0
 LastUsed=20261217
 
+[Window][source]
+Pos=288,62
+Size=613,549
+Collapsed=0
+DockId=0x00000007,1
+LastUsed=20261218
+
+[Window][file chooser]
+Pos=613,219
+Size=689,516
+Collapsed=0
+LastUsed=20261218
+
+[Window][configuration]
+Pos=254,47
+Size=1058,787
+Collapsed=0
+LastUsed=20261218
+
 [Table][0x80B983B5,4]
 RefScale=16
 Column 0  Width=154 ID=0x4FCC24C2
@@ -170,6 +189,23 @@ Column 4  Width=85 ID=0x08F8C603
 Column 5  Weight=1.0000 ID=0x54B805DE
 LastUsed=20261218
 
+[Table][0x3F255539,5]
+RefScale=16
+Column 0  Width=73 ID=0x8763A252
+Column 1  Width=73 ID=0x40EC8ECD
+Column 2  Width=110 ID=0x517A6DEB
+Column 3  Weight=1.0000 ID=0xF95C6CA9
+Column 4  Weight=1.0000 ID=0xD6A23E19
+LastUsed=20261218
+
+[Table][0x4FD7FFBB,4]
+RefScale=16
+Column 0  Width=86 ID=0x28E926BC
+Column 1  Weight=1.0000 ID=0x9B80D138
+Column 2  Width=61 ID=0x53CE51C7
+Column 3  Weight=1.0000 ID=0xD6A23E19
+LastUsed=20261218
+
 [Docking][Data]
 DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=218,202 Size=1550,759 Split=Y
   DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,549 Split=X
@@ -177,7 +213,7 @@ DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=218,202 Size=1550,759 Split=
       DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,294 Selected=0x3E5464B1
       DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,253 Selected=0xBF1A71F8
     DockNode    ID=0x00000004 Parent=0x00000001 SizeRef=985,507 Split=X
-      DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=844,507 CentralNode=1 Selected=0x0C95BDFC
+      DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=844,507 CentralNode=1 Selected=0x3ADC91B2
       DockNode  ID=0x00000008 Parent=0x00000004 SizeRef=656,507 Selected=0xDCD57E10
-  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,208 Selected=0x71431E2B
+  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,208 Selected=0x59440956
 

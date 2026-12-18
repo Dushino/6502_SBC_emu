@@ -11,6 +11,7 @@ use sbc_core::devices::{Acia, Via};
 use sbc_core::serial::{LineSettings, NoSerialPorts, OfflineLink, SerialLink};
 
 use super::*;
+use crate::source_files::{SourceLevel, SourceRef};
 
 /// Files in memory.
 struct Files(Vec<(PathBuf, Vec<u8>)>);
@@ -947,4 +948,96 @@ fn the_ports_test_machine_copies_its_font_to_vga4_without_messages() {
         .count();
     assert_eq!(rom_writes, 0);
     assert!(session.machine().bus().vga().is_some());
+}
+
+/// The test program of the `.zap` level (`tests/data/zap`), powered on.
+fn zap_session() -> (StartupOptions, Session) {
+    let options = StartupOptions {
+        config: PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/zap/zap.cfg"
+        )),
+        loads: Vec::new(),
+        labels: Vec::new(),
+        debug_infos: Vec::new(),
+    };
+    let setup = power_on(&options, &sbc_core::config::DiskFiles, &NoSerialPorts).unwrap();
+    (options, Session::new(setup, Duration::ZERO))
+}
+
+#[test]
+fn a_program_of_zapc_has_two_levels_of_sources() {
+    let (options, mut session) = zap_session();
+    session.pause();
+    assert!(session.has_zap());
+    assert_eq!(session.source_level(), SourceLevel::Zap, "by default");
+    assert_eq!(session.sources().files[0].name, "prog.zap");
+    // `counter += 1` is line 11 of prog.zap and line 29 of prog.s.
+    let line = session.source_line_at(0xF009).unwrap();
+    assert_eq!(line.line, 11);
+    assert_eq!(session.sources().place(line), "prog.zap:11");
+
+    // A breakpoint on a `.zap` line resolves at both levels and after a
+    // power cycle, which keeps the level.
+    session
+        .add_breakpoint(
+            Location::Source {
+                file: "prog.zap".to_string(),
+                line: 12,
+            },
+            None,
+        )
+        .unwrap();
+    session.set_source_level(SourceLevel::Assembly);
+    assert_eq!(session.sources().files[0].name, "prog.s");
+    let line = session.source_line_at(0xF009).unwrap();
+    assert_eq!(session.sources().place(line), "prog.s:29");
+    session
+        .power_cycle(
+            &options,
+            &sbc_core::config::DiskFiles,
+            &NoSerialPorts,
+            ms(1),
+        )
+        .unwrap();
+    assert_eq!(session.source_level(), SourceLevel::Assembly);
+    let breakpoint = session.debugger().breakpoints().iter().next().unwrap();
+    assert_eq!(breakpoint.addresses, [0xF00B]);
+    session.set_source_level(SourceLevel::Zap);
+    assert_eq!(session.sources().files[0].name, "prog.zap");
+}
+
+#[test]
+fn without_zapc_the_sources_are_the_assembly() {
+    let mut session = session(None);
+    assert!(!session.has_zap());
+    session.set_source_level(SourceLevel::Zap);
+    assert_eq!(session.source_level(), SourceLevel::Assembly);
+    assert!(session.sources().files.is_empty());
+}
+
+#[test]
+fn the_dot_of_a_breakpoint_shows_on_every_line_that_holds_its_address() {
+    let (_, mut session) = zap_session();
+    session.pause();
+    // `BRA` at $F00E: the second instruction of the `.zap` line 12
+    // (`Twice()`), the line 32 of prog.s.
+    session
+        .add_breakpoint(Location::Address(0xF00E), None)
+        .unwrap();
+    let zap_line = SourceRef { file: 0, line: 12 };
+    assert_eq!(session.source_marker(zap_line), Some(true));
+    session.set_source_level(SourceLevel::Assembly);
+    let assembly_line = SourceRef { file: 0, line: 32 };
+    assert_eq!(session.source_marker(assembly_line), Some(true));
+    assert_eq!(
+        session.source_marker(SourceRef { file: 0, line: 31 }),
+        None,
+        "JSR"
+    );
+
+    // F9 on the `.zap` line removes it.
+    session.set_source_level(SourceLevel::Zap);
+    session.toggle_source_breakpoint(zap_line);
+    assert!(session.debugger().breakpoints().is_empty());
 }

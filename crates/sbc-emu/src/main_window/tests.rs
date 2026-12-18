@@ -836,3 +836,112 @@ fn source_lines_take_breakpoints_and_f11_f10_step_by_lines() {
     assert!(!robot.session().is_running());
     assert_eq!(pc(&robot), address(&robot, ifr), "run to the line");
 }
+
+/// A copy of the test program of the `.zap` level in `temp` (its
+/// configuration returned), the sources with the time recorded when it was
+/// built.
+fn zap_copy(temp: &TempDir) -> std::path::PathBuf {
+    let dir = emu_data("zap");
+    for name in ["zap.cfg", "prog.bin", "prog.dbg", "prog.s", "prog.zap"] {
+        std::fs::copy(dir.join(name), temp.path().join(name)).unwrap();
+    }
+    let debug = std::fs::read_to_string(temp.path().join("prog.dbg")).unwrap();
+    let info = sbc_core::formats::parse_debug_info(&debug).unwrap();
+    let built = std::time::UNIX_EPOCH + Duration::from_secs(info.files[0].mtime);
+    for name in ["prog.s", "prog.zap"] {
+        std::fs::File::options()
+            .write(true)
+            .open(temp.path().join(name))
+            .unwrap()
+            .set_modified(built)
+            .unwrap();
+    }
+    temp.path().join("zap.cfg")
+}
+
+#[test]
+fn a_program_of_zapc_is_shown_and_stepped_by_its_zap_lines() {
+    use crate::source_files::{SourceLevel, SourceRef};
+    use sbc_core::debugger::Location;
+    let temp = TempDir::new("zap-level");
+    let config = zap_copy(&temp);
+    let mut robot = Robot::start(&config);
+    robot.key(Key::F6);
+    assert!(robot.session().has_zap());
+    assert_eq!(robot.session().source_level(), SourceLevel::Zap);
+    robot.click_tab("Source");
+    robot.expect(&["prog.zap", "Zap", "Init()"]);
+    robot.expect_not(&["changed since", "not found"]);
+    let pc = |robot: &Robot| robot.session().machine().cpu().registers().pc;
+    let at = |line: u32| SourceRef { file: 0, line };
+
+    // The PC at `main`, before its prologue; a click on a line gives the
+    // panel the focus.
+    let main = robot.session().labels().address_of("_MAIN").unwrap();
+    let mut registers = robot.session().machine().cpu().registers();
+    registers.pc = main;
+    robot.window.session.set_registers(registers);
+    robot.frames(2);
+    robot.click_at(robot.find("9  F006").middle());
+    assert!(robot.window.panels.source.has_focus());
+
+    // F10 over the prologue to `Init()`, over the call to `counter += 1`
+    // (`while 1` has no code), F11 to `Twice()` and into it, F10 out of it
+    // back to the loop.
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xF006, "Init()");
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xF009, "counter += 1");
+    assert_eq!(robot.session().source_line_at(pc(&robot)), Some(at(11)));
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF00B, "Twice()");
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF010, "counter += 2");
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xF009, "counter += 1 again");
+
+    // The disassembly names the `.zap` lines.
+    robot.expect(&["; prog.zap:11", "; prog.zap:12"]);
+    robot.expect_not(&["; prog.s:"]);
+
+    // F9 on `while 1`: the breakpoint goes to the next line with code.
+    robot.window.panels.source.select(at(10));
+    robot.key(Key::F9);
+    let breakpoints: Vec<Location> = robot
+        .session()
+        .debugger()
+        .breakpoints()
+        .iter()
+        .map(|breakpoint| breakpoint.location.clone())
+        .collect();
+    assert_eq!(
+        breakpoints,
+        [Location::Source {
+            file: "prog.zap".to_string(),
+            line: 11
+        }]
+    );
+    assert_eq!(robot.session().source_marker(at(11)), Some(true));
+    robot.key(Key::F5);
+    robot.wait(Duration::from_millis(30));
+    assert!(!robot.session().is_running());
+    assert_eq!(pc(&robot), 0xF009, "stopped on `counter += 1`");
+
+    // The assembly level: its file, its lines in the disassembly; the
+    // breakpoint on the `.zap` line stays.
+    robot.pick("Zap", "Assembly");
+    assert_eq!(robot.session().source_level(), SourceLevel::Assembly);
+    robot.expect(&["prog.s", "; prog.s:29"]);
+    robot.expect_not(&["; prog.zap:"]);
+    assert_eq!(robot.session().debugger().breakpoints().len(), 1);
+    // F10 by assembly lines: from `INC _COUNTER` to `JSR _TWICE`.
+    robot.click_at(robot.find("29  F009").middle());
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xF00B);
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xF00E, "BRA");
+
+    // The level is kept in the layout.
+    let robot = robot.restart();
+    assert_eq!(robot.session().source_level(), SourceLevel::Assembly);
+}

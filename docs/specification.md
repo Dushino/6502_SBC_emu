@@ -745,6 +745,17 @@ the cycle count.
   in the panel *Source* run until the PC reaches the start of another
   source line; F11 into calls and interrupts (code without source lines
   runs through), F10 with calls and interrupts as a whole.
+- **The `.zap` level** (plan step 49): the comments `; <path>.zap <line>:
+  <text>` that `zapc` writes into the assembly before the code of each
+  `.zap` line give that code to the line, up to the next comment or the
+  header of the next procedure or function (`; -- Procedure X --`, `; --
+  Function X --`); code before the first comment of a procedure belongs to
+  no line. A program with such comments is shown and stepped by its `.zap`
+  lines (the level *Zap*, the default) or by its assembly lines (*Assembly*);
+  breakpoints on `.zap` lines as on assembly lines (`bios.zap:33`; a file
+  by its name alone, by its whole path when two have the same name). The
+  `.zap` files are read from the paths of the comments, or else found by
+  name next to the assembly and in the directories above it.
 
 ### 9.5 Views
 
@@ -755,7 +766,9 @@ the cycle count.
   starts at an instruction above it (can be switched off).
 - **Source** (with a debug file): the source file around the PC, the
   address of each line that made code, the line of the PC marked, *Follow
-  PC*, a list of the files.
+  PC*, a list of the files; for a program of `zapc` the level *Zap* or
+  *Assembly*. A breakpoint is marked on every line whose code holds its
+  address.
 - **Memory:** hex and ASCII dump, editable while paused. It shows either the
   CPU view (with the currently selected bank) or a chosen bank. Only RAM can
   be changed (also banked and under the VGA areas, where the VGA gets the

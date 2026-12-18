@@ -20,25 +20,13 @@ Every new bug or requirement is written here first and only then worked on.
       adapter, the forms of the keypad and display) by the author
 - [ ] Manual check UI-21 steps 1-4 (another machine on the desktop, the start without a
       configuration, run after start) by the author
-- [ ] Manual check UI-22 steps 1-5 (the panel *Source*, breakpoints and steps on lines with
-      the real BIOS) by the author
+- [ ] Manual check UI-22 steps 1-6 (the panel *Source*, breakpoints and steps on lines, the
+      level *Zap* with the real BIOS) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
 
-- [ ] Requirement (author, 2026-12-18): source-level debugging with the debug file of ld65
-      (`.dbg`): the source lines of the program in the debugger, breakpoints on them,
-      stepping by lines (plan, *Later*). Decided by the author (2026-12-18), plan steps
-      47-49: both levels, the assembly lines of the `.dbg` and the `.zap` lines of the
-      comments `zapc` writes into the assembly; a panel *Source* (the file around the PC,
-      the current line, breakpoints in the margin, a list of the files) and the source lines
-      as grey comments in the disassembly (can be switched off); a configuration item
-      `DEBUGINFO <file.dbg>` (repeatable) and `--dbg` on the command line, its symbols also
-      as labels; F11 and F10 step by source lines while the panel *Source* has the focus;
-      breakpoints on lines kept as file and line, found again after a rebuild and a power
-      cycle and kept in the debug setup; a note when a source file is newer than the build.
-      Plan steps 47 (the debug file, the panel *Source*, the source lines in the disassembly)
-      and 48 (breakpoints on lines, stepping by lines) are done; step 49 is left
+_None open._
 
 ## Environment
 
@@ -62,6 +50,25 @@ _None open._
 
 ## Done
 
+- [x] Bug (found in step 49, 2026-12-18): the dot of a breakpoint in the panel *Source* showed
+      only on a line that *starts* at the address of the breakpoint, not on every line whose
+      code has it (decision of step 49): a breakpoint on `BRA` of `prog.s` gave no dot on the
+      `.zap` line `Twice()` that holds it, and F9 there added a second breakpoint instead of
+      removing it. Fixed in step 49: the dot and F9 look at all addresses of the line's code.
+- [x] Requirement (author, 2026-12-18): source-level debugging with the debug file of ld65
+      (`.dbg`): the source lines of the program in the debugger, breakpoints on them,
+      stepping by lines (plan, *Later*). Decided by the author (2026-12-18), plan steps
+      47-49: both levels, the assembly lines of the `.dbg` and the `.zap` lines of the
+      comments `zapc` writes into the assembly; a panel *Source* (the file around the PC,
+      the current line, breakpoints in the margin, a list of the files) and the source lines
+      as grey comments in the disassembly (can be switched off); a configuration item
+      `DEBUGINFO <file.dbg>` (repeatable) and `--dbg` on the command line, its symbols also
+      as labels; F11 and F10 step by source lines while the panel *Source* has the focus;
+      breakpoints on lines kept as file and line, found again after a rebuild and a power
+      cycle and kept in the debug setup; a note when a source file is newer than the build.
+      Done in plan steps 47 (the debug file, the panel *Source*, the source lines in the
+      disassembly), 48 (breakpoints on lines, stepping by lines) and 49 (the `.zap` level:
+      the level *Zap / Assembly* in the panel *Source*)
 - [x] Bug (author, 2026-12-18): stepping with F10 with *Follow PC* on in the disassembly has two
       problems: after the current place of the program leaves the window of the disassembly,
       the window is not scrolled to follow the PC; and sometimes *Follow PC* is switched off.

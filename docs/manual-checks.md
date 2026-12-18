@@ -517,7 +517,7 @@ Results of the last run:
 | --- | --- | --- |
 | | | not run yet |
 
-## UI-22: Source (plan step 47)
+## UI-22: Source (plan steps 47-49)
 
 The test robot checks the panel with the test ROM of the G3 and its debug
 file: `the_source_panel_follows_the_pc_and_the_disassembly_shows_source_lines`
@@ -527,17 +527,22 @@ and on, the note of a changed source after a power cycle), and
 `source_lines_take_breakpoints_and_f11_f10_step_by_lines` (plan step 48:
 F11 into a subroutine, F10 over a call, F9 on a comment and on a line, a
 breakpoint in the interrupt handler, a line without code after a rebuild,
-Ctrl+F10 on a line). Run them with `cargo test -p sbc-emu source`.
+Ctrl+F10 on a line), and `a_program_of_zapc_is_shown_and_stepped_by_its_zap_lines`
+(plan step 49: the test program `crates/sbc-emu/tests/data/zap` stepped by
+its `.zap` lines, F9 on a line without code, the level *Assembly* kept in
+the layout). Run them with `cargo test -p sbc-emu source` and
+`cargo test -p sbc-emu zapc`.
 
 What needs a person: the real BIOS.
 
 | # | Action | Expected result |
 | --- | --- | --- |
-| 1 | Build the BIOS (`make` in `~/src/Ex65C02SBC_G3/BIOS`), start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`), open the tab *Source*; pause (F6), step (F11) | `./src/bios.s` with the addresses of its lines; the line of the PC marked and followed; the disassembly has the lines of `bios.s` above the instructions |
+| 1 | Build the BIOS (`make` in `~/src/Ex65C02SBC_G3/BIOS`), start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`), open the tab *Source*, choose the level *Assembly*; pause (F6), step (F11) | `./src/bios.s` with the addresses of its lines; the line of the PC marked and followed; the disassembly has the lines of `bios.s` above the instructions |
 | 2 | Choose another file in the list; scroll; switch *Follow PC* on again | The view stays where it was put; with *Follow PC* it returns to the PC |
 | 3 | Change `src/bios.zap` and run only `zapc` (or edit `src/bios.s`); *Machine → Power cycle* | The note *changed since the program was built*; after `make` and a power cycle it is gone |
 | 4 | Pause; click a line of `bios.s` with a `JSR`, *Set PC here*; F10, F11, F10 | F10 goes over the call to the next line; F11 into the subroutine, at its first line; the disassembly follows |
 | 5 | Set a breakpoint on a line of the main loop (a click on the margin), F5; then *Machine → Power cycle* after `make` | It stops there (a red dot); after the power cycle the breakpoint is on the same line, at its new address (panel *Breakpoints*) |
+| 6 | Choose the level *Zap*; pause; F10 several times, F11 on a line that calls a procedure; set a breakpoint on a `.zap` line, F5; choose *Assembly* | The files `CIO.zap`, `bios.zap`, `system.zap`, `vga.zap`; F10 goes by `.zap` lines (`system.zap:63`, `66`, `67`, …), F11 into the procedure at its first `.zap` line; the disassembly shows `; system.zap:66`…; it stops at the breakpoint; in *Assembly* the dot is on the assembly line of that code; the level is kept after closing and starting again |
 
 Results of the last run:
 
