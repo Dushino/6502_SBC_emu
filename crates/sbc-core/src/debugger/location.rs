@@ -1,9 +1,10 @@
-//! Addresses entered by the user: a number or a label (specification,
-//! section 9.4).
+//! Addresses entered by the user: a number, a label or a source line
+//! (specification, section 9.4).
 //!
 //! Numbers are written as in the configuration file: `$8400`
 //! (hexadecimal), `%1000` (binary) or `33792` (decimal). A label may be
-//! followed by an offset: `_CH_PTR+1`, `TABLE-2`.
+//! followed by an offset: `_CH_PTR+1`, `TABLE-2`. A source line of a debug
+//! file of ld65 is its file and number: `bios.s:42`, `./src/bios.s:42`.
 
 use std::fmt;
 
@@ -21,18 +22,71 @@ pub enum Location {
         /// Added to the label's address.
         offset: i32,
     },
+    /// A line of a source file of a debug file of ld65; its addresses come
+    /// from the debug files loaded (a line may have code in several
+    /// places).
+    Source {
+        /// The file, as the debug file names it (or its last part, until a
+        /// debug file tells the whole name).
+        file: String,
+        /// The line number, from 1.
+        line: u32,
+    },
+}
+
+/// What gives the addresses of labels and source lines: the labels alone,
+/// or with the debug files of a machine.
+pub trait Resolve {
+    /// The address of the label `name`.
+    fn label(&self, name: &str) -> Option<u16>;
+
+    /// The addresses of the line `line` of `file` (the start of each place
+    /// with its code); none for a line without code or an unknown file.
+    fn line(&self, file: &str, line: u32) -> Vec<u16> {
+        let _ = (file, line);
+        Vec::new()
+    }
+
+    /// The source line a breakpoint on `line` of `file` goes to: the file
+    /// as the debug file names it, and the line itself or the next line
+    /// with code; `None` for an unknown file or no code from there on.
+    fn line_with_code(&self, file: &str, line: u32) -> Option<(String, u32)> {
+        let _ = (file, line);
+        None
+    }
+}
+
+impl Resolve for Labels {
+    fn label(&self, name: &str) -> Option<u16> {
+        self.address_of(name)
+    }
 }
 
 impl Location {
-    /// The address, using `labels` for a label; `None` if the label is not
-    /// known. The result wraps at `$FFFF`.
-    pub fn resolve(&self, labels: &Labels) -> Option<u16> {
+    /// The address, using `symbols` for a label or a source line (its
+    /// first place); `None` if the label is not known or the line has no
+    /// code. The result wraps at `$FFFF`.
+    pub fn resolve(&self, symbols: &dyn Resolve) -> Option<u16> {
+        self.addresses(symbols).first().copied()
+    }
+
+    /// All its addresses: one for an address or a label, one per place of
+    /// the code of a source line; none if not known.
+    pub fn addresses(&self, symbols: &dyn Resolve) -> Vec<u16> {
         match self {
-            Location::Address(address) => Some(*address),
-            Location::Label { name, offset } => labels
-                .address_of(name)
-                .map(|address| (i32::from(address) + offset) as u16),
+            Location::Address(address) => vec![*address],
+            Location::Label { name, offset } => symbols
+                .label(name)
+                .map(|address| (i32::from(address) + offset) as u16)
+                .into_iter()
+                .collect(),
+            Location::Source { file, line } => symbols.line(file, *line),
         }
+    }
+
+    /// Whether it is a source line.
+    pub fn is_source(&self) -> bool {
+        matches!(self, Location::Source { .. })
     }
 }
 
@@ -43,6 +97,7 @@ impl fmt::Display for Location {
             Location::Label { name, offset: 0 } => write!(f, "{name}"),
             Location::Label { name, offset } if *offset > 0 => write!(f, "{name}+{offset}"),
             Location::Label { name, offset } => write!(f, "{name}{offset}"),
+            Location::Source { file, line } => write!(f, "{file}:{line}"),
         }
     }
 }
@@ -62,13 +117,30 @@ fn parse_number(text: &str) -> Result<u32, String> {
     u32::from_str_radix(digits, radix).map_err(|_| format!("invalid number `{text}`"))
 }
 
-/// Reads an address or a label as the user typed it, e.g. `$8400`,
-/// `_VGA_INIT` or `_CH_PTR+1`. Whether the label exists is checked later,
-/// by [`Location::resolve`].
+/// Reads an address, a label or a source line as the user typed it, e.g.
+/// `$8400`, `_VGA_INIT`, `_CH_PTR+1` or `bios.s:42`. Whether the label or
+/// the line exists is checked later, by [`Location::resolve`].
 pub fn parse_location(text: &str) -> Result<Location, String> {
     let text = text.trim();
     if text.is_empty() {
         return Err("enter an address or a label".to_string());
+    }
+    // A source line: a file name, `:` and the line number.
+    if let Some((file, line)) = text.rsplit_once(':')
+        && !line.is_empty()
+        && line.chars().all(|c| c.is_ascii_digit())
+        && !file.trim().is_empty()
+        && !file.ends_with(':')
+    {
+        let line = line
+            .parse::<u32>()
+            .ok()
+            .filter(|&line| line > 0)
+            .ok_or_else(|| format!("`{line}` is no line number"))?;
+        return Ok(Location::Source {
+            file: file.trim().to_string(),
+            line,
+        });
     }
     if text.starts_with(['$', '%']) || text.starts_with(|c: char| c.is_ascii_digit()) {
         let value = parse_number(text)?;
@@ -120,6 +192,34 @@ mod tests {
             name: name.to_string(),
             offset,
         }
+    }
+
+    #[test]
+    fn source_lines() {
+        let source = |file: &str, line| Location::Source {
+            file: file.to_string(),
+            line,
+        };
+        assert_eq!(parse_location("bios.s:42"), Ok(source("bios.s", 42)));
+        assert_eq!(
+            parse_location(" ./src/bios.s:7 "),
+            Ok(source("./src/bios.s", 7))
+        );
+        assert_eq!(parse_location("6530-002.s:1"), Ok(source("6530-002.s", 1)));
+        assert_eq!(source("./src/bios.s", 42).to_string(), "./src/bios.s:42");
+        assert_eq!(
+            parse_location("a.s:0"),
+            Err("`0` is no line number".to_string())
+        );
+        // A scoped label of ca65 is no source line.
+        assert!(matches!(
+            parse_location("scope::name"),
+            Err(_) | Ok(Location::Label { .. })
+        ));
+        // Without debug files a source line has no address.
+        let labels = Labels::new();
+        assert_eq!(source("bios.s", 42).resolve(&labels), None);
+        assert!(source("bios.s", 42).is_source());
     }
 
     #[test]

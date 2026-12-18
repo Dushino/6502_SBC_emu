@@ -534,7 +534,11 @@ fn power_cycle_reads_everything_again_and_runs() {
     assert_eq!(bus.peek(0x0300), 0x00, "RAM as at power-on");
     assert_eq!(bus.peek(0xF000), 0xEA, "the new ROM");
     let breakpoint = session.debugger().breakpoints().iter().next().unwrap();
-    assert_eq!(breakpoint.address, Some(0xF004), "the label's new address");
+    assert_eq!(
+        breakpoint.address(),
+        Some(0xF004),
+        "the label's new address"
+    );
     assert_eq!(session.debugger().messages().len(), 1, "messages stay");
     assert!(session.debugger().trace().is_empty());
     let cycles = session.machine().cycles();

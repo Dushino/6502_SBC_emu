@@ -31,7 +31,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | the choice and the scheme of the system automatic (plan step 42); steps 1-5 not run yet |
 | [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | the window, the draft, saving, the forms automatic (plan steps 43, 44); steps 1-5 not run yet |
 | [UI-21](#ui-21-machines-plan-step-45) | Machines: new, open, save as, start without a configuration | the dialogs and switches automatic (plan step 45); steps 1-4 not run yet |
-| [UI-22](#ui-22-source-plan-step-47) | The panel *Source* and the source lines | automatic (plan step 47); steps 1-3 not run yet |
+| [UI-22](#ui-22-source-plan-step-47) | The panel *Source*, breakpoints and steps on lines | automatic (plan steps 47, 48); steps 1-5 not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -56,7 +56,7 @@ programs or hardware:
 | How the colour schemes look, the theme of the desktop (UI-19) | 1-5 | 5 min |
 | The configuration window on the real machines, the serial devices (UI-20) | 1-5 | 10 min |
 | Another machine on the desktop, the start without a configuration (UI-21) | 1-4 | 5 min |
-| The panel *Source* with the real BIOS (UI-22) | 1-3 | 5 min |
+| The panel *Source* with the real BIOS (UI-22) | 1-5 | 10 min |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -523,8 +523,11 @@ The test robot checks the panel with the test ROM of the G3 and its debug
 file: `the_source_panel_follows_the_pc_and_the_disassembly_shows_source_lines`
 in `crates/sbc-emu/src/main_window/tests.rs` (the line of the PC marked and
 followed while stepping, the source lines of the disassembly switched off
-and on, the note of a changed source after a power cycle). Run it with
-`cargo test -p sbc-emu source_panel`.
+and on, the note of a changed source after a power cycle), and
+`source_lines_take_breakpoints_and_f11_f10_step_by_lines` (plan step 48:
+F11 into a subroutine, F10 over a call, F9 on a comment and on a line, a
+breakpoint in the interrupt handler, a line without code after a rebuild,
+Ctrl+F10 on a line). Run them with `cargo test -p sbc-emu source`.
 
 What needs a person: the real BIOS.
 
@@ -533,6 +536,8 @@ What needs a person: the real BIOS.
 | 1 | Build the BIOS (`make` in `~/src/Ex65C02SBC_G3/BIOS`), start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`), open the tab *Source*; pause (F6), step (F11) | `./src/bios.s` with the addresses of its lines; the line of the PC marked and followed; the disassembly has the lines of `bios.s` above the instructions |
 | 2 | Choose another file in the list; scroll; switch *Follow PC* on again | The view stays where it was put; with *Follow PC* it returns to the PC |
 | 3 | Change `src/bios.zap` and run only `zapc` (or edit `src/bios.s`); *Machine → Power cycle* | The note *changed since the program was built*; after `make` and a power cycle it is gone |
+| 4 | Pause; click a line of `bios.s` with a `JSR`, *Set PC here*; F10, F11, F10 | F10 goes over the call to the next line; F11 into the subroutine, at its first line; the disassembly follows |
+| 5 | Set a breakpoint on a line of the main loop (a click on the margin), F5; then *Machine → Power cycle* after `make` | It stops there (a red dot); after the power cycle the breakpoint is on the same line, at its new address (panel *Breakpoints*) |
 
 Results of the last run:
 

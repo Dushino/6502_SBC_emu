@@ -8,12 +8,12 @@ use std::time::Duration;
 use sbc_core::bus::{Device, ItemId, LoadError};
 use sbc_core::config::{
     Config, DeviceKind, FileSource, KeyLine, LoadedProgram, MachineSetup, MapItem,
-    NOMINAL_CLOCK_HZ, StartupOptions, power_on,
+    NOMINAL_CLOCK_HZ, StartupOptions, line_starts, power_on,
 };
 use sbc_core::cpu::{Halt, Registers};
 use sbc_core::debugger::{
     Analyzer, BreakpointId, Command, Debugger, Edge, Location, PinPointError, PinPointId,
-    PointError, Stop, WatchKind, WatchpointId,
+    PointError, Resolve, Stop, WatchKind, WatchpointId,
 };
 use sbc_core::formats::{Labels, Segment, parse_com};
 use sbc_core::generator::{Generator, LoadError as StimuliError};
@@ -123,6 +123,9 @@ impl Session {
             run_after_start: true,
         };
         session.report_load_warnings();
+        session
+            .debugger
+            .set_line_starts(line_starts(&session.setup.debug_infos));
         session.start(Command::Run, now);
         session
     }
@@ -274,7 +277,81 @@ impl Session {
         let (setup, debugger) = (&self.setup, &mut self.debugger);
         debugger
             .breakpoints_mut()
-            .add(location, bank, &setup.labels, setup.machine.bus())
+            .add(location, bank, &setup.symbols(), setup.machine.bus())
+    }
+
+    /// The source line a breakpoint on `line` goes to (the line itself or
+    /// the next one with code), as a location: the file as the debug file
+    /// names it.
+    fn source_location(&self, line: SourceRef) -> Option<(Location, Vec<u16>)> {
+        let source = self.sources.files.get(line.file)?;
+        let symbols = self.setup.symbols();
+        let (file, number) = symbols.line_with_code(&source.name, line.line)?;
+        let location = Location::Source { file, line: number };
+        let addresses = location.addresses(&symbols);
+        Some((location, addresses))
+    }
+
+    /// The first address of the source line `line`, or of the next line
+    /// with code (run to cursor, set the PC there).
+    pub fn source_line_address(&self, line: SourceRef) -> Option<u16> {
+        self.source_location(line)?.1.first().copied()
+    }
+
+    /// Removes the breakpoints of the source line `line` (or of the next
+    /// line with code) if there are any, also those at its addresses;
+    /// otherwise adds one on the line (a click on the margin of the panel
+    /// *Source*, F9 there).
+    pub fn toggle_source_breakpoint(&mut self, line: SourceRef) {
+        let Some((location, addresses)) = self.source_location(line) else {
+            return;
+        };
+        let existing: Vec<BreakpointId> = self
+            .debugger
+            .breakpoints()
+            .iter()
+            .filter(|breakpoint| {
+                breakpoint.location == location
+                    || breakpoint
+                        .addresses
+                        .iter()
+                        .any(|address| addresses.contains(address))
+            })
+            .map(|breakpoint| breakpoint.id)
+            .collect();
+        if existing.is_empty() {
+            // The line has code: no error but a duplicate, which is not.
+            let _ = self.add_breakpoint(location, None);
+        } else {
+            for id in existing {
+                self.debugger.breakpoints_mut().remove(id);
+            }
+        }
+    }
+
+    /// The marker of the source line `line`: whether breakpoints stop at
+    /// one of its addresses (only disabled ones, or none).
+    pub fn source_marker(&self, line: SourceRef) -> Option<bool> {
+        let source = self.sources.files.get(line.file)?;
+        let addresses = self.setup.symbols().line(&source.name, line.line);
+        let mut found = None;
+        for address in addresses {
+            for breakpoint in self.debugger.breakpoints().at(address) {
+                found = Some(found.unwrap_or(false) || breakpoint.enabled);
+            }
+        }
+        found
+    }
+
+    /// Steps one source line (F11 and F10 in the panel *Source*): into
+    /// calls, or `over` them and interrupts.
+    pub fn step_line(&mut self, over: bool, now: Duration) {
+        let command = if over {
+            Command::StepOverLine
+        } else {
+            Command::StepLine
+        };
+        self.start(command, now);
     }
 
     /// Removes the breakpoints at `address` if there are any, otherwise
@@ -305,9 +382,14 @@ impl Session {
         bank: Option<u8>,
     ) -> Result<WatchpointId, PointError> {
         let (setup, debugger) = (&self.setup, &mut self.debugger);
-        debugger
-            .watchpoints_mut()
-            .add(start, end, kind, bank, &setup.labels, setup.machine.bus())
+        debugger.watchpoints_mut().add(
+            start,
+            end,
+            kind,
+            bank,
+            &setup.symbols(),
+            setup.machine.bus(),
+        )
     }
 
     /// Stops the program on changes `edge` of pin `pin` of the device added
@@ -712,9 +794,13 @@ impl Session {
             .clock_hz
             .map(|clock_hz| Pacer::new(clock_hz, now, self.setup.machine.cycles()));
         self.slow_down(now);
+        let lost = self
+            .debugger
+            .power_cycled(&self.setup.symbols(), &self.setup.machine);
         self.debugger
-            .power_cycled(&self.setup.labels, &self.setup.machine);
+            .set_line_starts(line_starts(&self.setup.debug_infos));
         self.report_load_warnings();
+        self.report_lost_breakpoints(&lost.breakpoints);
         if let Err(error) = &result {
             self.report_power_cycle_error(error);
         }
@@ -726,6 +812,27 @@ impl Session {
             self.pause();
         }
         result
+    }
+
+    /// Tells in the messages which breakpoints have no address after a
+    /// power cycle: their label is gone, or their source line has no code
+    /// now. They stay, but do not stop the program.
+    fn report_lost_breakpoints(&mut self, lost: &[BreakpointId]) {
+        for &id in lost {
+            let Some(breakpoint) = self.debugger.breakpoints().get(id) else {
+                continue;
+            };
+            let why = if breakpoint.location.is_source() {
+                "the line has no code now"
+            } else {
+                "its label is not known now"
+            };
+            let text = format!(
+                "breakpoint at `{}` does not stop: {why}",
+                breakpoint.location
+            );
+            self.debugger.report_load_warning(&self.setup.machine, text);
+        }
     }
 
     fn report_power_cycle_error(&mut self, error: &PowerCycleError) {

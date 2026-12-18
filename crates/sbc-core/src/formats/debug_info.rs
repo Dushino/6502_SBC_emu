@@ -90,6 +90,56 @@ impl DebugInfo {
         self.lines.iter().filter(move |line| line.file == file)
     }
 
+    /// The file named `name`: as the debug file names it, or else the only
+    /// file whose last part is `name` (`bios.s` for `./src/bios.s`).
+    pub fn file_named(&self, name: &str) -> Option<usize> {
+        if let Some(index) = self.files.iter().position(|file| file.name == name) {
+            return Some(index);
+        }
+        let last = |name: &str| {
+            std::path::Path::new(name)
+                .file_name()
+                .map(|last| last.to_string_lossy().into_owned())
+        };
+        let wanted = last(name)?;
+        let mut found = self
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, file)| last(&file.name).as_deref() == Some(wanted.as_str()));
+        let (index, _) = found.next()?;
+        found.next().is_none().then_some(index)
+    }
+
+    /// The start of every place of the code of `line` of `file` (also its
+    /// expansions in macros), in address order.
+    pub fn starts_of(&self, file: usize, line: u32) -> Vec<u16> {
+        let mut starts: Vec<u16> = self
+            .lines_of(file)
+            .filter(|source| source.line == line)
+            .flat_map(|source| source.ranges.iter().map(|range| range.start()))
+            .collect();
+        starts.sort_unstable();
+        starts.dedup();
+        starts
+    }
+
+    /// The first line of `file` from `line` on that made bytes.
+    pub fn line_with_code(&self, file: usize, line: u32) -> Option<u32> {
+        self.lines_of(file)
+            .map(|source| source.line)
+            .filter(|&number| number >= line)
+            .min()
+    }
+
+    /// The start of every place of the code of every line (for stepping
+    /// by lines).
+    pub fn all_starts(&self) -> impl Iterator<Item = u16> + '_ {
+        self.lines
+            .iter()
+            .flat_map(|line| line.ranges.iter().map(|range| range.start()))
+    }
+
     /// The line `line` of `file`, if it made bytes (written in the file,
     /// not in a macro).
     pub fn line(&self, file: usize, line: u32) -> Option<&SourceLine> {
@@ -338,6 +388,26 @@ sym\tid=2,name=\"__ZAP_else_1\",addrsize=absolute,scope=0,def=3,val=0x8403,seg=0
         assert_eq!(info.labels.address_of("main"), Some(0x8400));
         assert_eq!(info.labels.address_of("TMP"), None, "an equate is no label");
         assert_eq!(info.labels.address_of("__ZAP_else_1"), None, "generated");
+    }
+
+    #[test]
+    fn files_lines_with_code_and_their_starts() {
+        let info = parse_debug_info(DEBUG).unwrap();
+        assert_eq!(info.file_named("./src/main.s"), Some(0));
+        assert_eq!(info.file_named("main.s"), Some(0), "the last part");
+        assert_eq!(info.file_named("other.s"), None);
+        assert_eq!(info.starts_of(0, 5), [0x8403, 0x8408], "two places");
+        assert_eq!(info.starts_of(0, 4), Vec::<u16>::new());
+        assert_eq!(
+            info.line_with_code(0, 4),
+            Some(5),
+            "the next line with code"
+        );
+        assert_eq!(info.line_with_code(0, 6), None);
+        let mut starts: Vec<u16> = info.all_starts().collect();
+        starts.sort_unstable();
+        starts.dedup();
+        assert_eq!(starts, [0x8400, 0x8403, 0x8408]);
     }
 
     #[test]

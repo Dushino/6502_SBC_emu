@@ -9,10 +9,9 @@
 
 use crate::address::AddressRange;
 use crate::bus::{Access, AccessKind, Bus};
-use crate::formats::Labels;
 
 use super::breakpoints::{PointError, check_bank, resolve};
-use super::location::Location;
+use super::location::{Location, Resolve};
 
 /// Identifies a watchpoint; stays the same while the watchpoint exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -65,7 +64,7 @@ pub struct Watchpoint {
 fn resolve_range(
     start: &Location,
     end: Option<&Location>,
-    labels: &Labels,
+    labels: &dyn Resolve,
 ) -> Result<AddressRange, PointError> {
     let first = resolve(start, labels)?;
     let last = match end {
@@ -101,7 +100,7 @@ impl Watchpoints {
         end: Option<Location>,
         kind: WatchKind,
         bank: Option<u8>,
-        labels: &Labels,
+        labels: &dyn Resolve,
         bus: &Bus,
     ) -> Result<WatchpointId, PointError> {
         let range = resolve_range(&start, end.as_ref(), labels)?;
@@ -151,7 +150,7 @@ impl Watchpoints {
     /// changed. Returns the watchpoints that lost their range (a label is
     /// gone or the end now lies before the start); they stay in the list but
     /// do not stop the program.
-    pub fn resolve(&mut self, labels: &Labels) -> Vec<WatchpointId> {
+    pub fn resolve(&mut self, labels: &dyn Resolve) -> Vec<WatchpointId> {
         let mut lost = Vec::new();
         for watchpoint in &mut self.list {
             watchpoint.range =
@@ -217,6 +216,7 @@ impl Watchpoints {
 mod tests {
     use super::*;
     use crate::bus::BusBuilder;
+    use crate::formats::Labels;
     use crate::test_support::range;
 
     fn banked_bus() -> Bus {

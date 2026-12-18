@@ -735,6 +735,16 @@ the cycle count.
   The source files are looked for next to the debug file and in the
   directories above it; a source changed since the build gets a note. Read
   again at every power cycle.
+- **Breakpoints on source lines** (plan step 48): a location
+  `<file>:<line>` (`bios.s:42`, or the whole name the debug file gives);
+  on a line without code the next line with code; a line with code in
+  several places stops at each. They are found again after a power cycle;
+  a line without code then keeps its breakpoint, which does not stop, with
+  a message (as a breakpoint at a label that is gone).
+- **Stepping by source lines** (plan step 48): F11 and F10 with the focus
+  in the panel *Source* run until the PC reaches the start of another
+  source line; F11 into calls and interrupts (code without source lines
+  runs through), F10 with calls and interrupts as a whole.
 
 ### 9.5 Views
 

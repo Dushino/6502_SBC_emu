@@ -136,6 +136,20 @@ fn keep_full_size(ui: &Ui, id: &str) {
     });
 }
 
+/// How many lines a view scrolls (down positive) after the mouse wheel
+/// turned by `wheel` (up positive), 3 lines a notch. A touchpad or a smooth
+/// wheel gives parts of a notch: they add up in `rest` until a whole line is
+/// there, so that a touch moves nothing (and switches nothing off).
+pub fn wheel_lines(rest: &mut f32, wheel: f32) -> i32 {
+    if !wheel.is_finite() {
+        return 0;
+    }
+    *rest -= wheel * 3.0;
+    let lines = rest.trunc();
+    *rest -= lines;
+    lines as i32
+}
+
 /// The value after the mouse wheel turned by `wheel` (up positive): one
 /// step per notch (at least one for a little turn of a touchpad), within
 /// `min..=max`.
@@ -295,6 +309,18 @@ pub fn edit_text_field<T>(ui: &Ui, id: &str, editing: &mut Editing<T>, width: f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_of_a_notch_add_up_to_lines() {
+        let mut rest = 0.0;
+        assert_eq!(wheel_lines(&mut rest, -1.0), 3, "a notch down: 3 lines");
+        assert_eq!(wheel_lines(&mut rest, 1.0), -3);
+        assert_eq!(wheel_lines(&mut rest, -0.1), 0, "a touch");
+        assert_eq!(wheel_lines(&mut rest, -0.1), 0);
+        assert_eq!(wheel_lines(&mut rest, -0.2), 1, "together more than a line");
+        assert_eq!(wheel_lines(&mut rest, f32::NAN), 0);
+        assert_eq!(wheel_lines(&mut rest, 0.0), 0);
+    }
 
     #[test]
     fn the_wheel_steps_within_the_range() {

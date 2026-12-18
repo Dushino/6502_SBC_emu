@@ -147,6 +147,8 @@ pub struct DisassemblyPanel {
     error: Option<String>,
     /// The context menu of a line was open in the last frame.
     menu_open: bool,
+    /// The part of a turn of the mouse wheel not scrolled yet.
+    wheel: f32,
     /// Where the tests put the window.
     #[cfg(test)]
     placement: Option<[[f32; 2]; 2]>,
@@ -157,9 +159,11 @@ pub struct DisassemblyPanel {
 
 /// Whether the view moves to the PC: with *Follow PC*, when the PC is not
 /// shown, unless the user is working in the panel (`held`: the mouse is
-/// over it or the menu of a line is open). Otherwise, while the program
-/// runs, the lines would move under the mouse and a click (taken when the
-/// button is released on the same line) or the menu would be lost.
+/// over it while the program runs, or the menu of a line is open).
+/// Otherwise, while the program runs, the lines would move under the mouse
+/// and a click (taken when the button is released on the same line) or the
+/// menu would be lost. A step moves the PC by itself: the view follows it
+/// also with the mouse over the panel.
 pub fn follows_pc(follow_pc: bool, held: bool, pc_shown: bool) -> bool {
     follow_pc && !held && !pc_shown
 }
@@ -176,6 +180,7 @@ impl Default for DisassemblyPanel {
             goto: LabelField::default(),
             error: None,
             menu_open: false,
+            wheel: 0.0,
             #[cfg(test)]
             placement: None,
             #[cfg(test)]
@@ -228,6 +233,19 @@ impl DisassemblyPanel {
         self.cursor
     }
 
+    /// Whether *Follow PC* is on.
+    #[cfg(test)]
+    pub fn follows(&self) -> bool {
+        self.follow_pc
+    }
+
+    /// The addresses of the lines drawn in the last frame, with the top
+    /// left corner of each.
+    #[cfg(test)]
+    pub fn shown(&self) -> &[(u16, [f32; 2])] {
+        &self.line_places
+    }
+
     /// Draws the panel; returns what the user chose in its context menu.
     pub fn draw(&mut self, ui: &Ui, session: &mut Session, now: Duration) -> Option<Request> {
         if !self.open {
@@ -244,6 +262,7 @@ impl DisassemblyPanel {
             goto,
             error,
             menu_open,
+            wheel,
             #[cfg(test)]
             placement,
             #[cfg(test)]
@@ -261,7 +280,11 @@ impl DisassemblyPanel {
             None => window,
         };
         window.build(|| {
-            let held = ui.is_window_hovered() || std::mem::take(menu_open);
+            // The mouse over the panel holds the view only while the
+            // program runs; a step moves the PC while the lines stand
+            // still, and the view follows it.
+            let held =
+                (ui.is_window_hovered() && session.is_running()) || std::mem::take(menu_open);
             let kind = session.machine().cpu().kind();
             let pc = session.machine().cpu().registers().pc;
 
@@ -305,9 +328,9 @@ impl DisassemblyPanel {
             let bus = session.machine().bus();
             let read = |address: u16| bus.peek(address);
             if ui.is_window_hovered() {
-                let wheel = ui.io().mouse_wheel();
-                if wheel != 0.0 {
-                    *top = scroll(kind, &read, *top, -(wheel * 3.0) as i32);
+                let lines = panel::wheel_lines(wheel, ui.io().mouse_wheel());
+                if lines != 0 {
+                    *top = scroll(kind, &read, *top, lines);
                     *follow_pc = false;
                 }
             }
@@ -624,10 +647,12 @@ mod tests {
             assert!(session.set_registers(registers));
         };
 
-        // The mouse over the panel: the PC elsewhere does not move the view.
+        // The mouse over the panel while the program runs: the PC elsewhere
+        // does not move the view.
         context.io_mut().add_mouse_pos_event([200.0, 200.0]);
         frame(&mut context, &mut panel, &mut session);
         jump(&mut session, 0xC000);
+        session.start(sbc_core::debugger::Command::Run, Duration::ZERO);
         frame(&mut context, &mut panel, &mut session);
         frame(&mut context, &mut panel, &mut session);
         assert_eq!(panel.top, near_reset, "held");
@@ -637,6 +662,15 @@ mod tests {
         frame(&mut context, &mut panel, &mut session);
         frame(&mut context, &mut panel, &mut session);
         assert!((0xBF00..=0xC000).contains(&panel.top), "${:04X}", panel.top);
+
+        // Paused (a step), the view follows also with the mouse over it.
+        session.pause();
+        context.io_mut().add_mouse_pos_event([200.0, 200.0]);
+        frame(&mut context, &mut panel, &mut session);
+        jump(&mut session, 0xA000);
+        frame(&mut context, &mut panel, &mut session);
+        assert!((0x9F00..=0xA000).contains(&panel.top), "${:04X}", panel.top);
+        assert!(panel.follow_pc);
     }
 
     #[test]

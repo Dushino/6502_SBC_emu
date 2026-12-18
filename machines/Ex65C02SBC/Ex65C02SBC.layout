@@ -2,7 +2,7 @@
 [sbc-emu][window]
 x=209
 y=140
-width=1378
+width=1568
 height=860
 maximized=0
 vga_scale=2
@@ -10,6 +10,7 @@ vga_scale_config=3
 [sbc-emu][options]
 open.registers=1
 open.disassembly=1
+open.source=0
 open.memory=1
 open.stack=1
 open.breakpoints=1
@@ -21,11 +22,16 @@ open.vga=1
 open.acia 8100=1
 open.via 8000=1
 open.mbank=1
-max_speed=0
+speed=1
+run_after_start=0
 disassembly.follow_pc=0
+disassembly.source=1
 disassembly.top=$9EE7
 disassembly.cursor=$9F0A
 disassembly.goto=KBD_GET
+source.follow_pc=1
+source.file=
+source.top=1
 memory.view=0
 memory.top=$0000
 memory.goto=
@@ -49,46 +55,46 @@ event.GeneratorError=message=1 stop=1
 event.GeneratorDrivesOutput=message=1 stop=0
 
 [Window][messages]
-Pos=9,608
-Size=1360,214
+Pos=9,613
+Size=1550,208
 Collapsed=0
 DockId=0x00000002,0
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][acia 8100]
-Pos=9,608
-Size=1360,214
+Pos=9,613
+Size=1550,208
 Collapsed=0
 DockId=0x00000002,1
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][via 8000]
-Pos=9,608
-Size=1360,214
+Pos=9,613
+Size=1550,208
 Collapsed=0
 DockId=0x00000002,2
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][mbank]
-Pos=9,608
-Size=1360,214
+Pos=9,613
+Size=1550,208
 Collapsed=0
 DockId=0x00000002,3
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][trace]
-Pos=9,608
-Size=1360,214
+Pos=9,613
+Size=1550,208
 Collapsed=0
 DockId=0x00000002,4
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][breakpoints]
-Pos=9,608
-Size=1360,214
+Pos=9,613
+Size=1550,208
 Collapsed=0
 DockId=0x00000002,5
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][analyzer]
 Collapsed=0
@@ -100,44 +106,44 @@ DockId=0x00000002
 
 [Window][stack]
 Pos=9,358
-Size=277,248
+Size=277,253
 Collapsed=0
 DockId=0x00000006,0
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][registers]
-Pos=9,60
-Size=277,296
+Pos=9,62
+Size=277,294
 Collapsed=0
 DockId=0x00000005,0
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][vga]
-Pos=713,60
-Size=656,546
+Pos=903,62
+Size=656,549
 Collapsed=0
 DockId=0x00000008,0
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][memory]
-Pos=713,60
-Size=656,546
+Pos=903,62
+Size=656,549
 Collapsed=0
 DockId=0x00000008,1
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][disassembly]
-Pos=288,60
-Size=423,546
+Pos=288,62
+Size=613,549
 Collapsed=0
 DockId=0x00000007,0
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][Debug##Default]
 Pos=60,60
 Size=400,400
 Collapsed=0
-LastUsed=20261217
+LastUsed=20261218
 
 [Window][Font]
 ViewportPos=1287,604
@@ -147,27 +153,31 @@ Collapsed=0
 LastUsed=20261217
 
 [Table][0x80B983B5,4]
-RefScale=14
-LastUsed=20261217
+RefScale=16
+Column 0  Width=154 ID=0x4FCC24C2
+Column 1  Width=225 ID=0x6398AE1F
+Column 2  Weight=1.0000 ID=0xA5F9976D
+Column 3  Width=84 ID=0x068E7892
+LastUsed=20261218
 
 [Table][0xB0106225,6]
-RefScale=14
-Column 0  Width=107 ID=0x4FCC24C2
-Column 1  Width=38 ID=0x53CE51C7
-Column 2  Width=161 ID=0x6398AE1F
-Column 3  Width=96 ID=0x7177C99B
-Column 4  Width=75 ID=0x08F8C603
+RefScale=16
+Column 0  Width=122 ID=0x4FCC24C2
+Column 1  Width=43 ID=0x53CE51C7
+Column 2  Width=184 ID=0x6398AE1F
+Column 3  Width=109 ID=0x7177C99B
+Column 4  Width=85 ID=0x08F8C603
 Column 5  Weight=1.0000 ID=0x54B805DE
-LastUsed=20261217
+LastUsed=20261218
 
 [Docking][Data]
-DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=218,200 Size=1360,762 Split=Y
-  DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,546 Split=X
+DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=218,202 Size=1550,759 Split=Y
+  DockNode      ID=0x00000001 Parent=0x52BE8703 SizeRef=1264,549 Split=X
     DockNode    ID=0x00000003 Parent=0x00000001 SizeRef=277,507 Split=Y
-      DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,296 Selected=0x3E5464B1
-      DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,248 Selected=0xBF1A71F8
+      DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=277,294 Selected=0x3E5464B1
+      DockNode  ID=0x00000006 Parent=0x00000003 SizeRef=277,253 Selected=0xBF1A71F8
     DockNode    ID=0x00000004 Parent=0x00000001 SizeRef=985,507 Split=X
       DockNode  ID=0x00000007 Parent=0x00000004 SizeRef=844,507 CentralNode=1 Selected=0x0C95BDFC
       DockNode  ID=0x00000008 Parent=0x00000004 SizeRef=656,507 Selected=0xDCD57E10
-  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,214 Selected=0x71431E2B
+  DockNode      ID=0x00000002 Parent=0x52BE8703 SizeRef=1264,208 Selected=0x71431E2B
 

@@ -1475,3 +1475,39 @@ fn debug_files_of_the_configuration_and_the_command_line() {
         Ok(true)
     );
 }
+
+#[test]
+fn the_symbols_of_a_machine_give_source_lines() {
+    use crate::debugger::{Location, Resolve};
+    let mut files = g3_files();
+    let config = G3.replace(
+        "LABELS ../bios/bios.lbl",
+        "LABELS ../bios/bios.lbl\nDEBUGINFO ../bios/bios.dbg",
+    );
+    files.add(CONFIG_FILE, config.as_str());
+    // Line 4 at $8400, line 9 in two places.
+    let debug = DEBUG_FILE.replace(
+        "line\tid=0,file=0,line=4,span=0\n",
+        "line\tid=0,file=0,line=4,span=0\nline\tid=1,file=0,line=9,span=1+2\n",
+    ) + "span\tid=1,seg=0,start=1,size=1\nspan\tid=2,seg=0,start=2,size=1\n";
+    files.add("/machines/../bios/bios.dbg", debug.as_str());
+    let setup = power_on(&options(), &files, &NoSerialPorts).unwrap();
+    let symbols = setup.symbols();
+    assert_eq!(symbols.label("main"), Some(0x8400));
+    assert_eq!(symbols.line("main.s", 4), [0x8400]);
+    assert_eq!(symbols.line("main.s", 9), [0x8401, 0x8402]);
+    assert_eq!(symbols.line("main.s", 5), Vec::<u16>::new());
+    assert_eq!(
+        symbols.line_with_code("main.s", 5),
+        Some(("main.s".to_string(), 9))
+    );
+    assert_eq!(symbols.line_with_code("main.s", 10), None);
+    assert_eq!(symbols.line_with_code("other.s", 1), None);
+    let source = Location::Source {
+        file: "main.s".to_string(),
+        line: 9,
+    };
+    assert_eq!(source.addresses(&symbols), [0x8401, 0x8402]);
+    let starts = line_starts(&setup.debug_infos);
+    assert!(starts.contains(0x8400) && starts.contains(0x8402) && !starts.contains(0x8403));
+}

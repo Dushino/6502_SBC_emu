@@ -10,9 +10,8 @@ use std::fmt;
 
 use crate::address::AddressRange;
 use crate::bus::Bus;
-use crate::formats::Labels;
 
-use super::location::Location;
+use super::location::{Location, Resolve};
 
 /// Identifies a breakpoint; stays the same while the breakpoint exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -30,8 +29,16 @@ pub struct Breakpoint {
     pub bank: Option<u8>,
     /// A disabled breakpoint does not stop the program.
     pub enabled: bool,
-    /// The address; `None` while the label is not known.
-    pub address: Option<u16>,
+    /// Its addresses: one, or one for each place of the code of a source
+    /// line; none while the label is not known or the line has no code.
+    pub addresses: Vec<u16>,
+}
+
+impl Breakpoint {
+    /// Its first address; `None` while it has none.
+    pub fn address(&self) -> Option<u16> {
+        self.addresses.first().copied()
+    }
 }
 
 /// Why a breakpoint or watchpoint could not be added.
@@ -64,6 +71,11 @@ pub enum PointError {
     },
     /// The same breakpoint or watchpoint exists already.
     Duplicate,
+    /// The source line and the lines after it in its file have no code,
+    /// or no debug file has the file.
+    NoCode(String),
+    /// A source line is no address of data (for a watchpoint).
+    SourceLine(String),
 }
 
 impl fmt::Display for PointError {
@@ -93,17 +105,30 @@ impl fmt::Display for PointError {
                 )
             }
             PointError::Duplicate => write!(f, "the same one exists already"),
+            PointError::NoCode(line) => write!(
+                f,
+                "`{line}` has no code (nor any line after it), or no debug file has the file"
+            ),
+            PointError::SourceLine(line) => {
+                write!(f, "`{line}` is a source line, not an address of data")
+            }
         }
     }
 }
 
 impl std::error::Error for PointError {}
 
-/// Resolves a location to an address; an unknown label is an error.
-pub(super) fn resolve(location: &Location, labels: &Labels) -> Result<u16, PointError> {
-    location.resolve(labels).ok_or_else(|| match location {
+/// Resolves a location to an address; an unknown label is an error, and
+/// so is a source line (watchpoints are on data).
+pub(super) fn resolve(location: &Location, symbols: &dyn Resolve) -> Result<u16, PointError> {
+    if location.is_source() {
+        return Err(PointError::SourceLine(location.to_string()));
+    }
+    location.resolve(symbols).ok_or_else(|| match location {
         Location::Label { name, .. } => PointError::UnknownLabel(name.clone()),
-        Location::Address(_) => unreachable!("an address always resolves"),
+        Location::Address(_) | Location::Source { .. } => {
+            unreachable!("an address always resolves")
+        }
     })
 }
 
@@ -150,12 +175,34 @@ impl Breakpoints {
         &mut self,
         location: Location,
         bank: Option<u8>,
-        labels: &Labels,
+        symbols: &dyn Resolve,
         bus: &Bus,
     ) -> Result<BreakpointId, PointError> {
-        let address = resolve(&location, labels)?;
-        let single = AddressRange::new(address, address).expect("one address");
-        check_bank(bank, single, bus)?;
+        // A source line: the file as the debug file names it, and the line
+        // itself or the next one with code.
+        let location = match location {
+            Location::Source { file, line } => {
+                let (file, line) = symbols
+                    .line_with_code(&file, line)
+                    .ok_or_else(|| PointError::NoCode(format!("{file}:{line}")))?;
+                Location::Source { file, line }
+            }
+            other => other,
+        };
+        let addresses = match &location {
+            Location::Source { .. } => location.addresses(symbols),
+            _ => {
+                let address = location.resolve(symbols).ok_or_else(|| match &location {
+                    Location::Label { name, .. } => PointError::UnknownLabel(name.clone()),
+                    _ => unreachable!("an address always resolves"),
+                })?;
+                vec![address]
+            }
+        };
+        for &address in &addresses {
+            let single = AddressRange::new(address, address).expect("one address");
+            check_bank(bank, single, bus)?;
+        }
         if self
             .list
             .iter()
@@ -170,7 +217,7 @@ impl Breakpoints {
             location,
             bank,
             enabled: true,
-            address: Some(address),
+            addresses,
         });
         Ok(id)
     }
@@ -198,11 +245,11 @@ impl Breakpoints {
     /// changed. Returns the breakpoints whose label is no longer known;
     /// they stay in the list but do not stop the program until their label
     /// comes back.
-    pub fn resolve(&mut self, labels: &Labels) -> Vec<BreakpointId> {
+    pub fn resolve(&mut self, symbols: &dyn Resolve) -> Vec<BreakpointId> {
         let mut lost = Vec::new();
         for breakpoint in &mut self.list {
-            breakpoint.address = breakpoint.location.resolve(labels);
-            if breakpoint.address.is_none() {
+            breakpoint.addresses = breakpoint.location.addresses(symbols);
+            if breakpoint.addresses.is_empty() {
                 lost.push(breakpoint.id);
             }
         }
@@ -233,7 +280,7 @@ impl Breakpoints {
     pub fn at(&self, address: u16) -> impl Iterator<Item = &Breakpoint> {
         self.list
             .iter()
-            .filter(move |breakpoint| breakpoint.address == Some(address))
+            .filter(move |breakpoint| breakpoint.addresses.contains(&address))
     }
 
     /// The first enabled breakpoint that stops the program before the
@@ -243,7 +290,7 @@ impl Breakpoints {
             .iter()
             .find(|breakpoint| {
                 breakpoint.enabled
-                    && breakpoint.address == Some(address)
+                    && breakpoint.addresses.contains(&address)
                     && bank_matches(breakpoint.bank, address, bus)
             })
             .map(|breakpoint| breakpoint.id)
@@ -266,6 +313,7 @@ pub(super) fn bank_matches(bank: Option<u8>, address: u16, bus: &Bus) -> bool {
 mod tests {
     use super::*;
     use crate::bus::BusBuilder;
+    use crate::formats::Labels;
     use crate::test_support::range;
 
     /// 4 banks of 16 KiB at `$0000-$3FFF`, RAM above.
@@ -306,7 +354,7 @@ mod tests {
             .unwrap();
         let second = list.add(label("_VGA_INIT"), None, &labels(), &bus).unwrap();
         assert_eq!(list.len(), 2);
-        assert_eq!(list.get(second).unwrap().address, Some(0x84A5));
+        assert_eq!(list.get(second).unwrap().address(), Some(0x84A5));
         assert!(list.get(second).unwrap().enabled);
         assert_eq!(list.hit(0x84A5, &bus), Some(second));
         assert_eq!(list.hit(0x84A6, &bus), None);
@@ -405,13 +453,17 @@ mod tests {
         let mut rebuilt = Labels::new();
         rebuilt.add("_VGA_INIT", 0x84B0);
         assert_eq!(list.resolve(&rebuilt), [lost]);
-        assert_eq!(list.get(moved).unwrap().address, Some(0x84B0));
-        assert_eq!(list.get(lost).unwrap().address, None);
-        assert_eq!(list.get(fixed).unwrap().address, Some(0x8400));
+        assert_eq!(list.get(moved).unwrap().address(), Some(0x84B0));
+        assert_eq!(list.get(lost).unwrap().address(), None);
+        assert_eq!(list.get(fixed).unwrap().address(), Some(0x8400));
         assert_eq!(list.hit(0x0400, &bus), None, "a lost label never stops");
         assert_eq!(list.hit(0x84B0, &bus), Some(moved));
 
         assert_eq!(list.resolve(&labels()), []);
-        assert_eq!(list.get(lost).unwrap().address, Some(0x0400), "back again");
+        assert_eq!(
+            list.get(lost).unwrap().address(),
+            Some(0x0400),
+            "back again"
+        );
     }
 }

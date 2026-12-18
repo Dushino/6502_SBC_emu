@@ -143,6 +143,8 @@ pub fn describe_command(command: Command, speed: Speed, labels: &Labels) -> Stri
         Command::StepInto => "Stepping into".to_string(),
         Command::StepOver => "Stepping over".to_string(),
         Command::StepOut => "Stepping out".to_string(),
+        Command::StepLine => "Stepping a source line".to_string(),
+        Command::StepOverLine => "Stepping over a source line".to_string(),
         Command::RunTo { address, .. } => {
             format!("Running to {}", format_address(address, labels))
         }

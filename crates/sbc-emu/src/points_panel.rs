@@ -6,8 +6,8 @@
 
 use dear_imgui_rs::{TableColumnFlags, TableFlags, TreeNodeFlags, Ui, WindowKey};
 use sbc_core::debugger::{
-    Breakpoint, BreakpointId, Edge, PinPoint, PinPointId, WatchKind, Watchpoint, WatchpointId,
-    parse_location,
+    Breakpoint, BreakpointId, Edge, Location, PinPoint, PinPointId, WatchKind, Watchpoint,
+    WatchpointId, parse_location,
 };
 
 use crate::label_field::LabelField;
@@ -38,17 +38,33 @@ fn bank_text(bank: Option<u8>) -> String {
     bank.map_or("any".to_string(), |bank| bank.to_string())
 }
 
-/// A breakpoint for the list: location, bank, address.
+/// A breakpoint for the list: location (a source line with the last part
+/// of its file name, `bios.s:42`), bank, addresses.
 pub fn breakpoint_cells(breakpoint: &Breakpoint) -> [String; 3] {
-    [
-        breakpoint.location.to_string(),
-        bank_text(breakpoint.bank),
+    let location = match &breakpoint.location {
+        Location::Source { file, line } => {
+            let name = std::path::Path::new(file)
+                .file_name()
+                .map_or_else(|| file.clone(), |name| name.to_string_lossy().into_owned());
+            format!("{name}:{line}")
+        }
+        other => other.to_string(),
+    };
+    let addresses = if breakpoint.addresses.is_empty() {
+        if breakpoint.location.is_source() {
+            "no code".to_string()
+        } else {
+            "label unknown".to_string()
+        }
+    } else {
         breakpoint
-            .address
-            .map_or("label unknown".to_string(), |address| {
-                format!("${address:04X}")
-            }),
-    ]
+            .addresses
+            .iter()
+            .map(|address| format!("${address:04X}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    [location, bank_text(breakpoint.bank), addresses]
 }
 
 /// A watchpoint for the list: where (as entered), kind, bank, addresses.

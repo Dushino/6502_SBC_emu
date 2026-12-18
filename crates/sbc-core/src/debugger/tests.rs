@@ -1224,7 +1224,7 @@ fn power_cycle_keeps_points_and_finds_labels_again() {
     assert!(debugger.trace().is_empty());
     assert_eq!(debugger.stopwatch().elapsed(7), 7);
     assert_eq!(
-        debugger.breakpoints().get(breakpoint).unwrap().address,
+        debugger.breakpoints().get(breakpoint).unwrap().address(),
         Some(0x0221)
     );
 }
@@ -1391,4 +1391,88 @@ fn pin_points_are_checked_when_added_and_after_a_power_cycle() {
     assert_eq!(points.get(id).unwrap().index, None);
     assert!(points.watches().is_empty());
     assert_eq!(points.resolve(machine.bus()), Vec::<PinPointId>::new());
+}
+
+// ---------------------------------------------------------------------------
+// Stepping by source lines
+
+/// The source lines of [`PROGRAM`]: `CLI`; `LDA #$01` with `JSR sub`;
+/// `LDA #$02`; `BRA`; in `sub` `INX` with `JSR sub2`, and `INX` with
+/// `RTS`; the handler. `sub2` has no source lines.
+fn with_lines() -> Debugger {
+    let mut debugger = Debugger::new();
+    debugger.set_line_starts(LineStarts::new([
+        0x0200, 0x0201, 0x0206, 0x0208, 0x0210, 0x0214, 0x0300,
+    ]));
+    debugger
+}
+
+#[test]
+fn step_line_goes_into_calls_and_through_code_without_lines() {
+    let mut machine = program();
+    let mut debugger = with_lines();
+    step_into(&mut debugger, &mut machine, 1);
+    assert_eq!(pc(&machine), 0x0201);
+    let report = finish(&mut debugger, &mut machine, Command::StepLine);
+    assert_eq!(report.stop, Some(Stop::Done));
+    assert_eq!(pc(&machine), 0x0210, "the first line of the subroutine");
+    // `sub2` has no lines: it runs through, to the next line of `sub`.
+    finish(&mut debugger, &mut machine, Command::StepLine);
+    assert_eq!(pc(&machine), 0x0214);
+    assert_eq!(machine.cpu().registers().y, 1, "sub2 ran");
+    // The last line of `sub` returns into the middle of a line of the
+    // caller: on to the next line there.
+    finish(&mut debugger, &mut machine, Command::StepLine);
+    assert_eq!(pc(&machine), 0x0206);
+}
+
+#[test]
+fn step_over_line_executes_calls_and_interrupts_as_a_whole() {
+    let mut machine = program();
+    let mut debugger = with_lines();
+    step_into(&mut debugger, &mut machine, 1);
+    let report = finish(&mut debugger, &mut machine, Command::StepOverLine);
+    assert_eq!(report.stop, Some(Stop::Done));
+    assert_eq!(pc(&machine), 0x0206, "the whole line with its call");
+    let registers = machine.cpu().registers();
+    assert_eq!((registers.a, registers.x, registers.y), (1, 2, 1));
+
+    // An interrupt before the first instruction of the line: the handler
+    // runs as a whole, then the line.
+    machine.trigger_nmi();
+    let report = finish(&mut debugger, &mut machine, Command::StepOverLine);
+    assert_eq!(report.stop, Some(Stop::Done));
+    assert_eq!(pc(&machine), 0x0208);
+    assert_eq!(machine.bus().peek(0x0010), 1, "the handler ran");
+    assert_eq!(machine.cpu().registers().a, 2, "and the line");
+}
+
+#[test]
+fn step_line_enters_a_handler_with_lines_and_a_breakpoint_stops_it() {
+    let mut machine = program();
+    let mut debugger = with_lines();
+    step_into(&mut debugger, &mut machine, 1);
+    machine.trigger_nmi();
+    finish(&mut debugger, &mut machine, Command::StepLine);
+    assert_eq!(pc(&machine), 0x0300, "into the handler");
+
+    let mut machine = program();
+    let mut debugger = with_lines();
+    step_into(&mut debugger, &mut machine, 1);
+    let labels = Labels::new();
+    debugger
+        .breakpoints_mut()
+        .add(Location::Address(0x0211), None, &labels, machine.bus())
+        .unwrap();
+    let report = finish(&mut debugger, &mut machine, Command::StepLine);
+    assert_eq!(pc(&machine), 0x0210);
+    assert_eq!(report.stop, Some(Stop::Done));
+    let report = finish(&mut debugger, &mut machine, Command::StepOverLine);
+    assert!(matches!(
+        report.stop,
+        Some(Stop::Breakpoint {
+            address: 0x0211,
+            ..
+        })
+    ));
 }

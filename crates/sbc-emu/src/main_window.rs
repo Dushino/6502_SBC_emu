@@ -43,7 +43,7 @@ use crate::points_panel::PointsPanel;
 use crate::registers_panel::RegistersPanel;
 use crate::session::{PowerCycleError, Session, StatusLine};
 use crate::setup_dialog::{SetupAction, SetupDialog};
-use crate::source_panel::SourcePanel;
+use crate::source_panel::{SourcePanel, run_to_line};
 use crate::stack_panel::StackPanel;
 use crate::status::StatusDisplay;
 use crate::theme::{Scheme, SchemeChoice};
@@ -355,6 +355,22 @@ impl MainWindow {
                 Control::PowerCycle => unsafe { self.power_cycle(gl, now) },
                 Control::Configuration => self.config_window.open(),
                 Control::OpenConfiguration => self.open_configuration(),
+                // With the focus in the panel Source, on source lines.
+                Control::RunToCursor if self.panels.source.has_focus() => {
+                    if let Some(line) = self.panels.source.cursor() {
+                        run_to_line(&mut self.session, line, now);
+                    }
+                }
+                Control::ToggleBreakpoint if self.panels.source.has_focus() => {
+                    if let Some(line) = self.panels.source.cursor() {
+                        self.session.toggle_source_breakpoint(line);
+                    }
+                }
+                Control::StepInto | Control::StepOver
+                    if self.panels.source.has_focus() && !self.session.is_running() =>
+                {
+                    self.session.step_line(control == Control::StepOver, now);
+                }
                 Control::RunToCursor => {
                     if let Some(address) = cursor {
                         self.session.run_to(address, now);
@@ -1061,7 +1077,7 @@ impl MainWindow {
         // SAFETY: guaranteed by the caller.
         unsafe { self.peripherals.draw_vga(ui, gl, session) };
         panels.memory.draw(ui, session);
-        panels.source.draw(ui, session);
+        panels.source.draw(ui, session, now);
         match panels.disassembly.draw(ui, session, now) {
             Some(Request::RunToCursor) => controls.push(Control::RunToCursor),
             Some(Request::ToggleBreakpoint) => controls.push(Control::ToggleBreakpoint),

@@ -656,3 +656,183 @@ fn the_source_panel_follows_the_pc_and_the_disassembly_shows_source_lines() {
     robot.click_tab("Source");
     robot.expect(&["`g3test.s` changed since the program was built"]);
 }
+
+#[test]
+fn stepping_over_follows_the_pc_with_the_mouse_over_the_disassembly() {
+    let mut robot = Robot::start(core_data("g3/g3.cfg"));
+    robot.key(Key::F6);
+    // The PC at the loop that clears the screen: 32 instructions in a row.
+    let clear = robot.session().labels().address_of("@clear").unwrap();
+    let mut registers = robot.session().machine().cpu().registers();
+    registers.pc = clear;
+    robot.window.session.set_registers(registers);
+    robot.frames(2);
+    let shown = robot.window.panels.disassembly.shown().to_vec();
+    assert!(shown.iter().any(|(address, _)| *address == clear));
+
+    // The mouse rests over the disassembly while F10 steps on.
+    let [x, y] = shown[shown.len() / 2].1;
+    robot.move_to([x + 40.0, y + 4.0]);
+    for step in 0..40 {
+        robot.key(Key::F10);
+        let pc = robot.session().machine().cpu().registers().pc;
+        let shown = robot.window.panels.disassembly.shown();
+        assert!(
+            shown.iter().any(|(address, _)| *address == pc),
+            "step {step}: the PC ${pc:04X} is not shown"
+        );
+        assert!(robot.window.panels.disassembly.follows(), "step {step}");
+    }
+}
+
+#[test]
+fn a_touch_of_the_wheel_does_not_switch_follow_pc_off() {
+    let mut robot = Robot::start(core_data("g3/g3.cfg"));
+    robot.key(Key::F6);
+    let shown = robot.window.panels.disassembly.shown().to_vec();
+    let [x, y] = shown[shown.len() / 2].1;
+    let over = [x + 40.0, y + 4.0];
+    let top = shown[0].0;
+
+    // A touchpad or a smooth wheel gives parts of a notch: they add up.
+    robot.scroll_at(over, -0.1);
+    assert!(robot.window.panels.disassembly.follows(), "no line moved");
+    assert_eq!(robot.window.panels.disassembly.shown()[0].0, top);
+    for _ in 0..4 {
+        robot.scroll_at(over, -0.1);
+    }
+    // Half a notch: 1.5 lines, one of them scrolled.
+    assert!(!robot.window.panels.disassembly.follows(), "scrolled");
+    assert_ne!(robot.window.panels.disassembly.shown()[0].0, top);
+}
+
+/// The number of the line of the test ROM's source that is `text` (without
+/// its spaces).
+fn g3test_line(temp: &TempDir, text: &str) -> u32 {
+    let source = std::fs::read_to_string(temp.path().join("g3test.s")).unwrap();
+    let squeeze = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    source
+        .lines()
+        .position(|line| squeeze(line) == text)
+        .unwrap_or_else(|| panic!("`{text}` is not a line")) as u32
+        + 1
+}
+
+#[test]
+fn source_lines_take_breakpoints_and_f11_f10_step_by_lines() {
+    use crate::source_files::SourceRef;
+    use sbc_core::debugger::Location;
+    let temp = TempDir::new("source-steps");
+    g3test_debug_copy(&temp);
+    let config = ports_copy(&temp, "ports.cfg", "DEBUGINFO g3test.dbg");
+    let mut robot = Robot::start(&config);
+    robot.key(Key::F6);
+    robot.click_tab("Source");
+    let at = |line: u32| SourceRef { file: 0, line };
+    let address = |robot: &Robot, line: u32| robot.session().source_address(at(line)).unwrap();
+    let pc = |robot: &Robot| robot.session().machine().cpu().registers().pc;
+
+    // The PC at `jsr put_char`, interrupts masked (one is pending); a
+    // click on its line gives the panel the focus.
+    let call = g3test_line(&temp, "jsr put_char");
+    let mut registers = robot.session().machine().cpu().registers();
+    registers.pc = address(&robot, call);
+    registers.p |= 0x04;
+    robot.window.session.set_registers(registers);
+    robot.frames(2);
+    let text = robot.find(&format!("{call}  {:04X}", address(&robot, call)));
+    robot.click_at(text.middle());
+    assert!(robot.window.panels.source.has_focus());
+
+    // F11 into the subroutine, F10 to its next line.
+    robot.key(Key::F11);
+    let first = g3test_line(&temp, "ldx CURSOR");
+    assert_eq!(pc(&robot), address(&robot, first), "into put_char");
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), address(&robot, first + 1));
+
+    // F10 over the call: the next line of the caller.
+    let mut registers = robot.session().machine().cpu().registers();
+    registers.pc = address(&robot, call);
+    robot.window.session.set_registers(registers);
+    robot.frames(2);
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), address(&robot, call + 1), "jsr acia_write");
+
+    // F9 on a comment: the breakpoint goes to the next line with code.
+    let comment = g3test_line(&temp, "; Puts A on screen row 1 at the cursor.");
+    robot.window.panels.source.select(at(comment));
+    robot.key(Key::F9);
+    let breakpoints: Vec<Location> = robot
+        .session()
+        .debugger()
+        .breakpoints()
+        .iter()
+        .map(|breakpoint| breakpoint.location.clone())
+        .collect();
+    assert_eq!(
+        breakpoints,
+        [Location::Source {
+            file: "g3test.s".to_string(),
+            line: first
+        }]
+    );
+    robot.key(Key::F9);
+    assert!(
+        robot.session().debugger().breakpoints().is_empty(),
+        "F9 again removes it"
+    );
+
+    // A breakpoint in the interrupt handler stops the program there; the
+    // panel Breakpoints shows the line.
+    let handler = g3test_line(&temp, "irq: pha");
+    robot.window.panels.source.select(at(handler));
+    robot.key(Key::F9);
+    let mut registers = robot.session().machine().cpu().registers();
+    registers.p &= !0x04;
+    robot.window.session.set_registers(registers);
+    robot.key(Key::F5);
+    robot.wait(Duration::from_millis(30));
+    assert!(!robot.session().is_running());
+    assert_eq!(pc(&robot), address(&robot, handler));
+    robot.click_tab("Breakpoints");
+    robot.expect(&[&format!("g3test.s:{handler}")]);
+
+    // Rebuilt without code on that line: the breakpoint stays but does not
+    // stop, and the messages say so.
+    let debug = std::fs::read_to_string(temp.path().join("g3test.dbg")).unwrap();
+    let without: String = debug
+        .lines()
+        .filter(|record| {
+            !(record.starts_with("line\t") && record.contains(&format!(",line={handler},")))
+        })
+        .map(|record| format!("{record}\n"))
+        .collect();
+    std::fs::write(temp.path().join("g3test.dbg"), without).unwrap();
+    robot.click("Machine");
+    robot.click("Power cycle");
+    let breakpoint = robot
+        .session()
+        .debugger()
+        .breakpoints()
+        .iter()
+        .next()
+        .unwrap()
+        .clone();
+    assert!(breakpoint.addresses.is_empty());
+    robot.click_tab("Breakpoints");
+    robot.expect(&["no code"]);
+    robot.click_tab("Messages");
+    robot.expect(&[&format!(
+        "breakpoint at `g3test.s:{handler}` does not stop: the line has no code now"
+    )]);
+
+    // Ctrl+F10 in the panel runs to the selected line.
+    let ifr = g3test_line(&temp, "lda VIA_IFR");
+    robot.click_tab("Source");
+    robot.window.panels.source.select(at(ifr));
+    robot.key_with(&[Key::ModCtrl], Key::F10);
+    robot.wait(Duration::from_millis(30));
+    assert!(!robot.session().is_running());
+    assert_eq!(pc(&robot), address(&robot, ifr), "run to the line");
+}

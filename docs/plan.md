@@ -91,7 +91,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 45 | New, open and save-as configuration; start without a configuration; run after start | A9 | done (manual check UI-21 not run yet) |
 | 46 | Configuration window: preview of keypads and displays | A9 | done |
 | 47 | Source-level debugging, part 1: the debug file of ld65 and the panel *Source* | A3, A8, A9 | done (manual check UI-22 not run yet) |
-| 48 | Source-level debugging, part 2: breakpoints on source lines, stepping by lines | A8, A9 | planned |
+| 48 | Source-level debugging, part 2: breakpoints on source lines, stepping by lines | A8, A9 | done (manual check UI-22 steps 4-5 not run yet) |
 | 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
@@ -1016,11 +1016,35 @@ machine its `DEBUGINFO`. Checked with the real BIOS (`bios.s` of `zapc`).
 
 ### Step 48: Source-level debugging, part 2: breakpoints on source lines, stepping by lines
 
-A breakpoint on a source line (the margin of the panel *Source*, F9 on the
-line), kept as file and line, found again after a rebuild and a power cycle
-(as breakpoints on labels) and kept in the debug setup; F11 and F10 step by
-source lines while the panel *Source* has the focus (into and over calls).
-To be detailed before the step.
+Decided by the author (2026-12-18):
+
+- A breakpoint on a source line is set as in the disassembly: a click on
+  the left margin, a double click, F9 on the selected line while the panel
+  *Source* has the focus; the menu of a line offers *Toggle breakpoint*,
+  *Run to cursor* (Ctrl+F10) and *Set PC here*.
+- A line without code takes the breakpoint to the next line that has code.
+- A line whose code lies in several places stops at each of them.
+- F11 and F10 with the focus in the panel *Source* step by source lines:
+  the machine runs until the PC reaches the start of another source line;
+  code without source lines is run through; F10 executes calls and
+  interrupts as a whole; breakpoints stop it, F6 pauses it; Shift+F11 steps
+  out of the subroutine as before.
+- The panel *Breakpoints* shows such a breakpoint as `bios.s:42` with its
+  address, and its field takes `bios.s:42` too; the debug setup keeps
+  `breakpoint=./src/bios.s:42`; a line that has no code after a rebuild
+  and a power cycle keeps its breakpoint, which does not stop, and the
+  messages say so (as for a label that is gone).
+
+Done: `Location::Source` with `Resolve` (`Labels`, `config::Symbols`),
+`Breakpoint::addresses` (one per place of a line), `PointError::NoCode`
+and `SourceLine` (a source line is no address of data for a watchpoint),
+`LineStarts`, `Command::StepLine` and `StepOverLine`; in the session
+`toggle_source_breakpoint`, `source_marker`, `step_line`, the messages of
+breakpoints lost by a power cycle (also for labels, which only the list
+showed before); the panel *Source* with its margin, menu and focus. Found
+on the way and fixed (todo.md): the disassembly did not follow the PC
+while the mouse rested over it during steps, and a touch of the wheel
+switched *Follow PC* off.
 
 ### Step 49: Source-level debugging, part 3: the `.zap` source of `zapc`
 

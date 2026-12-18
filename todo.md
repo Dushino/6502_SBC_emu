@@ -20,7 +20,8 @@ Every new bug or requirement is written here first and only then worked on.
       adapter, the forms of the keypad and display) by the author
 - [ ] Manual check UI-21 steps 1-4 (another machine on the desktop, the start without a
       configuration, run after start) by the author
-- [ ] Manual check UI-22 steps 1-3 (the panel *Source* with the real BIOS) by the author
+- [ ] Manual check UI-22 steps 1-5 (the panel *Source*, breakpoints and steps on lines with
+      the real BIOS) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
@@ -36,8 +37,8 @@ Every new bug or requirement is written here first and only then worked on.
       as labels; F11 and F10 step by source lines while the panel *Source* has the focus;
       breakpoints on lines kept as file and line, found again after a rebuild and a power
       cycle and kept in the debug setup; a note when a source file is newer than the build.
-      Plan step 47 (the debug file, the panel *Source*, the source lines in the disassembly)
-      is done; steps 48 and 49 are left
+      Plan steps 47 (the debug file, the panel *Source*, the source lines in the disassembly)
+      and 48 (breakpoints on lines, stepping by lines) are done; step 49 is left
 
 ## Environment
 
@@ -61,6 +62,15 @@ _None open._
 
 ## Done
 
+- [x] Bug (author, 2026-12-18): stepping with F10 with *Follow PC* on in the disassembly has two
+      problems: after the current place of the program leaves the window of the disassembly,
+      the window is not scrolled to follow the PC; and sometimes *Follow PC* is switched off.
+      Found: the view held still while the mouse was over the panel, also when a step (not
+      the running program) moved the PC; and every touch of the mouse wheel (a touchpad or a
+      smooth wheel sends parts of a notch) switched *Follow PC* off, also when it scrolled
+      no line. Fixed: the mouse holds the view only while the program runs; parts of a notch
+      add up, and only a whole line scrolled switches *Follow PC* off (also in the panel
+      *Source*)
 - [x] Requirement (author, 2026-12-18): a preview in the configuration window of how a
       keypad and a seven-segment display will look (the keycaps in their layout, the digits
       with their groups and colour), before *Save and power cycle*. Left out of plan step 44

@@ -37,7 +37,7 @@ pub use analyzer::{Analyzer, Capture};
 pub use breakpoints::{Breakpoint, BreakpointId, Breakpoints, PointError};
 pub use disasm::{Instruction, disassemble, disassemble_around, disassemble_from};
 pub use events::{Detail, Event, EventSetting, EventSettings, Message, Messages};
-pub use location::{Location, parse_location};
+pub use location::{Location, Resolve, parse_location};
 pub use pins::{Edge, PinPoint, PinPointError, PinPointId, PinPoints};
 pub use stopwatch::Stopwatch;
 pub use trace::{Trace, TraceEntry, TraceKind};
@@ -45,7 +45,7 @@ pub use watchpoints::{WatchKind, Watchpoint, WatchpointId, Watchpoints};
 
 use crate::bus::{Access, AccessKind, Bus, BusEvent, BusEventKind, DeviceWarningKind, ItemId};
 use crate::cpu::{Halt, Mnemonic, NextStep, Step};
-use crate::formats::Labels;
+
 use crate::generator::{GeneratorEvent, GeneratorEventKind};
 use crate::machine::{EventKind, Machine, PinEdge};
 
@@ -66,6 +66,13 @@ pub enum Command {
     /// (`RTS` or `RTI`); calls and interrupts made meanwhile are executed
     /// as a whole.
     StepOut,
+    /// Run until the PC reaches the start of a source line (of the debug
+    /// files, see [`Debugger::set_line_starts`]): one line of the source,
+    /// into calls and interrupts. Code without source lines is run through.
+    StepLine,
+    /// Like [`Command::StepLine`], but calls (`JSR`, `BRK`) and interrupts
+    /// made meanwhile are executed as a whole.
+    StepOverLine,
     /// Run until the instruction at `address` is about to be executed (in
     /// the `MBANK` window: while `bank` is selected, if given).
     RunTo {
@@ -179,6 +186,39 @@ enum Goal {
     },
     /// The instruction at `address` is about to be executed.
     Address { address: u16, bank: Option<u8> },
+    /// The start of a source line, after at least one step; with `over`,
+    /// calls and interrupts are executed as a whole: `returning` is the
+    /// return waited for (its address and level).
+    Line {
+        over: bool,
+        returning: Option<(u16, Frame)>,
+    },
+}
+
+/// The addresses where source lines start (one bit per address).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineStarts(Vec<u64>);
+
+impl Default for LineStarts {
+    fn default() -> Self {
+        Self(vec![0; 0x1_0000 / 64])
+    }
+}
+
+impl LineStarts {
+    /// The starts `addresses`.
+    pub fn new(addresses: impl IntoIterator<Item = u16>) -> Self {
+        let mut starts = Self::default();
+        for address in addresses {
+            starts.0[usize::from(address) / 64] |= 1 << (address % 64);
+        }
+        starts
+    }
+
+    /// Whether a source line starts at `address`.
+    pub fn contains(&self, address: u16) -> bool {
+        self.0[usize::from(address) / 64] & 1 << (address % 64) != 0
+    }
 }
 
 /// A command being carried out.
@@ -221,9 +261,18 @@ pub struct Debugger {
     trace: Trace,
     stopwatch: Stopwatch,
     running: Option<Running>,
+    /// Where source lines start, for stepping by lines.
+    line_starts: LineStarts,
 }
 
 impl Debugger {
+    /// Sets where the source lines of the program start (the first address
+    /// of each place of the code of each line), for [`Command::StepLine`]
+    /// and [`Command::StepOverLine`].
+    pub fn set_line_starts(&mut self, starts: LineStarts) {
+        self.line_starts = starts;
+    }
+
     /// A paused debugger without breakpoints and watchpoints, with the
     /// default event settings.
     pub fn new() -> Self {
@@ -316,7 +365,7 @@ impl Debugger {
     /// trace, starts the stopwatch at cycle 0 and a new recording of the
     /// analyser. Messages, settings and all points stay. Returns the points
     /// whose label or pin is gone.
-    pub fn power_cycled(&mut self, labels: &Labels, machine: &Machine) -> Lost {
+    pub fn power_cycled(&mut self, labels: &dyn Resolve, machine: &Machine) -> Lost {
         let bus = machine.bus();
         self.running = None;
         self.trace.clear();
@@ -383,6 +432,14 @@ impl Debugger {
                 depth: HashMap::new(),
             },
             Command::RunTo { address, bank } => Goal::Address { address, bank },
+            Command::StepLine => Goal::Line {
+                over: false,
+                returning: None,
+            },
+            Command::StepOverLine => Goal::Line {
+                over: true,
+                returning: None,
+            },
         };
         self.pins_sync = true;
         self.running = Some(Running {
@@ -508,7 +565,13 @@ impl Debugger {
         let capture = self.capture_stop(machine.cycles());
         let event = self.report_machine_events(machine);
         let event = self.report_step(step, cycle, machine).or(event);
-        let goal = check_after(&mut running.goal, step, frame, machine);
+        let goal = check_after(
+            &mut running.goal,
+            step,
+            (registers.pc, frame),
+            (&self.line_starts, running.resume),
+            machine,
+        );
         match goal {
             Some(Stop::InvalidOpcode { .. }) => goal,
             _ => watched
@@ -699,9 +762,17 @@ fn check_before(
     }
 }
 
-/// Whether the command stops after `step`, which started at the level
-/// `before`.
-fn check_after(goal: &mut Goal, step: Step, before: Frame, machine: &Machine) -> Option<Stop> {
+/// Whether the command stops after `step`, which started at the address and
+/// level `before`; `starts` are the starts of the source lines, `resume` the
+/// instruction the command started at while it is not executed yet (an
+/// interrupt that comes first returns to it: no new line is reached).
+fn check_after(
+    goal: &mut Goal,
+    step: Step,
+    (pc_before, before): (u16, Frame),
+    (starts, resume): (&LineStarts, Option<(u16, Frame)>),
+    machine: &Machine,
+) -> Option<Stop> {
     let instruction = match step {
         Step::InvalidOpcode { address, opcode } => {
             return Some(Stop::InvalidOpcode { address, opcode });
@@ -718,6 +789,39 @@ fn check_after(goal: &mut Goal, step: Step, before: Frame, machine: &Machine) ->
     let done = match goal {
         Goal::None | Goal::Address { .. } => false,
         Goal::AnyStep => true,
+        Goal::Line { over, returning } => {
+            let pc = machine.cpu().registers().pc;
+            let frame_now = current_frame(machine);
+            let at_start = starts.contains(pc) && resume != Some((pc, frame_now));
+            match returning {
+                // Back from a call or an interrupt: on with the line.
+                Some((address, frame)) => {
+                    if instruction.is_some() && pc == *address && frame_now == *frame {
+                        *returning = None;
+                        at_start
+                    } else {
+                        false
+                    }
+                }
+                None => match instruction {
+                    Some((at, Some(Mnemonic::Jsr))) if *over => {
+                        *returning = Some((at.wrapping_add(3), before));
+                        false
+                    }
+                    Some((at, Some(Mnemonic::Brk))) if *over => {
+                        *returning = Some((at.wrapping_add(2), before));
+                        false
+                    }
+                    // An interrupt returns to the instruction it came
+                    // before.
+                    None if *over => {
+                        *returning = Some((pc_before, before));
+                        false
+                    }
+                    _ => at_start,
+                },
+            }
+        }
         Goal::Instruction { address, frame } => {
             instruction.is_some_and(|(at, _)| at == *address) && before == *frame
         }

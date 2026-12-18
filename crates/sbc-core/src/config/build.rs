@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::bus::{BusBuilder, Device};
 use crate::cpu::{CpuKind, vectors};
+use crate::debugger::{LineStarts, Resolve};
 use crate::devices::{Acia, Cia, Pia, PortIn, PortOut, Riot6530, Via};
 use crate::display7::{self, Display7};
 use crate::formats::{
@@ -88,6 +89,61 @@ impl StartupOptions {
             loads: Vec::new(),
             labels: Vec::new(),
             debug_infos: Vec::new(),
+        }
+    }
+}
+
+/// The labels and the debug files of a machine: the addresses of labels and
+/// source lines for breakpoints.
+#[derive(Debug, Clone, Copy)]
+pub struct Symbols<'a> {
+    /// The labels of the label files and the debug files.
+    pub labels: &'a Labels,
+    /// The debug files.
+    pub debug_infos: &'a [LoadedDebugInfo],
+}
+
+impl Resolve for Symbols<'_> {
+    fn label(&self, name: &str) -> Option<u16> {
+        self.labels.address_of(name)
+    }
+
+    fn line(&self, file: &str, line: u32) -> Vec<u16> {
+        let mut starts: Vec<u16> = self
+            .debug_infos
+            .iter()
+            .filter_map(|debug| {
+                let index = debug.info.file_named(file)?;
+                Some(debug.info.starts_of(index, line))
+            })
+            .flatten()
+            .collect();
+        starts.sort_unstable();
+        starts.dedup();
+        starts
+    }
+
+    fn line_with_code(&self, file: &str, line: u32) -> Option<(String, u32)> {
+        self.debug_infos.iter().find_map(|debug| {
+            let index = debug.info.file_named(file)?;
+            let line = debug.info.line_with_code(index, line)?;
+            Some((debug.info.files[index].name.clone(), line))
+        })
+    }
+}
+
+/// Where the source lines of `debug_infos` start, for stepping by lines.
+pub fn line_starts(debug_infos: &[LoadedDebugInfo]) -> LineStarts {
+    LineStarts::new(debug_infos.iter().flat_map(|debug| debug.info.all_starts()))
+}
+
+impl MachineSetup {
+    /// Its labels and debug files, for the addresses of labels and source
+    /// lines.
+    pub fn symbols(&self) -> Symbols<'_> {
+        Symbols {
+            labels: &self.labels,
+            debug_infos: &self.debug_infos,
         }
     }
 }

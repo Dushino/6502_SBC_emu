@@ -448,8 +448,8 @@ takes one away.
 | --- | --- | --- |
 | Run | F5 | Runs until a breakpoint, a watchpoint, a pin point, an event set to stop, or a pause. |
 | Pause | F6 | Pauses after the current instruction. |
-| Step into | F11 | Executes one instruction; an interrupt that comes first is entered. |
-| Step over | F10 | Like step into, but `JSR` and `BRK` are executed as a whole, and so are interrupts. |
+| Step into | F11 | Executes one instruction; an interrupt that comes first is entered. With the keyboard focus in the panel *Source*: one source line (section 3.4). |
+| Step over | F10 | Like step into, but `JSR` and `BRK` are executed as a whole, and so are interrupts. With the focus in the panel *Source*: one source line, calls and interrupts as a whole. |
 | Step out | Shift+F11 | Runs until the current subroutine or interrupt handler returns. |
 | Run to cursor | Ctrl+F10 | Runs until the instruction selected in the disassembly; chosen while the program runs, it stops there next time. In the `MBANK` window it stops in the bank shown now. |
 | Toggle breakpoint | F9 | Sets or removes a breakpoint at the instruction selected in the disassembly. |
@@ -545,9 +545,11 @@ microseconds (at `CLOCK`, or at 1 MHz without it).
 **Disassembly.** The code around the PC: address, bytes, instruction, labels
 as lines above their instructions; the PC is marked `>` and highlighted. With
 *Follow PC* the view keeps the PC visible; the mouse wheel scrolls and *Go
-to* jumps to an address or label (both switch *Follow PC* off). While the
-mouse is over the panel or the menu of a line is open, the view stands
-still, so that a line can be clicked also while the program runs. Click a line
+to* jumps to an address or label (both switch *Follow PC* off; a touch of a
+touchpad or a smooth wheel that scrolls no whole line changes nothing).
+While the program runs and the mouse is over the panel, or while the menu
+of a line is open, the view stands still, so that a line can be clicked;
+a step moves the view to the PC also with the mouse over the panel. Click a line
 to select it (the cursor for Ctrl+F10 and F9); click the left margin or
 double-click a line to set or remove a breakpoint (a red dot; grey if
 disabled). The right mouse button offers *Run to cursor*, *Toggle
@@ -565,6 +567,25 @@ goes to the line of the PC (also in another file); the mouse wheel scrolls
 was built (another size or a later time than the debug file says), or one
 that is not found, gets a note above the lines.
 
+Click a line to select it. A click on the left margin, a double click, or
+F9 on the selected line sets or removes a **breakpoint on the line** (a red
+dot; grey if disabled). On a line without code (a comment, an empty line)
+the breakpoint goes to the next line with code; a line whose code lies in
+several places (a macro used more than once) stops at each of them. The
+right mouse button offers *Run to cursor* (Ctrl+F10), *Toggle breakpoint*
+and *Set PC here* (while paused). A breakpoint on a line keeps its file and
+line: after the program is built again and power cycled, it finds the new
+address of the line; if the line has no code any more, it stays in the
+list but does not stop, and the *Messages* panel says so.
+
+While the panel has the keyboard focus (click it), **F11 and F10 step by
+source lines**: the program runs until the PC reaches the start of another
+source line. F11 goes into calls and interrupts (code without source
+lines, e.g. a routine of another ROM, runs through); F10 executes calls
+and interrupts as a whole. A breakpoint stops the step; F6 pauses it.
+Shift+F11 steps out of the subroutine as before. With the focus in another
+panel, F11 and F10 step by instructions.
+
 **Memory.** A hexadecimal and ASCII dump of the whole address space, 16 bytes
 per row. *Go to* jumps to an address or label. With `MBANK` the view is the
 *CPU view* (the window shows the selected bank) or a chosen bank. While
@@ -580,11 +601,14 @@ where S points, the bytes above it are on the stack.
 
 **Breakpoints.** The breakpoints and watchpoints, each with a switch to
 enable it and *Delete*. New ones are entered by address or label (`$8400`,
-`_VGA_INIT`, `_CH_PTR+1`), with *any bank* or one bank of `MBANK`;
+`_VGA_INIT`, `_CH_PTR+1`) or, for breakpoints, by a source line of a
+debug file (`bios.s:42`), with *any bank* or one bank of `MBANK`;
 watchpoints also with an optional end of the range and the kind (write, read
 or access). A breakpoint or watchpoint at a label finds its address again
 after a power cycle; one whose label is gone shows *label unknown* and does
-not stop.
+not stop (a breakpoint on a source line without code shows *no code*), and
+the *Messages* panel says so. A breakpoint on a source line shows all its
+addresses.
 
 The section *Pins* lists the **pin points**: the program stops when a pin of
 a device changes (section 3.6 says how to set one in the device's window).
@@ -1067,6 +1091,7 @@ The file is text, one line each, e.g.:
 ; sbc-emu debug setup, made with Ex65C02SBC_G3.cfg
 breakpoint=_RESET
 breakpoint=$8524 bank 2 off
+breakpoint=./src/bios.s:42
 watchpoint=_CH_PTR to _CH_PTR+1 write
 pin=IRQ falling @ 6522 VIA ($8000-$80FF)
 switches=$5A @ PORT_IN ($8300-$8300)
