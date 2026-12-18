@@ -14,9 +14,12 @@ The emulator is a tool for writing and debugging the BIOS of the
 
 - The emulated machine must behave like the real hardware as far as the BIOS
   can observe it: memory map, bank switching, peripherals, interrupts, timing.
-- The keyboard and other services come from the real **ESP32 peripheral**
-  (`~/src/Ex65C02SBC_G3/ESP32`), which is connected to the PC through a USB
-  serial adapter and talks to the emulated ACIA.
+- The keyboard and other services will come from the real **ESP32
+  peripheral** (`~/src/Ex65C02SBC_G3/ESP32`), which is connected to the PC
+  through a USB serial adapter and talks to the emulated ACIA. The BIOS does
+  not talk to it yet: the communication protocol is the next work on the
+  BIOS, after this emulator. (The earlier Ex65C02SBC had a PS/2 keyboard on
+  the VIA instead.)
 - The machine layout is described by a configuration file, so the same
   emulator can model hardware variants (for example, a different bank
   mirroring) without changing the emulator.

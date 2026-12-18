@@ -1265,7 +1265,8 @@ the ESP32 peripheral on the USB serial adapter:
 9. Test a program for the machine: pause, *File → Load program...* (Ctrl+O),
    choose the `.com` file and the bank; then set the PC and run it.
 
-The ESP32 peripheral answers the requests the BIOS sends through the ACIA
-(the protocol is described in `~/src/Ex65C02SBC_G3/ESP32/comm_protocol.md`);
-the *6551 ACIA* window shows the line settings and whether the device is
-connected.
+The BIOS does not talk to the ESP32 peripheral yet: the communication
+protocol (`~/src/Ex65C02SBC_G3/ESP32/comm_protocol.md`) is the next work on
+the BIOS, after this emulator. When the BIOS sends its requests through the
+ACIA, the ESP32 answers them as on the real machine; the *6551 ACIA* window
+shows the line settings and whether the device is connected.

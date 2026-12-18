@@ -117,7 +117,7 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg
 | 16 | Drag two panels out of the main window, close the emulator, start it again and wait 3 s; then press Alt+F4 | The main window has the keyboard focus after the start (its title bar is active), although the dragged-out panels open after it; Alt+F4 ends the emulator (added after a bug report, 2026-12-16) |
 | 17 | Look at *Maximum speed* (unticked), *Follow PC* and the *Go to* field of the disassembly | Check boxes, input fields and buttons have a visible frame; an unticked check box is easy to find |
 
-The same with the real BIOS and the ESP32: `cargo run -p sbc-emu --
+The same with the real BIOS (its ACIA on the ESP32): `cargo run -p sbc-emu --
 machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg` (step 20 checks the BIOS itself).
 
 Results of the last run:
@@ -595,7 +595,8 @@ Results of the last run:
 Needs the BIOS built in `~/src/Ex65C02SBC_G3/BIOS` (`out/bios.0`,
 `out/bios.lbl`) and the ESP32 peripheral on the USB serial adapter. The
 expected results are those of the BIOS of 2026-12-15 (screen cleared, a
-blinking cursor, then waiting for the ESP32); a newer BIOS may show more.
+blinking cursor; it does not talk to the ESP32 yet, its requests in
+`CIO_Init` are commented out); a newer BIOS may show more.
 
 ```bash
 cargo run --release -p sbc-emu -- machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg

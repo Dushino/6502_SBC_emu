@@ -43,7 +43,8 @@ paused and the machine power cycled after rebuilding the BIOS; the
 configuration can be changed in a window of the emulator (*Machine →
 Configuration...*), and new machines made and opened from the menu
 *Machine* (without an argument the emulator starts the last one). It runs the
-real BIOS with the ESP32 peripheral. The other peripherals of the
+real BIOS, its ACIA connected to the ESP32 peripheral (the BIOS does not talk
+to it yet: the communication protocol is the next work on the BIOS). The other peripherals of the
 specification (6520 PIA, 6526 CIA, input and output ports) are there too,
 and a keypad matrix and seven-segment displays on the pins of devices (e.g.
 the keyboard and display of a KIM-1), and the 6530 RRIOT; only the 6532

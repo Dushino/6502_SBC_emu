@@ -5,8 +5,6 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Optional, the author: a screenshot of the Ex65C02SBC with the ESP32 connected in place
-      of `docs/images/ex65c02sbc.png` (made without it, so the BIOS waits at `KBD init..`)
 - [ ] Manual check UI-4 steps 2 and 4 (the VGA picture, a window dragged out) by the author
 - [ ] SER-1 steps 4-7 (the ESP32, unplugged and plugged in) by the author
 - [ ] Manual check UI-11 step 13 (the speed with a pin point) by the author
@@ -50,6 +48,15 @@ _None open._
 
 ## Done
 
+- [x] Bug (author, 2026-12-18): the documentation says the BIOS talks to the ESP32
+      peripheral; it does not yet. The communication protocol is the next work on the BIOS,
+      after this emulator. The Ex65C02SBC used a PS/2 keyboard on the VIA (its BIOS waits at
+      `KBD init..` for it, not for the ESP32); the Ex65C02SBC_G3 will use the ESP32. Wrong in
+      `README.md`, `docs/manual.md` (section 4), `docs/specification.md`,
+      `docs/manual-checks.md` (BIOS-1) and the item of `todo.md` on a screenshot of the
+      Ex65C02SBC with the ESP32. Fixed: the documents say the BIOS does not talk to the ESP32
+      yet; the screenshot item dropped (the emulator has no PS/2 keyboard, so the Ex65C02SBC
+      stops at `KBD init..` in it anyway).
 - [x] Bug (found in step 49, 2026-12-18): the dot of a breakpoint in the panel *Source* showed
       only on a line that *starts* at the address of the breakpoint, not on every line whose
       code has it (decision of step 49): a breakpoint on `BRA` of `prog.s` gave no dot on the
