@@ -215,6 +215,21 @@ fn the_windows_of_the_displays_are_shown_and_their_look_is_saved() {
     );
 }
 
+/// The settings file `text` without the configurations started last
+/// (`recent=`), and whether the test machine is the last one.
+fn without_recent(text: &str) -> (String, bool) {
+    let last = text
+        .lines()
+        .find(|line| line.starts_with("recent="))
+        .is_some_and(|line| line.ends_with("/sbc-core/tests/data/g3/g3.cfg"));
+    let rest = text
+        .lines()
+        .filter(|line| !line.starts_with("recent="))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    (rest, last)
+}
+
 /// Runs the test machine for a few frames with the settings file `text`;
 /// returns the standard error and the settings file afterwards.
 fn run_with_settings(name: &str, text: &str) -> (String, String) {
@@ -234,7 +249,14 @@ fn run_with_settings(name: &str, text: &str) -> (String, String) {
 fn the_built_in_font_at_another_size() {
     let (stderr, settings) = run_with_settings("font-size", "font=\nfont_size=18\n");
     assert_eq!(stderr, "");
-    assert_eq!(settings, "font=\nfont_size=18\n", "unchanged");
+    assert_eq!(
+        without_recent(&settings),
+        (
+            "font=\nfont_size=18\ntext_font=system\ncolours=system\n".to_string(),
+            true
+        ),
+        "written again with the configuration started"
+    );
 }
 
 #[test]
@@ -247,7 +269,11 @@ fn a_missing_font_gives_a_warning_and_the_built_in_font() {
         "{stderr}"
     );
     assert_eq!(
-        settings, "font=\nfont_size=15\ntext_font=system\ncolours=system\n",
+        without_recent(&settings),
+        (
+            "font=\nfont_size=15\ntext_font=system\ncolours=system\n".to_string(),
+            true
+        ),
         "the font in use is saved"
     );
 }
@@ -266,8 +292,11 @@ fn a_missing_font_of_the_texts_gives_the_font_of_the_values() {
         "{stderr}"
     );
     assert_eq!(
-        settings,
-        "font=\nfont_size=13\ntext_font=values\ncolours=system\n"
+        without_recent(&settings),
+        (
+            "font=\nfont_size=13\ntext_font=values\ncolours=system\n".to_string(),
+            true
+        )
     );
 }
 
@@ -613,4 +642,72 @@ fn the_options_of_the_panels_are_read_and_saved_again() {
     ] {
         assert!(saved.contains(line), "{line}in:\n{saved}");
     }
+}
+
+/// Runs `sbc-emu` without a configuration offscreen for a few frames with
+/// the settings directory of `settings`.
+fn run_without_configuration(settings: &SettingsDir) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_sbc-emu"))
+        .args(["--frames", "5"])
+        .env("SDL_VIDEO_DRIVER", "offscreen")
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .output()
+        .expect("sbc-emu must start")
+}
+
+#[test]
+fn without_a_configuration_the_empty_machine_is_started() {
+    let settings = SettingsDir::new("no-configuration");
+    let output = run_without_configuration(&settings);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("Frames drawn: 5\n"), "{stdout}");
+    let empty = settings.0.join("sbc-emu/empty.cfg");
+    assert!(
+        std::fs::read_to_string(&empty)
+            .unwrap()
+            .contains("$0000 - $FFFF RAM"),
+        "the empty machine is made"
+    );
+    assert!(
+        settings.0.join("sbc-emu/empty.layout").is_file(),
+        "its layout is saved"
+    );
+}
+
+#[test]
+fn without_a_configuration_the_last_one_is_started() {
+    let settings = SettingsDir::new("last-configuration");
+    let config = settings.0.join("ports.cfg");
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/ports/ports.cfg"
+    ))
+    .unwrap()
+    .replace(
+        "../../../../sbc-core/tests/data/g3/g3test.bin",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../sbc-core/tests/data/g3/g3test.bin"
+        ),
+    );
+    std::fs::write(&config, text).unwrap();
+    let file = settings.0.join("sbc-emu/settings");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, format!("recent={}\n", config.display())).unwrap();
+    let output = run_without_configuration(&settings);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        settings.0.join("ports.layout").is_file(),
+        "the last configuration ran: its layout is saved"
+    );
+    assert!(!settings.0.join("sbc-emu/empty.cfg").exists());
 }

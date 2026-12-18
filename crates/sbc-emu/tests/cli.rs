@@ -26,8 +26,8 @@ fn help_exits_with_success() {
 }
 
 #[test]
-fn no_arguments_exit_with_usage_error() {
-    let output = sbc_emu(&[]);
+fn a_check_without_a_configuration_is_a_usage_error() {
+    let output = sbc_emu(&["--check"]);
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("missing configuration file"));

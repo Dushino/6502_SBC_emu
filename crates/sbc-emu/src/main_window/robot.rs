@@ -29,7 +29,8 @@ use sbc_core::serial::NoSerialPorts;
 use super::{Clock, MainWindow};
 use crate::font_window::FontWindow;
 use crate::fonts::{FontSettings, TextFont};
-use crate::layout::LayoutFile;
+use crate::layout::{LayoutFile, layout_path};
+use crate::machine_files::Recent;
 use crate::panel;
 use crate::platform::{self, App, Fonts};
 use crate::port_window::{KNOB_COLOR, LED_OFF_COLOR, LED_ON_COLOR, ON_COLOR};
@@ -429,6 +430,13 @@ impl Robot {
         window.saved_font = font_settings;
         window.colours = colours;
         window.saved_colours = colours;
+        // The configurations started last, as `run` keeps them.
+        if let Some(file) = &settings {
+            let recent = Recent::parse(&std::fs::read_to_string(file).unwrap_or_default());
+            window.saved_recent = recent.clone();
+            window.recent = recent;
+            window.recent.opened(&window.startup.config);
+        }
         window.font_loaded(fonts_result);
         let mut robot = Self {
             context,
@@ -473,6 +481,42 @@ impl Robot {
         // Dear ImGui allows one context at a time: this one goes first.
         drop(self);
         Self::start_with(startup, &LayoutFile::parse(&text), settings)
+    }
+
+    /// Starts the machine the window switched to, as `run` does: the layout
+    /// of the machine before is saved next to its configuration (or where
+    /// it was saved as), the new one starts with its own layout and the
+    /// settings of the program; draws the first frames.
+    pub fn switched(mut self) -> Self {
+        let switch = self
+            .window
+            .switch()
+            .cloned()
+            .expect("the window switches to another machine");
+        let mut imgui = String::new();
+        self.context.save_ini_settings(&mut imgui);
+        let old_layout = self.window.layout_path.clone();
+        let dir = old_layout
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let file = self.window.layout_file(imgui, None, &self.saved, &dir);
+        std::fs::write(&old_layout, file.to_text("robot.cfg")).expect("the layout is saved");
+        let settings = self.settings.take();
+        // Dear ImGui allows one context at a time: this one goes first.
+        drop(self);
+        let saved = std::fs::read_to_string(layout_path(&switch.config))
+            .map(|text| LayoutFile::parse(&text))
+            .unwrap_or_default();
+        let startup = StartupOptions {
+            config: switch.config,
+            loads: Vec::new(),
+            labels: Vec::new(),
+        };
+        let mut robot = Self::start_with(startup, &saved, settings);
+        robot.window.after_start(switch.open_config_window, false);
+        robot.frames(2);
+        robot
     }
 
     /// The session of the window.

@@ -93,11 +93,12 @@ pub fn usage_text() -> String {
     format!(
         "{PROGRAM_NAME} {version} - emulator of a 6502 single-board computer
 
-Usage: {PROGRAM_NAME} <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]...
+Usage: {PROGRAM_NAME} [<config-file>] [--load <file.com>:<bank>]... [--labels <file.lbl>]...
        [--layout <file.layout>] [--check]
 
 Arguments:
-  <config-file>               Machine configuration file
+  <config-file>               Machine configuration file; without it, the one of the
+                              last start (or an empty machine and a choice)
 
 Options:
   --load <file.com>:<bank>    Load an Atari .com program into a RAM bank (repeatable);
@@ -122,7 +123,7 @@ Diagnostics:
 /// Handles the command-line arguments (without the program name).
 pub fn parse(args: &[String]) -> Action {
     match args.first().map(String::as_str) {
-        None => usage_error("missing configuration file"),
+        None => parse_startup(args),
         Some("-h" | "--help") => Action::Exit(Outcome::ok(usage_text())),
         Some("-V" | "--version") => Action::Exit(Outcome::ok(version_text())),
         Some("--ui-test") => parse_ui_test(&args[1..]),
@@ -203,8 +204,12 @@ fn parse_startup(args: &[String]) -> Action {
             }
         }
     }
-    let Some(config) = config else {
-        return usage_error("missing configuration file");
+    // Without a configuration the window starts the one of the last start
+    // (or the empty machine); a check needs one.
+    let config = match config {
+        Some(config) => config,
+        None if check => return usage_error("missing configuration file"),
+        None => PathBuf::new(),
     };
     if screenshot.is_some() && max_frames.is_none() {
         return usage_error("--screenshot needs --frames");
@@ -332,7 +337,7 @@ mod tests {
         for flag in ["-h", "--help"] {
             let outcome = run(&[flag]);
             assert_eq!(outcome.exit_code, EXIT_OK);
-            assert!(outcome.stdout.contains("Usage: sbc-emu <config-file>"));
+            assert!(outcome.stdout.contains("Usage: sbc-emu [<config-file>]"));
             assert!(outcome.stdout.contains("--load <file.com>:<bank>"));
             assert!(outcome.stdout.contains("--labels <file.lbl>"));
             assert!(outcome.stdout.contains("--ui-test [--frames <n>]"));
@@ -341,8 +346,18 @@ mod tests {
     }
 
     #[test]
-    fn missing_config_is_a_usage_error() {
-        let outcome = run(&[]);
+    fn without_a_configuration_the_window_chooses_one() {
+        match parse(&args(&[])) {
+            Action::Run(options) => {
+                assert_eq!(options.startup.config, PathBuf::new(), "none given");
+            }
+            other => panic!("expected run, got {other:?}"),
+        }
+        match parse(&args(&["--frames", "5"])) {
+            Action::Run(options) => assert_eq!(options.max_frames, Some(5)),
+            other => panic!("expected run, got {other:?}"),
+        }
+        let outcome = run(&["--check"]);
         assert_eq!(outcome.exit_code, EXIT_USAGE);
         assert!(outcome.stdout.is_empty());
         assert!(

@@ -50,9 +50,11 @@ const MIRROR_COLOR: [f32; 4] = [0.55, 0.55, 0.58, 1.0];
 
 /// The files of the machine with the draft in place of the configuration
 /// file.
-struct DraftFiles<'a> {
-    config: &'a Path,
-    text: &'a str,
+pub struct DraftFiles<'a> {
+    /// The configuration file.
+    pub config: &'a Path,
+    /// The text read in its place.
+    pub text: &'a str,
 }
 
 impl FileSource for DraftFiles<'_> {
@@ -157,6 +159,8 @@ pub struct ConfigWindow {
     serial_devices: Vec<String>,
     /// The question on closing with changes is to be opened.
     ask_close: bool,
+    /// The question is shown.
+    asking: bool,
     /// The file was changed by another program: the next *Save* writes
     /// over it.
     replace: bool,
@@ -191,6 +195,7 @@ impl ConfigWindow {
             choosing: None,
             serial_devices: Vec::new(),
             ask_close: false,
+            asking: false,
             replace: false,
             message: None,
         }
@@ -222,15 +227,32 @@ impl ConfigWindow {
     }
 
     /// What is wrong with the draft, as last checked.
-    #[cfg(test)]
     pub fn problem(&self) -> Option<&Problem> {
         self.problem.as_ref()
     }
 
     /// The text of the draft.
-    #[cfg(test)]
     pub fn text(&self) -> String {
         self.document.text()
+    }
+
+    /// Asks whether to save the changes of the draft (before another
+    /// machine is opened); see [`ConfigWindow::is_asking`].
+    pub fn ask_to_save(&mut self) {
+        self.open = true;
+        self.ask_close = true;
+    }
+
+    /// The question whether to save the changes is shown (or about to be).
+    pub fn is_asking(&self) -> bool {
+        self.ask_close || self.asking
+    }
+
+    /// The configuration is now that of `startup` (saved under another
+    /// name): the window reads it.
+    pub fn set_startup(&mut self, startup: StartupOptions) {
+        self.startup = startup;
+        self.reload();
     }
 
     /// The directory of the configuration file.
@@ -498,8 +520,10 @@ impl ConfigWindow {
     fn ask_close(&mut self, ui: &Ui) -> bool {
         if std::mem::take(&mut self.ask_close) {
             ui.open_popup(ASK_CLOSE);
+            self.asking = true;
         }
         let mut saved = false;
+        let mut answered = false;
         ui.modal_popup(ASK_CLOSE, || {
             ui.text("The configuration has changes that are not saved.");
             ui.spacing();
@@ -509,6 +533,7 @@ impl ConfigWindow {
                 if ui.button("Save and power cycle##close") && self.save() {
                     saved = true;
                     self.open = false;
+                    answered = true;
                     ui.close_current_popup();
                 }
             }
@@ -516,10 +541,12 @@ impl ConfigWindow {
             if ui.button("Discard") {
                 self.reload();
                 self.open = false;
+                answered = true;
                 ui.close_current_popup();
             }
             ui.same_line();
             if ui.button("Cancel") {
+                answered = true;
                 ui.close_current_popup();
             }
             if self.replace {
@@ -529,6 +556,9 @@ impl ConfigWindow {
                 );
             }
         });
+        if answered {
+            self.asking = false;
+        }
         saved
     }
 

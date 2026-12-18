@@ -29,6 +29,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | 2026-12-16, passed |
 | [UI-18](#ui-18-options-and-debug-setups) | Options and debug setups | automatic (plan step 37) |
 | [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | the choice and the scheme of the system automatic (plan step 42); steps 1-5 not run yet |
+| [UI-21](#ui-21-machines-plan-step-45) | Machines: new, open, save as, start without a configuration | the dialogs and switches automatic (plan step 45); steps 1-4 not run yet |
 | [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | the window, the draft, saving, the forms automatic (plan steps 43, 44); steps 1-5 not run yet |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
@@ -53,6 +54,7 @@ programs or hardware:
 | The ESP32 (SER-1, BIOS-1) | SER-1 4-7, BIOS-1 all | 15 min |
 | How the colour schemes look, the theme of the desktop (UI-19) | 1-5 | 5 min |
 | The configuration window on the real machines, the serial devices (UI-20) | 1-5 | 10 min |
+| Another machine on the desktop, the start without a configuration (UI-21) | 1-4 | 5 min |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -476,6 +478,33 @@ real serial adapter. Work on a copy of the machine (or undo with git).
 | 3 | Start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`) with the USB serial adapter plugged in; select the ACIA, *Devices...* | The adapter is listed under `/dev/serial/by-id/`; choosing it keeps the line as in the file |
 | 4 | Change the clock to `3MHz`, *Save and power cycle*; look at the file in a text editor; change it back | Only the `CLOCK` line changed (its comment kept); the status bar shows 3 MHz |
 | 5 | In the KIM-1, *Keypads and displays*: select the keypad, look at its three tabs; select the display | The pins, keys, extra keys and layout are as in the file; the lists of pins and keys fit and can be read |
+
+Results of the last run:
+
+| Date | System | Result |
+| --- | --- | --- |
+| | | not run yet |
+
+## UI-21: Machines (plan step 45)
+
+The menu *Machine* is checked by the test robot: the tests in
+`crates/sbc-emu/src/main_window/machine_tests.rs` open another
+configuration (Ctrl+Shift+O), refuse one that cannot be built, open a
+recent one with a draft (Cancel, Discard), make a new configuration as a
+copy of the KIM-1 and an empty one, and save as another name with and
+without a draft; `without_running_after_the_start_the_machine_waits_at_the_reset_vector`
+in `tests.rs` checks *Run → Run after start*. The program without a
+configuration is run by `tests/main_window.rs`. Run them with
+`cargo test -p sbc-emu machine_tests`.
+
+What needs a person: the real desktop.
+
+| # | Action | Expected result |
+| --- | --- | --- |
+| 1 | Start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`), move the main window; *Machine → Open configuration...*, `machines/KIM-1/kim1.cfg` | The window closes and opens again where it was, with the KIM-1 and its layout; the title says `kim1.cfg` |
+| 2 | *Machine → Open recent* → the G3 | The G3 again, its windows where they were left |
+| 3 | Close the emulator; start it without an argument (`cargo run -p sbc-emu`) | The G3 (the last one) starts |
+| 4 | The KIM-1: *Run → Run after start* off; *Machine → Power cycle*; close and start the KIM-1 again | Both times the machine waits (*Paused*, PC at the reset vector); F5 runs it; switched on again afterwards |
 
 Results of the last run:
 

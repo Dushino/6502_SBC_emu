@@ -88,7 +88,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 42 | A light colour scheme and the scheme of the system | A9 | done (manual check UI-19 not run yet) |
 | 43 | Configuration window: system items, files, memory map | A3, A9 | done (manual check UI-20 not run yet) |
 | 44 | Configuration window: forms of keypads and displays | A9 | done |
-| 45 | New, open and save-as configuration; start without a configuration | A9 | planned |
+| 45 | New, open and save-as configuration; start without a configuration; run after start | A9 | done (manual check UI-21 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -890,12 +890,53 @@ found first).
 
 ### Step 45: New, open and save-as configuration; start without a configuration
 
-*Machine → New configuration...* (empty, or after the Ex65C02SBC_G3 or the
-KIM-1), *Open configuration...* (another machine without restarting the
-emulator, with its layout; the layout of the one before is saved), *Save
-configuration as...* (the machine goes on with the new file), and `sbc-emu`
-without an argument (the configuration of the last start, or a choice). To
-be detailed before the step.
+Decided by the author (2026-12-18):
+
+- *Machine → New configuration...*: a dialog with the name and directory of
+  the new file and what it starts from: *Empty* (CPU 65C02, CLOCK 1MHz, RAM
+  `$0000-$FFFF`) or a copy of any configuration chosen in a file browser
+  (`machines/` offered: the Ex65C02SBC_G3, the KIM-1); the paths of the copy
+  are written relative to the new file, so it finds the same ROMs, labels
+  and programs. Then the emulator switches to the new machine and opens the
+  window *Configuration*.
+- *Machine → Save configuration as...*: the draft of the window
+  *Configuration* (or the file, without a draft) under a new name, the paths
+  written relative to the new place, the layout copied next to it; the
+  emulator goes on with the new file (a power cycle only if the draft had
+  changes).
+- *Machine → Open configuration...* (Ctrl+Shift+O) and *Open recent* (the
+  last 10, kept in the settings of the program).
+- A switch of the machine is like a new start with the new configuration:
+  the layout of the old machine is saved, the new one is read from the file
+  next to its configuration; breakpoints and the other debug settings of
+  the old machine are dropped; `--load`, `--labels` and `--layout` of the
+  command line held only for the first configuration. A draft with changes
+  in the window *Configuration* is offered for saving first.
+- `sbc-emu` without an argument starts the configuration of the last start
+  (the first of the `recent=` lines of the settings of the program);
+  without one, or if it is missing, an empty machine
+  (`~/.config/sbc-emu/empty.cfg`, made when needed) and *Open
+  configuration...* opened at once.
+- *Run → Run after start* (author, 2026-12-18): whether the machine runs as
+  soon as it is powered on (yes by default), for each configuration (kept
+  in its layout); it holds after a power cycle too; without it the machine
+  waits at the reset vector.
+
+- **Tests:** the recent configurations, the empty machine, a configuration
+  moved to another directory (its files found), the dialog, the command
+  line without a configuration; the robot: open (Ctrl+Shift+O), a machine
+  that cannot be built, open recent with a draft (Cancel, Discard), new
+  (a copy of the KIM-1, an empty one), save as (without and with a
+  draft), run after start (a power cycle, a restart); the program without
+  a configuration (the empty machine, the last one).
+
+Done: `machine_files.rs`, `machine_dialog.rs`, `main_window/machines.rs`,
+`Control::OpenConfiguration`, *Run → Run after start*
+(`Session::set_run_after_start`, `run_after_start=` in the layout), `run`
+as a loop over the machines, `App::title`, the robot's `switched`. Opening
+another machine closes the main window and opens it again where it was (a
+new start, as decided); the switch was also checked in a real process
+(SDL started again). Manual check UI-21: the real desktop.
 
 ## Later
 

@@ -14,6 +14,7 @@ use dear_imgui_rs::{
 };
 use sbc_core::config::{DiskFiles, StartupOptions, power_on};
 use sbc_core::debugger::Event;
+use sbc_core::serial::OfflinePorts;
 use sbc_host::HostSerialPorts;
 
 use crate::analyzer_settings::AnalyzerSettings;
@@ -23,6 +24,7 @@ use crate::config_window::ConfigWindow;
 use crate::controls::{Control, ShortcutKey, Speed, control_for_key};
 use crate::debug_setup::DebugSetup;
 use crate::disassembly_panel::{DisassemblyPanel, Request};
+use crate::file_chooser::FileChooser;
 use crate::font_window::FontWindow;
 use crate::fonts::{FontSettings, settings_file};
 use crate::generator_window::GeneratorWindow;
@@ -30,6 +32,8 @@ use crate::layout::{
     LayoutFile, Options, SavedScale, WindowFile, WindowGeometry, layout_path, settings_home,
 };
 use crate::load_dialog::LoadDialog;
+use crate::machine_dialog::{MachineAction, MachineDialog};
+use crate::machine_files::{Recent, empty_config};
 use crate::memory_panel::MemoryPanel;
 use crate::messages_panel::MessagesPanel;
 use crate::panel;
@@ -175,6 +179,25 @@ pub struct MainWindow {
     settings_path: Option<PathBuf>,
     saved_font: FontSettings,
     saved_colours: SchemeChoice,
+    /// The configurations started last (*Machine → Open recent*), and
+    /// what was saved last.
+    recent: Recent,
+    saved_recent: Recent,
+    /// *Machine → New configuration...* and *Save configuration as...*.
+    machine_dialog: MachineDialog,
+    /// *Machine → Open configuration...*.
+    open_chooser: FileChooser,
+    /// The machine to switch to (the window closes for it), and one
+    /// waiting for the question about the draft of the configuration.
+    switch: Option<Switch>,
+    pending_switch: Option<Switch>,
+    /// Where the layout is saved (next to the configuration, or that of
+    /// `--layout`).
+    layout_path: PathBuf,
+    /// Why the last machine could not be opened; the window of the error
+    /// is still to be opened.
+    machine_error: Option<String>,
+    show_machine_error: bool,
     /// No frame was drawn yet.
     first_frame: bool,
 }
@@ -196,6 +219,7 @@ impl MainWindow {
             .filter(|dir| !dir.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let config_window = ConfigWindow::new(startup.clone());
+        let layout_path = layout_path(&startup.config);
         Self {
             clock,
             load_dialog: LoadDialog::new(config_dir),
@@ -223,6 +247,15 @@ impl MainWindow {
             settings_path: None,
             saved_font: FontSettings::default(),
             saved_colours: SchemeChoice::default(),
+            recent: Recent::default(),
+            saved_recent: Recent::default(),
+            machine_dialog: MachineDialog::new(),
+            open_chooser: FileChooser::new(),
+            switch: None,
+            pending_switch: None,
+            layout_path,
+            machine_error: None,
+            show_machine_error: false,
             first_frame: true,
             session,
         }
@@ -315,6 +348,7 @@ impl MainWindow {
                 // current.
                 Control::PowerCycle => unsafe { self.power_cycle(gl, now) },
                 Control::Configuration => self.config_window.open(),
+                Control::OpenConfiguration => self.open_configuration(),
                 Control::RunToCursor => {
                     if let Some(address) = cursor {
                         self.session.run_to(address, now);
@@ -381,6 +415,7 @@ impl MainWindow {
         }
         self.peripherals.save_options(&mut options);
         options.set("speed", self.session.speed().key());
+        options.set_flag("run_after_start", self.session.run_after_start());
         self.panels.disassembly.save_options(&mut options);
         self.panels.memory.save_options(&mut options);
         self.analyzer.save_options(&mut options);
@@ -418,6 +453,14 @@ impl MainWindow {
         if let Some(speed) = speed {
             let now = self.now();
             self.session.set_speed(speed, now);
+        }
+        // Without running after the start, the machine just powered on
+        // waits at the reset vector.
+        if let Some(run) = options.flag("run_after_start") {
+            self.session.set_run_after_start(run);
+            if !run {
+                self.session.pause();
+            }
         }
         self.panels.disassembly.load_options(options);
         self.panels.memory.load_options(options);
@@ -541,21 +584,28 @@ impl MainWindow {
     }
 
     fn menu(&mut self, ui: &Ui, controls: &mut Vec<Control>) {
-        let mut colours = None;
-        self.menu_bar(ui, controls, &mut colours);
-        if let Some(choice) = colours {
+        let mut chosen = MenuChoices::default();
+        self.menu_bar(ui, controls, &mut chosen);
+        if let Some(choice) = chosen.colours {
             self.colours = choice;
             self.save_settings();
         }
+        if let Some(run) = chosen.run_after_start {
+            self.session.set_run_after_start(run);
+        }
+        if chosen.new_config {
+            self.open_machine_dialog(MachineAction::New);
+        }
+        if chosen.save_as {
+            self.open_machine_dialog(MachineAction::SaveAs);
+        }
+        if let Some(path) = chosen.recent {
+            self.open_machine(&path);
+        }
     }
 
-    /// The menu bar; `colours` gets a scheme chosen in *View → Colours*.
-    fn menu_bar(
-        &mut self,
-        ui: &Ui,
-        controls: &mut Vec<Control>,
-        colours: &mut Option<SchemeChoice>,
-    ) {
+    /// The menu bar; `chosen` gets what is not a [`Control`].
+    fn menu_bar(&mut self, ui: &Ui, controls: &mut Vec<Control>, chosen: &mut MenuChoices) {
         let session = &self.session;
         let item = |ui: &Ui, control: Control, selected: bool| {
             ui.menu_item_enabled_selected(
@@ -583,6 +633,25 @@ impl MainWindow {
                 }
             }
             if let Some(_menu) = ui.begin_menu("Machine") {
+                if ui.menu_item("New configuration...") {
+                    chosen.new_config = true;
+                }
+                if item(ui, Control::OpenConfiguration, false) {
+                    controls.push(Control::OpenConfiguration);
+                }
+                if let Some(_recent) =
+                    ui.begin_menu_with_enabled("Open recent", !self.recent.paths().is_empty())
+                {
+                    for path in self.recent.paths() {
+                        if ui.menu_item(home_path(path)) {
+                            chosen.recent = Some(path.clone());
+                        }
+                    }
+                }
+                if ui.menu_item("Save configuration as...") {
+                    chosen.save_as = true;
+                }
+                ui.separator();
                 for control in [Control::Configuration, Control::PowerCycle] {
                     if item(ui, control, false) {
                         controls.push(control);
@@ -628,6 +697,11 @@ impl MainWindow {
                         }
                     }
                 }
+                ui.separator();
+                let run = session.run_after_start();
+                if ui.menu_item_enabled_selected_no_shortcut("Run after start", run, true) {
+                    chosen.run_after_start = Some(!run);
+                }
             }
             if let Some(_menu) = ui.begin_menu("View") {
                 let panels = &mut self.panels;
@@ -659,7 +733,7 @@ impl MainWindow {
                         let selected = self.colours == choice;
                         if ui.menu_item_enabled_selected_no_shortcut(choice.label(), selected, true)
                         {
-                            *colours = Some(choice);
+                            chosen.colours = Some(choice);
                         }
                     }
                 }
@@ -741,10 +815,13 @@ impl MainWindow {
         let Some(path) = &self.settings_path else {
             return;
         };
-        if font == self.saved_font && colours == self.saved_colours {
+        if font == self.saved_font
+            && colours == self.saved_colours
+            && self.recent == self.saved_recent
+        {
             return;
         }
-        let text = font.to_text() + &colours.to_text();
+        let text = font.to_text() + &colours.to_text() + &self.recent.to_text();
         let written = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
@@ -753,6 +830,7 @@ impl MainWindow {
             Ok(()) => {
                 self.saved_font = font;
                 self.saved_colours = colours;
+                self.saved_recent = self.recent.clone();
             }
             Err(error) => eprintln!("warning: the settings are not saved: {error}"),
         }
@@ -771,6 +849,31 @@ impl MainWindow {
                 ui.close_current_popup();
             }
         });
+    }
+}
+
+/// What was chosen in the menu bar that is not a [`Control`].
+#[derive(Debug, Default)]
+struct MenuChoices {
+    /// *View → Colours*.
+    colours: Option<SchemeChoice>,
+    /// *Run → Run after start* switched.
+    run_after_start: Option<bool>,
+    /// *Machine → New configuration...*.
+    new_config: bool,
+    /// *Machine → Save configuration as...*.
+    save_as: bool,
+    /// *Machine → Open recent*.
+    recent: Option<PathBuf>,
+}
+
+/// `path` with the home directory written as `~`, for the menu.
+fn home_path(path: &Path) -> String {
+    match std::env::var_os("HOME").map(PathBuf::from) {
+        Some(home) if !home.as_os_str().is_empty() && path.starts_with(&home) => {
+            format!("~/{}", path.strip_prefix(&home).unwrap_or(path).display())
+        }
+        _ => path.display().to_string(),
     }
 }
 
@@ -895,6 +998,10 @@ impl App for MainWindow {
     fn scheme(&mut self, system: &mut dyn FnMut() -> Scheme) -> Scheme {
         self.colours.scheme(system)
     }
+
+    fn title(&self) -> Option<String> {
+        Some(format!("sbc-emu - {}", self.config_name()))
+    }
 }
 
 impl MainWindow {
@@ -960,46 +1067,188 @@ impl MainWindow {
         if self.config_window.draw(ui) {
             controls.push(Control::PowerCycle);
         }
+        self.draw_machines(ui, &mut controls);
         self.draw_power_cycle_error(ui);
         self.about(ui);
-        self.apply(gl, &controls)
+        // Another machine: the window closes, its caller starts it.
+        self.apply(gl, &controls) && self.switch.is_none()
     }
 }
 
+mod machines;
+
+pub use machines::Switch;
+
 #[cfg(test)]
 mod checks;
+#[cfg(test)]
+mod machine_tests;
 #[cfg(test)]
 mod robot;
 #[cfg(test)]
 mod tests;
 
-/// Runs the emulator in its window (`sbc-emu <config-file>`).
+/// Runs the emulator in its window (`sbc-emu [<config-file>]`): the
+/// configuration given, without one that of the last start, without that
+/// the empty machine with *Open configuration...* opened. When the window
+/// switches to another machine, that one is started next, as a new start.
 pub fn run(options: &RunOptions) -> Outcome {
-    let setup = match power_on(&options.startup, &DiskFiles, &HostSerialPorts) {
-        Ok(setup) => setup,
-        Err(error) => return Outcome::error(EXIT_FAILURE, format!("error: {error}\n")),
+    let home = settings_home(|name| std::env::var_os(name));
+    let settings_path = home.as_ref().map(|home| settings_file(home));
+    let mut stderr = String::new();
+    let mut startup = options.startup.clone();
+    let given = !startup.config.as_os_str().is_empty();
+    let mut choose = false;
+    if !given {
+        let recent = Recent::parse(&read_settings(settings_path.as_deref()));
+        match recent.last().filter(|last| last.is_file()) {
+            Some(last) => startup.config = last.to_path_buf(),
+            None => match home.as_deref().map(empty_config) {
+                Some(Ok(empty)) => {
+                    startup.config = empty;
+                    choose = true;
+                }
+                Some(Err(error)) => {
+                    return Outcome::error(
+                        EXIT_FAILURE,
+                        format!("error: the empty machine cannot be written: {error}\n"),
+                    );
+                }
+                None => {
+                    return Outcome::error(
+                        EXIT_FAILURE,
+                        "error: missing configuration file\n".to_string(),
+                    );
+                }
+            },
+        }
+    }
+    let mut start = Start {
+        layout: options.layout.clone(),
+        geometry: None,
+        open_config_window: false,
+        choose,
     };
+    let mut first = true;
+    loop {
+        let setup = match power_on(&startup, &DiskFiles, &HostSerialPorts) {
+            Ok(setup) => setup,
+            Err(error) if first && given => {
+                return Outcome::error(EXIT_FAILURE, format!("{stderr}error: {error}\n"));
+            }
+            // The last machine, or one opened in the window: without its
+            // serial devices if they cannot be opened; if it cannot be
+            // built at all, the empty machine to choose another.
+            Err(error) => match power_on(&startup, &DiskFiles, &OfflinePorts) {
+                Ok(setup) => {
+                    eprintln!("warning: {error}; the machine runs without it");
+                    setup
+                }
+                Err(error) => {
+                    eprintln!("warning: {error}");
+                    match home.as_deref().map(empty_config) {
+                        Some(Ok(empty)) if empty != startup.config => {
+                            startup = StartupOptions {
+                                config: empty,
+                                loads: Vec::new(),
+                                labels: Vec::new(),
+                            };
+                            start.choose = true;
+                            continue;
+                        }
+                        _ => {
+                            return Outcome::error(
+                                EXIT_FAILURE,
+                                format!("{stderr}error: {error}\n"),
+                            );
+                        }
+                    }
+                }
+            },
+        };
+        first = false;
+        match run_machine(
+            setup,
+            &startup,
+            &start,
+            options,
+            settings_path.as_deref(),
+            &mut stderr,
+        ) {
+            Ended::Closed(outcome) => return outcome,
+            Ended::Switch(switch, geometry) => {
+                // As a new start: what the command line gave was for the
+                // first machine.
+                startup = StartupOptions {
+                    config: switch.config,
+                    loads: Vec::new(),
+                    labels: Vec::new(),
+                };
+                start = Start {
+                    layout: None,
+                    geometry,
+                    open_config_window: switch.open_config_window,
+                    choose: false,
+                };
+            }
+        }
+    }
+}
+
+/// The text of the settings file of the program (empty without one).
+fn read_settings(path: Option<&Path>) -> String {
+    path.and_then(|file| std::fs::read_to_string(file).ok())
+        .unwrap_or_default()
+}
+
+/// How a machine is started by [`run`].
+struct Start {
+    /// The layout file of `--layout`; `None`: the one next to the
+    /// configuration.
+    layout: Option<PathBuf>,
+    /// The place of the main window of the machine before, if its layout
+    /// has none.
+    geometry: Option<WindowGeometry>,
+    /// Open the window *Configuration* (a new machine).
+    open_config_window: bool,
+    /// Open *Open configuration...* (the empty machine).
+    choose: bool,
+}
+
+/// How the window of a machine ended.
+enum Ended {
+    /// Closed: the emulator ends with this outcome.
+    Closed(Outcome),
+    /// For another machine, the main window where it was.
+    Switch(Switch, Option<WindowGeometry>),
+}
+
+/// Runs the window of the machine `setup` of `startup` until it closes.
+fn run_machine(
+    setup: sbc_core::config::MachineSetup,
+    startup: &StartupOptions,
+    start: &Start,
+    options: &RunOptions,
+    settings_path: Option<&Path>,
+    stderr: &mut String,
+) -> Ended {
     // Also in the messages panel.
     eprint!("{}", crate::cli::warnings_text(&setup.warnings));
-    let config = &options.startup.config;
-    let mut stderr = String::new();
+    let config = &startup.config;
     let name = config.file_name().map_or_else(
         || config.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
     // The layout next to the configuration (or that of `--layout`); without
     // it, the one an earlier version kept in the settings directory.
-    let layout_file = options
-        .layout
-        .clone()
-        .unwrap_or_else(|| layout_path(config));
+    let layout_file = start.layout.clone().unwrap_or_else(|| layout_path(config));
     let layout_dir = layout_file
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_default();
     let saved = match std::fs::read_to_string(&layout_file) {
         Ok(text) => LayoutFile::parse(&text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => options
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => start
             .layout
             .is_none()
             .then(|| std::fs::canonicalize(config).ok())
@@ -1016,18 +1265,14 @@ pub fn run(options: &RunOptions) -> Outcome {
             LayoutFile::default()
         }
     };
-    let settings_path =
-        settings_home(|name| std::env::var_os(name)).map(|home| settings_file(&home));
-    let settings_text = settings_path
-        .as_ref()
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .unwrap_or_default();
+    let settings_text = read_settings(settings_path);
     let font = FontSettings::parse(&settings_text);
     let colours = SchemeChoice::parse(&settings_text);
+    let recent = Recent::parse(&settings_text);
     let settings = WindowSettings {
         title: format!("sbc-emu - {name}"),
         size: (1280, 800),
-        geometry: saved.window.geometry,
+        geometry: saved.window.geometry.or(start.geometry),
         layout: saved.imgui.clone(),
         max_frames: options.max_frames,
         screenshot: options.screenshot.clone(),
@@ -1036,26 +1281,41 @@ pub fn run(options: &RunOptions) -> Outcome {
     let saved_layout = !saved.imgui.trim().is_empty();
     let mut window = MainWindow::new(
         Session::new(setup, Duration::ZERO),
-        options.startup.clone(),
+        startup.clone(),
         Clock::real(),
         saved_layout,
     );
     window.restore(&saved, &layout_dir);
     window.font_window = FontWindow::new(font.clone());
-    window.settings_path = settings_path;
+    window.settings_path = settings_path.map(Path::to_path_buf);
     window.saved_font = font;
     window.colours = colours;
     window.saved_colours = colours;
+    window.saved_recent = recent.clone();
+    window.recent = recent;
+    window.recent.opened(config);
+    window.save_settings();
+    window.layout_path = layout_file;
+    window.after_start(start.open_config_window, start.choose);
     match platform::run(&settings, &mut window) {
         Ok(finished) => {
             // A minimised window keeps the place it had.
             let geometry = finished.geometry.or(saved.window.geometry);
+            // Saved as another configuration, the layout goes with it.
+            let layout_file = window.layout_path.clone();
+            let layout_dir = layout_file
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
             let file = window.layout_file(finished.layout, geometry, &saved, &layout_dir);
-            if let Err(error) = std::fs::write(&layout_file, file.to_text(&name)) {
+            if let Err(error) = std::fs::write(&layout_file, file.to_text(&window.config_name())) {
                 stderr.push_str(&format!(
                     "warning: the window layout is not saved in `{}`: {error}\n",
                     layout_file.display()
                 ));
+            }
+            if let Some(switch) = window.switch().cloned() {
+                return Ended::Switch(switch, geometry);
             }
             let frames = finished.frames;
             let mut stdout = String::new();
@@ -1066,15 +1326,15 @@ pub fn run(options: &RunOptions) -> Outcome {
                     status.state, status.cycles
                 );
             }
-            Outcome {
+            Ended::Closed(Outcome {
                 exit_code: EXIT_OK,
                 stdout,
-                stderr,
-            }
+                stderr: std::mem::take(stderr),
+            })
         }
-        Err(error) => Outcome::error(
+        Err(error) => Ended::Closed(Outcome::error(
             EXIT_FAILURE,
             format!("{stderr}error: the window cannot be shown: {error}\n"),
-        ),
+        )),
     }
 }

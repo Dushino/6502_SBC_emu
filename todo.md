@@ -14,6 +14,8 @@ Every new bug or requirement is written here first and only then worked on.
       speed) by the author; for its steps 11-12 install GTKWave and PulseView (setup guide,
       section 11)
 - [ ] Manual check UI-15 steps 2 and 9 (how the digits and their ghosts look) by the author
+- [ ] Manual check UI-21 steps 1-4 (another machine on the desktop, the start without a
+      configuration, run after start) by the author
 - [ ] Manual check UI-20 steps 1-5 (the configuration window on the real machines, a serial
       adapter, the forms of the keypad and display) by the author
 - [ ] Manual check UI-19 steps 1-5 (how both colour schemes look, the theme of the desktop
@@ -22,25 +24,6 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Requirements
 
-- [ ] Requirement (author, 2026-12-18): configure the computer and its peripherals from the
-      user interface (not only by editing the configuration file). Decided by the author
-      (2026-12-18), plan steps 43-45:
-      - a window *Configuration*: the system items, a table of the memory map sorted by
-        address with a bar of $0000-$FFFF coloured by type, and a form of the selected item
-        with fields by its type (file choosers, the serial devices of `/dev/serial/by-id/`,
-        the mask and window of `MBANK`, …); checked while typing by the parser;
-      - the comments and the order of the file are kept: a changed item is written in a
-        normal form on its own line, a new one goes after the last of its group;
-      - *Save* writes the file and power cycles; with an error nothing is saved;
-      - `KEYPAD` and `DISPLAY7` as text with checking first; forms with the pins of the
-        devices in a later step;
-      - *New configuration…* (empty, or after G3 or KIM-1), *Open configuration…* (another
-        machine without restarting, with its layout), *Save configuration as…*, and
-        `sbc-emu` without an argument (the last configuration, or a choice);
-      - a menu *Machine*: *Configuration…* (Ctrl+K), *New…*, *Open…*, *Save as…*, *Power
-        cycle* (moved from *File*, its shortcut stays)
-      Plan steps 43 (the window: system items, files, memory map) and 44 (forms of keypads
-      and displays) are done; step 45 is left.
 - [ ] Requirement (author, 2026-12-18): a preview in the configuration window of how a
       keypad and a seven-segment display will look (the keycaps in their layout, the digits
       with their groups and colour), before *Save and power cycle*. Left out of plan step 44
@@ -68,6 +51,30 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-18): an option whether the emulation runs after the start
+      (yes or no); now the machine always runs as soon as the window opens. Decided by the
+      author (2026-12-18): for each configuration (kept in its layout, as the speed), chosen
+      in *Run → Run after start*; it holds after a power cycle too (without it the machine
+      waits at the reset vector); yes by default; done in plan step 45
+- [x] Requirement (author, 2026-12-18): configure the computer and its peripherals from the
+      user interface (not only by editing the configuration file). Decided by the author
+      (2026-12-18), plan steps 43-45:
+      - a window *Configuration*: the system items, a table of the memory map sorted by
+        address with a bar of $0000-$FFFF coloured by type, and a form of the selected item
+        with fields by its type (file choosers, the serial devices of `/dev/serial/by-id/`,
+        the mask and window of `MBANK`, …); checked while typing by the parser;
+      - the comments and the order of the file are kept: a changed item is written in a
+        normal form on its own line, a new one goes after the last of its group;
+      - *Save* writes the file and power cycles; with an error nothing is saved;
+      - `KEYPAD` and `DISPLAY7` as text with checking first; forms with the pins of the
+        devices in a later step;
+      - *New configuration…* (empty, or after G3 or KIM-1), *Open configuration…* (another
+        machine without restarting, with its layout), *Save configuration as…*, and
+        `sbc-emu` without an argument (the last configuration, or a choice);
+      - a menu *Machine*: *Configuration…* (Ctrl+K), *New…*, *Open…*, *Save as…*, *Power
+        cycle* (moved from *File*, its shortcut stays)
+      Done in plan steps 43 (the window: system items, files, memory map), 44 (forms of
+      keypads and displays) and 45 (new, open, save as, start without a configuration)
 - [x] Requirement (author, 2026-12-18): a light colour scheme besides the dark one, and the
       scheme chosen automatically after the scheme of the system (light or dark desktop).
       Decided by the author (2026-12-18): *View → Colours* with *System* (the default),

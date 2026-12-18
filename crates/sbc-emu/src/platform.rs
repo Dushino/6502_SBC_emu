@@ -344,6 +344,12 @@ pub trait App {
     fn scheme(&mut self, _system: &mut dyn FnMut() -> Scheme) -> Scheme {
         Scheme::Dark
     }
+
+    /// The title of the main window now; `None` keeps the one it was
+    /// opened with.
+    fn title(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The colour scheme of the desktop: the XDG portal through SDL, otherwise
@@ -576,6 +582,7 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
     let started = Instant::now();
     let mut startup_focus = StartupFocus::default();
     let mut system_scheme = SystemScheme::default();
+    let mut title = settings.title.clone();
     let result = (|| -> Result<(), Box<dyn Error>> {
         'frames: loop {
             for event in event_pump.poll_iter() {
@@ -606,6 +613,14 @@ pub fn run(settings: &WindowSettings, app: &mut dyn App) -> Result<Finished, Box
                     )
                 };
                 release_lost_buttons(&mut imgui, flags.0);
+            }
+
+            // The title follows the app (e.g. the configuration saved under
+            // another name).
+            if let Some(new) = app.title().filter(|new| *new != title) {
+                // A title with a NUL byte cannot be set; the old one stays.
+                let _ = window.set_title(&new);
+                title = new;
             }
 
             // The colours may change between frames.

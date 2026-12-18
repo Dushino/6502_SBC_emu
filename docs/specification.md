@@ -57,12 +57,12 @@ The memory map of the reference machine, as used by the BIOS:
 ## 3. Starting the emulator
 
 ```text
-sbc-emu <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]... [--check]
+sbc-emu [<config-file>] [--load <file.com>:<bank>]... [--labels <file.lbl>]... [--check]
 ```
 
 | Argument | Meaning |
 | --- | --- |
-| `<config-file>` | Machine configuration (mandatory), see section 4 |
+| `<config-file>` | Machine configuration, see section 4; without it the window starts the configuration of the last start, or the empty machine (a 65C02 with RAM) and a choice (author, 2026-12-18); `--check` needs one |
 | `--load <file.com>:<bank>` | Load an Atari `.com` program into the given RAM bank (section 10); without `MBANK` only `--load <file.com>`. May be repeated. |
 | `--labels <file.lbl>` | Load debugger labels (section 9.4). May be repeated. |
 | `--check` | Build the machine, print a summary of it and exit; for checking configurations. |
@@ -961,8 +961,18 @@ extensions, and is described in full in [stimuli.md](stimuli.md).
   ImGui, so that a lost release cannot leave a window following the
   mouse.
 - **Start:** the machine runs as soon as the window opens, and again after
-  a power cycle. To debug the start of the BIOS, set a breakpoint and press
-  Reset.
+  a power cycle, unless *Run → Run after start* is off for the configuration
+  (author, 2026-12-18; kept in its layout): then it waits at the reset
+  vector. To debug the start of the BIOS, switch it off, or set a
+  breakpoint and press Reset.
+- **Machines** (menu *Machine*, author, 2026-12-18): *New configuration...*
+  (empty, or a copy of another configuration with its paths written for the
+  new place), *Open configuration...* (Ctrl+Shift+O), *Open recent* (the
+  last 10), *Save configuration as...* (the machine goes on with the new
+  file). Opening another machine is a new start with it: the layout of the
+  one before is saved, its debug settings are dropped, the command-line
+  options held only for the first one; a draft with changes in the window
+  *Configuration* is offered for saving first.
 - **Keyboard shortcuts** as in common debuggers: F5 run, F6 pause, F11 step
   into, F10 step over, Shift+F11 step out, Ctrl+F10 run to cursor, F9 toggle
   breakpoint, Ctrl+O load program, Ctrl+Shift+F5 power cycle (as "restart"

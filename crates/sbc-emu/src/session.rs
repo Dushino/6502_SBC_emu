@@ -94,6 +94,9 @@ pub struct Session {
     last_stop: Option<Stop>,
     /// The IRQ button of the toolbar is held.
     irq_button: bool,
+    /// The machine runs as soon as it is powered on (also after a power
+    /// cycle); otherwise it waits at the reset vector.
+    run_after_start: bool,
 }
 
 impl Session {
@@ -112,6 +115,7 @@ impl Session {
             speed: Speed::Slowed(1),
             last_stop: None,
             irq_button: false,
+            run_after_start: true,
         };
         session.report_load_warnings();
         session.start(Command::Run, now);
@@ -473,6 +477,17 @@ impl Session {
         self.restart_timing(now);
     }
 
+    /// Whether the machine runs as soon as it is powered on.
+    pub fn run_after_start(&self) -> bool {
+        self.run_after_start
+    }
+
+    /// Sets whether the machine runs as soon as it is powered on (from the
+    /// next power cycle; the window pauses a machine just started itself).
+    pub fn set_run_after_start(&mut self, run: bool) {
+        self.run_after_start = run;
+    }
+
     /// Pauses the running command.
     pub fn pause(&mut self) {
         self.debugger.pause();
@@ -615,6 +630,7 @@ impl Session {
             | Control::LoadProgram
             | Control::PowerCycle
             | Control::Configuration
+            | Control::OpenConfiguration
             | Control::Quit => {}
         }
     }
@@ -622,7 +638,7 @@ impl Session {
     /// Switches the machine off and on (specification, section 11): reads
     /// the configuration and every file it and `options` (the command line)
     /// name again, initialises RAM and video RAM, opens the serial devices
-    /// and resets; then runs. Breakpoints, watchpoints, event settings and
+    /// and resets; then runs (if it runs after the start). Breakpoints, watchpoints, event settings and
     /// messages stay; the trace is emptied, the stopwatch starts at 0.
     ///
     /// The new machine is first built without its serial devices: if
@@ -676,7 +692,11 @@ impl Session {
         if let Err(error) = &result {
             self.report_power_cycle_error(error);
         }
-        self.start(Command::Run, now);
+        if self.run_after_start {
+            self.start(Command::Run, now);
+        } else {
+            self.pause();
+        }
         result
     }
 

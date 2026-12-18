@@ -17,7 +17,7 @@ the pins of the chips (e.g. for a KIM-1). Not implemented: the 6532 RIOT
 ## 1. Starting the emulator
 
 ```text
-sbc-emu <config-file> [--load <file.com>:<bank>]... [--labels <file.lbl>]...
+sbc-emu [<config-file>] [--load <file.com>:<bank>]... [--labels <file.lbl>]...
         [--layout <file.layout>] [--check]
 ```
 
@@ -41,12 +41,17 @@ cargo run -p sbc-emu -- crates/sbc-core/tests/data/g3/g3.cfg --check
 ```
 
 Without `--check` the emulator opens its window and the machine runs at
-once. `--release` builds an optimised program: the emulation is fast enough
+once (unless *Run → Run after start* is switched off for the
+configuration, section 3.1). Without a configuration file the emulator
+starts the configuration of its last start; the first time (or if that file
+is gone) it starts an empty machine (a 65C02 with RAM,
+`~/.config/sbc-emu/empty.cfg`) and opens *Open configuration...* at once
+(section 3.12). `--release` builds an optimised program: the emulation is fast enough
 in the normal (debug) build too, but the window reacts more smoothly.
 
 | Argument | Meaning |
 | --- | --- |
-| `<config-file>` | The machine configuration (section 2). Mandatory. |
+| `<config-file>` | The machine configuration (section 2). Without it, the one of the last start (or the empty machine and a choice); `--check` needs one. |
 | `--load <file.com>:<bank>` | Load an Atari `.com` program into RAM bank `<bank>`. If the configuration has no `MBANK`, give only the file: `--load prog.com`. May be repeated. |
 | `--labels <file.lbl>` | Load debugger labels written by `ld65 -Ln`. May be repeated. |
 | `--layout <file.layout>` | Keep the windows in this file instead of the one next to the configuration (section 3.5). |
@@ -416,6 +421,9 @@ them wherever an address is entered, also with an offset (`_CH_PTR+1`).
 The window shows the menu, the toolbar, the panels and the status bar. The
 machine runs as soon as the window opens: in real time with `CLOCK` (or at
 the speed chosen last, see *Speed* below), at maximum speed without it.
+With *Run → Run after start* switched off (for each configuration, kept in
+its layout) it waits at the reset vector instead, also after a power cycle,
+e.g. to debug a BIOS from its first instruction; F5 runs it.
 Sliders (the scales of the VGA window and of the displays, the font size)
 also follow the mouse wheel while the mouse is over them: up adds one, down
 takes one away.
@@ -441,6 +449,11 @@ takes one away.
 | File → Save debug setup... | — | Saves the breakpoints, watchpoints, pin points, switches and locked keys into a file (section 3.11). |
 | File → Open debug setup... | — | Loads them back from such a file (section 3.11). |
 | File → Quit | Ctrl+Q | Ends the emulator, like closing the window. |
+| Run → Run after start | — | Whether the machine runs as soon as it is powered on (at the start and after a power cycle); otherwise it waits at the reset vector. For each configuration; on by default. |
+| Machine → New configuration... | — | A new configuration: empty or a copy of another one; the emulator switches to it (section 3.12). |
+| Machine → Open configuration... | Ctrl+Shift+O | Switches to another machine (section 3.12). |
+| Machine → Open recent | — | Switches to one of the last 10 configurations. |
+| Machine → Save configuration as... | — | Saves the configuration under another name and goes on with it (section 3.12). |
 | Machine → Configuration... | Ctrl+K | Opens the window that changes the configuration of the machine (section 3.12). |
 | Machine → Power cycle | Ctrl+Shift+F5 | Switches the machine off and on, reading all files again (section 3.7). |
 
@@ -1110,6 +1123,32 @@ above it if nothing else stands in their paragraph; a new item goes after
 the last item of its kind (or of its group: system items, address items,
 files, keypads and displays), otherwise at the end of the file. Paths
 chosen with *Browse...* are written relative to the configuration file.
+
+**Other machines** (the menu *Machine*):
+
+- *Open configuration...* (Ctrl+Shift+O) chooses a configuration file
+  (`.cfg`); *Open recent* lists the last 10 (kept in
+  `~/.config/sbc-emu/settings`). A configuration that cannot be built is
+  not opened: a window tells why, and the machine runs on.
+- *New configuration...* asks for the name and directory of the new file
+  and what it starts from: *Empty* (a 65C02 at 1 MHz with RAM at all
+  addresses) or *Copy of* another configuration (*Browse...* starts in the
+  `machines/` directory of the emulator, with the Ex65C02SBC_G3 and the
+  KIM-1). The paths of a copy are written relative to the new file, so it
+  finds the same ROMs, labels and programs. The emulator switches to the new
+  machine and opens the window *Configuration*.
+- *Save configuration as...* writes the configuration (the draft of the
+  window *Configuration*, if it has changes) under a new name, its paths
+  written for the new place. The machine goes on with the new file: the
+  layout is saved next to it from now on, the title of the window shows it;
+  a draft with changes is power cycled.
+- Opening another machine is like a new start with its configuration: the
+  layout of the machine before is saved, the main window closes and opens
+  again where it was, with the layout of the new machine. Breakpoints and
+  the other debug settings of the machine before are not taken over (save
+  them as a debug setup, section 3.11); `--load`, `--labels` and `--layout`
+  of the command line held only for the first machine. If the window
+  *Configuration* has changes, it asks first whether to save them.
 
 ## 4. Working on the BIOS
 

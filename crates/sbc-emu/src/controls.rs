@@ -107,6 +107,8 @@ pub enum Control {
     PowerCycle,
     /// Open the *Configuration* window.
     Configuration,
+    /// Open another configuration (another machine).
+    OpenConfiguration,
     /// End the emulator.
     Quit,
 }
@@ -141,6 +143,7 @@ impl Control {
             Control::LoadProgram => "Load program...",
             Control::PowerCycle => "Power cycle",
             Control::Configuration => "Configuration...",
+            Control::OpenConfiguration => "Open configuration...",
             Control::Quit => "Quit",
         }
     }
@@ -158,6 +161,7 @@ impl Control {
             Control::LoadProgram => Some("Ctrl+O"),
             Control::PowerCycle => Some("Ctrl+Shift+F5"),
             Control::Configuration => Some("Ctrl+K"),
+            Control::OpenConfiguration => Some("Ctrl+Shift+O"),
             Control::Quit => Some("Ctrl+Q"),
             Control::Slower => Some("Ctrl+PgDn, Ctrl+Keypad -"),
             Control::Faster => Some("Ctrl+PgUp, Ctrl+Keypad +"),
@@ -185,6 +189,7 @@ impl Control {
             | Control::ToggleBreakpoint
             | Control::PowerCycle
             | Control::Configuration
+            | Control::OpenConfiguration
             | Control::Quit => true,
         }
     }
@@ -233,6 +238,7 @@ pub fn control_for_key(key: ShortcutKey, shift: bool, ctrl: bool) -> Option<Cont
         (ShortcutKey::F11, true, false) => Some(Control::StepOut),
         (ShortcutKey::K, false, true) => Some(Control::Configuration),
         (ShortcutKey::O, false, true) => Some(Control::LoadProgram),
+        (ShortcutKey::O, true, true) => Some(Control::OpenConfiguration),
         (ShortcutKey::Q, false, true) => Some(Control::Quit),
         (ShortcutKey::PageDown | ShortcutKey::KeypadSubtract, false, true) => Some(Control::Slower),
         (ShortcutKey::PageUp | ShortcutKey::KeypadAdd, false, true) => Some(Control::Faster),
@@ -257,6 +263,7 @@ mod tests {
             (ShortcutKey::F5, true, true),
             (ShortcutKey::K, false, true),
             (ShortcutKey::O, false, true),
+            (ShortcutKey::O, true, true),
             (ShortcutKey::Q, false, true),
         ];
         for (key, shift, ctrl) in keys {

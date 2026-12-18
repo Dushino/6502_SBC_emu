@@ -175,7 +175,7 @@ fn the_colours_are_chosen_in_the_view_menu_and_kept() {
         "the switch is read in its light colours"
     );
     let text = std::fs::read_to_string(&settings).unwrap();
-    assert!(text.ends_with("colours=light\n"), "{text}");
+    assert!(text.contains("colours=light\n"), "{text}");
 
     // System: follows the desktop while the program runs.
     robot.click_menu("View");
@@ -191,7 +191,7 @@ fn the_colours_are_chosen_in_the_view_menu_and_kept() {
     robot.frame();
     assert_eq!(robot.scheme(), Scheme::Dark);
     let text = std::fs::read_to_string(&settings).unwrap();
-    assert!(text.ends_with("colours=system\n"), "{text}");
+    assert!(text.contains("colours=system\n"), "{text}");
 
     // Dark stays dark whatever the desktop does; started again, the choice
     // is kept.
@@ -458,4 +458,43 @@ fn the_configuration_window_changes_a_keypad_and_a_display_in_their_forms() {
         std::fs::read_to_string(&config).unwrap(),
         saved.replace("GROUPS 4 2\n", "GROUPS 4 2 COLOR GREEN\n")
     );
+}
+
+#[test]
+fn without_running_after_the_start_the_machine_waits_at_the_reset_vector() {
+    let temp = TempDir::new("run-after-start");
+    let config = ports_copy(&temp, "ports.cfg", "");
+    let mut robot = Robot::start(&config);
+    assert!(robot.session().is_running(), "runs by default");
+    assert!(robot.session().run_after_start());
+
+    // Switched off in the menu Run: a power cycle leaves the machine
+    // waiting.
+    robot.click_menu("Run");
+    robot.click("Run after start");
+    assert!(!robot.session().run_after_start());
+    robot.click_menu("Machine");
+    robot.click("Power cycle");
+    assert!(!robot.session().is_running());
+    robot.expect(&["Paused"]);
+    let cycles = robot.session().machine().cycles();
+    robot.frames(10);
+    assert_eq!(robot.session().machine().cycles(), cycles, "it waits");
+
+    // Kept in the layout: started again, it waits too; F5 runs it.
+    let mut robot = robot.restart();
+    assert!(!robot.session().run_after_start());
+    assert!(!robot.session().is_running());
+    let cycles = robot.session().machine().cycles();
+    robot.frames(10);
+    assert_eq!(robot.session().machine().cycles(), cycles);
+    robot.key(Key::F5);
+    assert!(robot.session().is_running());
+
+    // Switched on again: a power cycle runs it.
+    robot.click_menu("Run");
+    robot.click("Run after start");
+    robot.click_menu("Machine");
+    robot.click("Power cycle");
+    assert!(robot.session().is_running());
 }

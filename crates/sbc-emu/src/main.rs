@@ -23,6 +23,8 @@ mod keypad_window;
 mod label_field;
 mod layout;
 mod load_dialog;
+mod machine_dialog;
+mod machine_files;
 mod main_window;
 mod mbank_window;
 mod memory_panel;
