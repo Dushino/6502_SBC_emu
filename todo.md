@@ -6,11 +6,8 @@ Every new bug or requirement is written here first and only then worked on.
 ## Next steps
 
 - [ ] SER-1 steps 4-7 (the ESP32, unplugged and plugged in) by the author
-- [ ] Manual check UI-12 steps 10-12 and 15 (the export of the test machine in GTKWave and
-      PulseView, the speed) by the author; for step 12 install PulseView (setup guide,
-      section 11)
-- [ ] Manual check UI-19 steps 1-5 (how both colour schemes look, the theme of the desktop
-      followed) by the author
+- [ ] Manual check UI-12 steps 10-12 with `ports.cfg` (the bus PB0-PB7 and `trigger` in
+      GTKWave and PulseView) by the author
 - [ ] Manual check UI-20 steps 1-5 (the configuration window on the real machines, a serial
       adapter, the forms of the keypad and display) by the author
 - [ ] Manual check UI-21 steps 1-4 (another machine on the desktop, the start without a
@@ -45,6 +42,10 @@ _None open._
 
 ## Done
 
+- [x] Manual check UI-19 (colour schemes) by the author: all steps passed (2026-12-18)
+- [x] Manual check UI-12 steps 10-12 and 15 by the author (2026-12-18): passed with an export
+      of the Ex65C02SBC (IRQ) in GTKWave (*Zoom Fit* works) and PulseView; the speed stays at
+      100 %. The export of `ports.cfg` is still to be checked (Next steps)
 - [x] Requirement (author, 2026-12-18): git ignores the VCD files the logic analyser exports
       (`*.vcd`); they are saved next to the configuration by default, e.g.
       `machines/Ex65C02SBC/Ex65C02SBC-analyser.vcd`, and must not get into a commit.
