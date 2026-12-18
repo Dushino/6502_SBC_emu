@@ -24,12 +24,34 @@ after changes to the user interface, and all of them before a release.
 | [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | steps 2, 11, 12, 15 not run yet; the rest automatic (plan step 35) |
 | [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | automatic (plan step 36) |
 | [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | automatic (plan step 36) |
-| [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | not run yet |
-| [UI-16](#ui-16-6530-rriot-and-mirror-plan-step-31) | 6530 RRIOT and `MIRROR` | not run yet |
+| [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | steps 2 and 9 not run yet; the rest automatic (plan step 37) |
+| [UI-16](#ui-16-6530-rriot-and-mirror-plan-step-31) | 6530 RRIOT and `MIRROR` | automatic (plan step 37) |
 | [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | 2026-12-16, passed |
-| [UI-18](#ui-18-options-and-debug-setups) | Options and debug setups | not run yet |
+| [UI-18](#ui-18-options-and-debug-setups) | Options and debug setups | automatic (plan step 37) |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-16, steps 1-3 passed |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
+
+## What needs a person
+
+All the automatic checks run with `scripts/check.sh` (or alone with
+`cargo test -p sbc-emu main_window::checks`, about half a minute). What is
+left needs eyes on the screen, the desktop, a real computer's speed, other
+programs or hardware:
+
+| What | Steps | About |
+| --- | --- | --- |
+| The libraries, desktop windows (UI-1) | all | 5 min |
+| The main window, run control, layout (UI-2) | all | 15 min |
+| The VGA picture, a window dragged out (UI-4) | 2, 4 | 2 min |
+| The speed with a pin point (UI-11) | 13 | 1 min |
+| A desktop window, GTKWave, PulseView, the speed (UI-12) | 2, 10-12, 15 | 10 min |
+| How the digits and their ghosts look (UI-15) | 2, 9 | 2 min |
+| The KIM-1 with its ROMs (UI-17) | all | 10 min |
+| The program as one file (BUILD-1) | 4, 5 | 5 min |
+| The ESP32 (SER-1, BIOS-1) | SER-1 4-7, BIOS-1 all | 15 min |
+
+UI-3 (debugger panels) and UI-10 (font) are still to be made automatic
+(plan step 38).
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -350,28 +372,25 @@ ui14_keypad`.
 
 ## UI-15: Seven-segment display (plan step 30)
 
-The test machine `crates/sbc-emu/tests/data/display/display.cfg` runs
-`scan.s`: eight digits on the VIA (segments PA0-PA7, digits through a
-decoder on PB0-PB2) show `6502 -SbC.`, one digit on `PORT_OUT` shows the
-low four bits of the switches of `PORT_IN` in hex. Switch D0 makes the
-scanning slow, D1 writes the segments before the digit (ghosts), D2 keeps
-digit 0 four times as long. Start it and choose *View → Reset layout*.
+Steps 1, 3-8 and 10-13 are done by the test robot (plan step 37): the test
+`ui15_seven_segment_display` in `crates/sbc-emu/src/main_window/checks/`,
+which starts `crates/sbc-emu/tests/data/display/display.cfg`, checks the
+`--check` summary, the codes of `6502 -SbC.`, the tooltips (the share of
+time each digit is selected), the scale, the second display and its code
+from the switches, the slow scanning (one or two digits lit, moving to the
+right, also at maximum speed), the picture while paused, and the look after
+a restart. Run it alone with `cargo test -p sbc-emu
+ui15_seven_segment_display`.
+
+What needs a person: how the digits look. The test machine
+`crates/sbc-emu/tests/data/display/display.cfg` runs `scan.s`: eight digits
+on the VIA show `6502 -SbC.`; switch D1 of `PORT_IN` writes the segments
+before the digit (ghosts). Start it and choose *View → Reset layout*.
 
 | # | Action | Expected result |
 | --- | --- | --- |
-| 1 | `sbc-emu crates/sbc-emu/tests/data/display/display.cfg --check` | Two lines `Display: 8 digits, 8 segments: digit d is selected while PB0, PB1, PB2 of 6522 VIA ($8000-$80FF) (bit 0 first) hold 0 + d; …` and `Display: 1 digit, 8 segments: the one digit is always selected; …` |
-| 2 | The tab *Display 1 (6522 VIA ($8000-$80FF))* (also in *View*) | `6502 -SbC.` in red, slanted, in two groups of four with a gap; the unlit segments dark red, the decimal point after C lit; steady, no flicker |
-| 3 | *Show codes* | Under the digits `$7D $6D $3F $5B $40 $6D $7C $B9` |
-| 4 | Hover over the `2` | `Digit 3: selected by decoder output 3 of PB0, PB1, PB2`, `Selected` about 12 % `of the last 20 ms`, `Code $5B: a b d e g` |
-| 5 | *Scale* to 4 | The digits twice as big as at 2 (enlarge the window to see them all) |
-| 6 | The tab *Display 2 (PORT_OUT ($8301-$8301))* | A green `0`; its tooltip: `always selected`, `Selected 100.0 %` |
-| 7 | In the `PORT_IN` window switch D0 and D2 on | Display 2 shows `5` |
-| 8 | Switch D0 off (D2 stays on) | Display 1: digit 0 (`6`) as bright as before, the others a little dimmer; the tooltip of `6`: about 36 %, the others about 9 % |
-| 9 | Switch D2 off, D1 on | Faint ghosts: a digit shows weakly the segments of the digit to its right that it lacks (e.g. a faint middle segment g in the `0`, faint c and g on the `C`) |
-| 10 | Switch D1 off, D0 on | The scanning is slow (16 ms per digit): the digits flicker, one or two lit at a time, running from left to right |
-| 11 | Pause (F6) | The picture stays as it was |
-| 12 | Run again (F5), *Maximum speed* on | It still flickers: the brightness counts emulated time, not frames |
-| 13 | Quit and start again | Display 1 opens with scale 4 and the codes shown |
+| 2 | The tab *Display 1 (6522 VIA ($8000-$80FF))* | `6502 -SbC.` in red, slanted, in two groups of four with a gap; the unlit segments dark red, the decimal point after C lit; steady, no flicker |
+| 9 | In the *PORT_IN* window switch D1 on | Faint ghosts: a digit shows weakly the segments of the digit to its right that it lacks (e.g. a faint middle segment g in the `0`, faint c and g on the `C`) |
 
 Results of the last run:
 
@@ -381,30 +400,14 @@ Results of the last run:
 
 ## UI-16: 6530 RRIOT and `MIRROR` (plan step 31)
 
-The test machine `crates/sbc-emu/tests/data/riot/riot.cfg` has one 6530
-"A" (ports and timer at `$1740`, RAM at `$17C0`, ROM `riot.s` at `$1C00`,
-PB6 a chip select, PB7 wired to IRQ) and `$2000 - $FFFF MIRROR $0000 -
-$1FFF`. Its timer interrupts four times a second; the handler counts in the
-RAM of the chip and shows the count on port A. Start it and choose
-*View → Reset layout*.
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | `sbc-emu crates/sbc-emu/tests/data/riot/riot.cfg --check` | `$1740-$177F  6530 RRIOT A: ports and timer, PB6 chip select, PB7 to IRQ`, `RAM, 64 bytes`, `ROM riot.bin`, `$2000-$FFFF  MIRROR of $0000-$1FFF`, `Reset vector:  $1C00` |
-| 2 | The tab *6530 RRIOT A ($1740-$177F)* (also in *View*) | Port A: 8 outputs counting up 4 times a second; port B: 8 inputs, high; `Timer: count $…, divide by 1024` with the count going down; `Interrupt flag clear, enabled; PB7 wired to IRQ` |
-| 3 | Hover over PB6, click it | `PB6: input, 1; driven by the address decoder (a chip select of the 6530)`; the click changes nothing |
-| 4 | Click PB0 | PB0 goes to 0 (`$FE` next to *Port B*); click again: 1 |
-| 5 | Right-click the dot of PB7, *Record in analyser*; in the tab *Logic analyser* choose *Arm* | Short low pulses of PB7 four times a second (the interrupt, until the handler starts the timer again) |
-| 6 | Memory panel at `$17C0` | The count, the same as port A |
-| 7 | Memory panel at `$FFFA` | The same six bytes as at `$1FFA` (the vectors through the mirror) |
-| 8 | Pause (F6); in the memory panel write `$55` to `$37C0` | `$17C0` shows `$55` too (the mirror reaches the RAM of the chip) |
-| 9 | Reset | Port A all inputs again (`In`), then outputs counting from 0 |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 37): the test `ui16_rriot`
+in `crates/sbc-emu/src/main_window/checks/`, which starts
+`crates/sbc-emu/tests/data/riot/riot.cfg`, checks the `--check` summary, the
+window of the 6530 (port A counting, the timer counting down, PB6 a chip
+select), records PB7 in the logic analyser (its pulses four times a second;
+without a trigger it records all the time, *Arm* is not needed), reads the
+count and the vectors in the memory panel, writes through the mirror and
+resets. Run it alone with `cargo test -p sbc-emu ui16_rriot`.
 
 ## UI-17: KIM-1 (plan step 32)
 
@@ -434,24 +437,15 @@ Results of the last run:
 
 ## UI-18: Options and debug setups
 
-Start the test machine of UI-2 (`crates/sbc-core/tests/data/g3/g3.cfg`).
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | Untick *Follow PC*, scroll the disassembly to another place; in the memory panel go to `$0200`; tick *Maximum speed*; close the *Stack* panel (*View → Stack*); in *Stops and warnings* tick *Stop* at *Write to ROM*; quit and start again | All as left: *Follow PC* off at the same address, memory at `$0200`, *Maximum speed* on, no *Stack*, *Write to ROM* stops |
-| 2 | Set a breakpoint at `_RESET` (or any label) and one at an address, disable the second; a watchpoint; a pin point at `IRQ` of the VIA | Listed in *Breakpoints* |
-| 3 | *File → Save debug setup...*, name `try`, *Save* | `try.debug` next to `g3.cfg`; the dialog closes |
-| 4 | *File → Save debug setup...* again, `try`, *Save* | `The file exists: press Save again to replace it.`; a second *Save* saves |
-| 5 | Delete all points in *Breakpoints*; *File → Open debug setup...*, double-click `try.debug` | The points are back, the second breakpoint disabled |
-| 6 | Quit and start again | No points (they are not kept with the layout); *Open debug setup* brings them back |
-| 7 | Delete `crates/sbc-core/tests/data/g3/try.debug` | |
-| 8 | Over the *Scale* slider of the VGA window turn the mouse wheel up, then down; the same over *Size* in *View → Font...* | Up adds one, down takes one away, within the limits; the window does not scroll meanwhile |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 37): the test
+`ui18_options_and_debug_setups` in `crates/sbc-emu/src/main_window/checks/`,
+which copies the G3 test machine into a temporary directory, changes
+*Follow PC*, the disassembly, the memory panel, *Maximum speed*, the *Stack*
+panel and a stop and finds them kept after a restart; sets points, saves
+them as a debug setup (twice: the second Save replaces), deletes them,
+opens the setup, and opens it again after a restart; and turns the mouse
+wheel over the *Scale* of the VGA window and the *Size* of the font window.
+Run it alone with `cargo test -p sbc-emu ui18_options_and_debug_setups`.
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 

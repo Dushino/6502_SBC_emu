@@ -103,7 +103,7 @@ SER-1).
 | `fonts.rs` | The font settings of the program (`FontSettings`, file `~/.config/sbc-emu/settings`) and the monospaced fonts of the system (`fc-list`, `parse_fc_list`: the regular cut of each family, a static file rather than a variable one) |
 | `font_window.rs` | *View → Font...*: the list, the size, a preview; a change is a request to the platform, saved by the main window |
 | `main_window.rs` | The main window (`App`): menu, toolbar, dockspace with the default layout, status bar, the window of a failed power cycle; `run` starts it from the command line, `restore` takes over the saved layout and `layout_file` makes the one to save (both also for the test robot); `draw` draws a frame with or without OpenGL (without it the VGA window keeps the place of its picture empty); the time comes from a `Clock`: real time, or in tests a time the test sets (`Clock::Set`, which within one frame at maximum speed lets 1 ms pass per reading, so the frame ends) |
-| `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan steps 33-36) |
+| `main_window/robot.rs` | Tests only: the test robot (`Robot`, plan steps 33-37) |
 | `main_window/checks/` | Tests only: the manual checks done by the robot, one module and one test per check (`ui6_via_control_lines`, …), the steps numbered as in [manual-checks.md](manual-checks.md); `mod.rs`: `ports_copy` (the test machine of UI-7 with more lines, in a temporary directory), `enlarge_bottom` |
 | `session.rs` | The emulation behind the window, without drawing: `MachineSetup`, `Debugger`, `Pacer`, `SpeedMeter`, the maximum speed switch; `frame` runs the cycles of one frame, `apply` carries out a control, `status` gives the status bar; `power_cycle`, `load_program` |
 | `controls.rs` | The controls of the menu, toolbar and keyboard (`Control`), when they are enabled, the shortcuts |
@@ -1209,34 +1209,35 @@ of the layout file), without a file.
   nearest to another text, e.g. a field of one panel), `expect`,
   `expect_not`, `below` (the texts in the column under a heading),
   `color_of` and `greyed` (disabled text, or faded as a disabled widget),
-  `Text::words` with their colours, `find_line` and `shows_line` (texts one
-  after the other in a line, e.g. a row of a table), and `screen` (all
-  texts line by line, in the message of a failed test). The triangles of
-  one colour that are not characters (filled shapes, and lines, which Dear
-  ImGui draws with a texture at whole thicknesses; triangles without area
-  are left out) give `color_at` and `shows_color_in` (e.g. a scroll bar, the
-  ring of a pin point); `vertical_lines` finds the edges and bars of a
-  waveform; `dot` tells the level of a pin by the colour of the dot under
-  its name, `switch` and `led` the state of a switch of `PORT_IN` (colour
-  and knob) and of an LED of `PORT_OUT`, `ticked` a check box by its check
-  mark.
+  `Text::words` with their colours and `Text::word_middle`, `above` (the
+  text right above a name, e.g. `In` or `Out` of a pin), `find_line` and
+  `shows_line` (texts one after the other in a line, e.g. a row of a table),
+  and `screen` (all texts line by line, in the message of a failed test).
+  The triangles of one colour that are not characters (filled shapes, and
+  lines, which Dear ImGui draws with a texture at whole thicknesses;
+  triangles without area are left out) give `color_at`, `colors_in` (e.g.
+  the brightness of the segments of a display) and `shows_color_in` (e.g. a
+  scroll bar, the ring of a pin point); `vertical_lines` finds the edges and
+  bars of a waveform; `dot` tells the level of a pin by the colour of the
+  dot under its name, `switch` and `led` the state of a switch of `PORT_IN`
+  (colour and knob) and of an LED of `PORT_OUT`, `ticked` a check box by its
+  check mark.
 - **Doing.** `click` (an item: a part of a text two spaces or more from the
   rest, else the text containing it; fails if not unique), `click_near`,
   `click_tab` (a text on the colour of a tab; its label may be cut short),
   `click_toolbar`, `click_dot`, `click_holding` (keys held, e.g. Shift),
-  `right_click`, `right_click_dot`, `double_click`, `hover_at`, `hover_dot`,
-  `drag`, `pick` and `pick_at` (an item of a combo box: of the texts that
-  came with its list, which is turned with the wheel), `scroll_over`,
-  `scroll_at`, `press`, `release`, `key`, `key_with` (modifiers),
-  `key_down` and `key_up` (a key held), `type_text`, `resize` (the main
-  window), `wait`.
-  Like a person, the robot looks a moment after doing: a click draws two
-  frames after the release (a window opened by it shows in the second), a
-  key three after its release (a field that takes the focus back after
-  Enter has it only in the next frame), `hover_at` one more (a tooltip shows
-  in the second frame). The events go straight into Dear ImGui: SDL, X11
-  and the window manager are not tested (desktop windows, the focus of the
-  window manager stay manual).
+  `right_click`, `right_click_dot`, `double_click`, `double_click_at`,
+  `hover_at`, `hover_dot`, `drag`, `pick` and `pick_at` (an item of a combo
+  box: of the texts that came with its list, which is turned with the
+  wheel), `scroll_over`, `scroll_at`, `press`, `release`, `key`, `key_with`
+  (modifiers), `key_down` and `key_up` (a key held), `type_text`, `resize`
+  (the main window), `wait`. Like a person, the robot looks a moment after
+  doing: a click draws two frames after the release (a window opened by it
+  shows in the second), a key three after its release (a field that takes
+  the focus back after Enter has it only in the next frame), `hover_at` one
+  more (a tooltip shows in the second frame). The events go straight into
+  Dear ImGui: SDL, X11 and the window manager are not tested (desktop
+  windows, the focus of the window manager stay manual).
 - **Limits.** The robot does not see the picture of the VGA window (a test
   can render the picture of the `Vga` itself) and does not know what a
   window covers: a text under another window counts as shown.

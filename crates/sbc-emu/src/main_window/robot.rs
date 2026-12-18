@@ -128,13 +128,27 @@ impl Text {
     /// The words of the text (apart by spaces), each with the colour of its
     /// first character.
     pub fn words(&self) -> Vec<(&str, [u8; 4])> {
+        self.word_offsets()
+            .into_iter()
+            .map(|(first, word)| (word, self.color_at(first)))
+            .collect()
+    }
+
+    /// The middle of word `index` (see [`Text::words`]).
+    pub fn word_middle(&self, index: usize) -> [f32; 2] {
+        let (first, word) = self.word_offsets()[index];
+        self.middle_at(first, word.chars().count())
+    }
+
+    /// The words with their byte offsets.
+    fn word_offsets(&self) -> Vec<(usize, &str)> {
         let mut words = Vec::new();
         let mut start = None;
         for (offset, char) in self.text.char_indices().chain([(self.text.len(), ' ')]) {
             match (start, char == ' ') {
                 (None, false) => start = Some(offset),
                 (Some(first), true) => {
-                    words.push((&self.text[first..offset], self.color_at(first)));
+                    words.push((first, &self.text[first..offset]));
                     start = None;
                 }
                 _ => {}
@@ -527,6 +541,22 @@ impl Robot {
         )
     }
 
+    /// The text right above the text that is exactly `name`, in its column
+    /// (e.g. the direction of a pin, `In` or `Out`).
+    pub fn above(&self, name: &str) -> Text {
+        let below = self.find_exact(name);
+        let middle = below.middle()[0];
+        self.texts
+            .iter()
+            .filter(|text| {
+                (text.middle()[0] - middle).abs() < 2.0 * below.char_width
+                    && text.max[1] <= below.min[1] + 1.0
+            })
+            .max_by(|a, b| a.min[1].total_cmp(&b.min[1]))
+            .cloned()
+            .unwrap_or_else(|| panic!("nothing above `{name}`; the frame:{}", self.screen()))
+    }
+
     /// The texts in the column of the text that is exactly `name` (e.g. the
     /// heading of a table), below it, from the top, as long as they follow
     /// one another (at most three lines apart).
@@ -667,6 +697,20 @@ impl Robot {
         lines
     }
 
+    /// The colours of the shapes drawn in `rect` (left, top, right,
+    /// bottom), each once.
+    pub fn colors_in(&self, rect: [f32; 4]) -> Vec<[u8; 4]> {
+        let mut colors: Vec<[u8; 4]> = self
+            .triangles
+            .iter()
+            .filter(|triangle| in_rect(triangle.center(), rect))
+            .map(|triangle| triangle.color)
+            .collect();
+        colors.sort_unstable();
+        colors.dedup();
+        colors
+    }
+
     /// Whether a shape of the colour `color` is drawn in `rect` (left, top,
     /// right, bottom), e.g. a scroll bar.
     pub fn shows_color_in(&self, color: [u8; 4], rect: [f32; 4]) -> bool {
@@ -786,6 +830,11 @@ impl Robot {
     /// Double-clicks the text `text` (see [`Robot::place_of`]).
     pub fn double_click(&mut self, text: &str) {
         let at = self.place_of(text);
+        self.double_click_at(at);
+    }
+
+    /// Double-clicks at `at`.
+    pub fn double_click_at(&mut self, at: [f32; 2]) {
         self.move_to(at);
         for _ in 0..2 {
             self.press(MouseButton::Left);

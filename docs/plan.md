@@ -80,7 +80,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 34 | Automatic checks UI-4, UI-5, UI-7 | A9, A10 | done |
 | 35 | Automatic checks UI-11, UI-12 | A9, A10 | done |
 | 36 | Automatic checks UI-13, UI-14 | A9, A10 | done |
-| 37 | Automatic checks UI-15, UI-16, UI-18; the list left for the author | A9, A10 | planned |
+| 37 | Automatic checks UI-15, UI-16, UI-18; the list left for the author | A9, A10 | done |
 | 38 | Automatic checks UI-10 and the rest of UI-3 | A9, A10 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
@@ -621,6 +621,16 @@ The seven-segment display (its brightness as numbers), the 6530 RRIOT and
 `MIRROR`, the options and debug setups (a restart keeps them). Then one
 short check for the author with what needs a person: pictures, windows on
 the desktop, the speed, GTKWave and PulseView.
+
+Done: the robot reads the colours in a place (`colors_in`: the brightness
+of the segments), the text above a pin name (`above`: `In` or `Out`), the
+middle of a word of a text (a byte of the memory panel) and double-clicks a
+place. `main_window/checks/` with `ui15_seven_segment_display` (all steps
+but 2 and 9: how the digits and the ghosts look), `ui16_rriot` and
+`ui18_options_and_debug_setups`, all their steps. `docs/manual-checks.md`
+begins with *What needs a person*: the steps left, with the time they take.
+The check UI-16 asked to *Arm* the analyser, which needs a trigger; without
+one it records all the time, which the check now says.
 
 ### Step 38: Automatic checks UI-10 and the rest of UI-3
 

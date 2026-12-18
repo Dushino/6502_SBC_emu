@@ -8,14 +8,12 @@ Every new bug or requirement is written here first and only then worked on.
 - [ ] Optional, the author: a screenshot of the Ex65C02SBC with the ESP32 connected in place
       of `docs/images/ex65c02sbc.png` (made without it, so the BIOS waits at `KBD init..`)
 - [ ] Manual check UI-4 steps 2 and 4 (the VGA picture, a window dragged out) by the author
-- [ ] SER-1 steps 5-7 (the ESP32) by the author
+- [ ] SER-1 steps 4-7 (the ESP32, unplugged and plugged in) by the author
 - [ ] Manual check UI-11 step 13 (the speed with a pin point) by the author
 - [ ] Manual check UI-12 steps 2, 10-12 and 15 (a desktop window, GTKWave, PulseView, the
       speed) by the author; for its steps 11-12 install GTKWave and PulseView (setup guide,
       section 11)
-- [ ] Manual check UI-15 (seven-segment display) by the author
-- [ ] Manual check UI-16 (6530 RRIOT and MIRROR) by the author
-- [ ] Manual check UI-18 (options and debug setups) by the author
+- [ ] Manual check UI-15 steps 2 and 9 (how the digits and their ghosts look) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
@@ -27,7 +25,9 @@ Every new bug or requirement is written here first and only then worked on.
       steps made automatic are taken out of `docs/manual-checks.md`, which names the tests.
       Step 33 done: the robot; UI-6, UI-8, UI-9 automatic. Step 34 done: UI-5, UI-7 and
       UI-4 except its steps 2 and 4 automatic. Step 35 done: UI-11 except step 13, UI-12
-      except steps 2, 11, 12, 15. Step 36 done: UI-13, UI-14 automatic
+      except steps 2, 11, 12, 15. Step 36 done: UI-13, UI-14 automatic. Step 37 done:
+      UI-15 except steps 2 and 9, UI-16, UI-18 automatic; `docs/manual-checks.md`, *What
+      needs a person*
 - [ ] Requirement (author, 2026-12-18): configure the computer and its peripherals from the
       user interface (not only by editing the configuration file). To be specified with the
       author.
@@ -35,6 +35,9 @@ Every new bug or requirement is written here first and only then worked on.
       do not need a monospaced one (the tabs of the windows, labels, menus, buttons, …); the
       columns of values (memory, disassembly, registers, …) keep the monospaced font. To be
       specified with the author.
+- [ ] Requirement (author, 2026-12-18): run slowed down by powers of ten: 10×, 100×, 1000×,
+      10 000×, 100 000× and 1 000 000× slower than the clock of the machine. To be specified
+      with the author (e.g. where it is chosen, together with *Maximum speed*).
 
 ## Environment
 
