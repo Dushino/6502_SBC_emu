@@ -88,15 +88,20 @@ impl VgaWindow {
     }
 
     /// Draws the window: the picture is made anew from the video RAM.
+    /// Without OpenGL (`gl` is `None`, in tests) the place of the picture
+    /// stays empty.
     ///
     /// # Safety
     ///
-    /// The main OpenGL context must be current.
-    pub unsafe fn draw(&mut self, ui: &Ui, gl: &glow::Context, session: &Session) {
+    /// With `gl`, the main OpenGL context must be current.
+    pub unsafe fn draw(&mut self, ui: &Ui, gl: Option<&glow::Context>, session: &Session) {
         if !self.open {
             return;
         }
-        if self.texture.is_none() && self.error.is_none() {
+        if let Some(gl) = gl
+            && self.texture.is_none()
+            && self.error.is_none()
+        {
             // SAFETY: guaranteed by the caller of `draw`.
             match unsafe { platform::create_texture(gl, WIDTH, HEIGHT) } {
                 Ok(texture) => self.texture = Some(texture),
@@ -116,12 +121,16 @@ impl VgaWindow {
             return;
         };
         panel::window(ui, key, open).build(|| {
-            let Some(texture) = *texture else {
-                ui.text_wrapped(error.as_deref().unwrap_or_default());
+            if let Some(error) = error {
+                ui.text_wrapped(error);
                 return;
-            };
+            }
             ui.set_next_item_width(panel::px(ui, 120.0));
             panel::slider(ui, "Scale", scale, 1, MAX_VGA_SCALE);
+            let (Some(gl), Some(texture)) = (gl, *texture) else {
+                ui.dummy(picture_size(*scale));
+                return;
+            };
             if needs_drawing(*drawn, vga.changes()) {
                 vga.render(rgba);
                 // SAFETY: guaranteed by the caller of `draw`; `rgba` has the

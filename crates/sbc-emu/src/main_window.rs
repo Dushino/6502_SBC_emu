@@ -2,7 +2,11 @@
 //! and the dockspace for the panels. Every frame it lets the emulation run
 //! the cycles owed (decision D3), then draws.
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{
@@ -52,6 +56,59 @@ const POWER_CYCLE_FAILED: &str = "Power cycle failed";
 /// Width of the text in that window.
 const POPUP_TEXT_WIDTH: f32 = 520.0;
 
+/// Where the time of the window comes from: the emulation runs the cycles
+/// owed at that time (decision D3).
+#[derive(Clone)]
+pub enum Clock {
+    /// Real time since the clock was (re)started.
+    Real(Instant),
+    /// A time set by a test: it stands still until it is set again, except
+    /// within the run of one frame at maximum speed, which sees 1 ms pass at
+    /// every reading, so that the frame ends.
+    #[cfg(test)]
+    Set(Rc<Cell<Duration>>),
+}
+
+impl Clock {
+    /// Real time from now on.
+    pub fn real() -> Self {
+        Self::Real(Instant::now())
+    }
+
+    /// The time now.
+    fn now(&self) -> Duration {
+        match self {
+            Self::Real(started) => started.elapsed(),
+            #[cfg(test)]
+            Self::Set(now) => now.get(),
+        }
+    }
+
+    /// Real time starts again from zero; a set time stays.
+    fn restart(&mut self) {
+        match self {
+            Self::Real(started) => *started = Instant::now(),
+            #[cfg(test)]
+            Self::Set(_) => {}
+        }
+    }
+
+    /// The clock for the run of one frame.
+    fn for_frame(&self) -> impl FnMut() -> Duration + use<> {
+        let clock = self.clone();
+        #[cfg(test)]
+        let mut readings = 0u32;
+        move || match &clock {
+            Self::Real(started) => started.elapsed(),
+            #[cfg(test)]
+            Self::Set(now) => {
+                readings += 1;
+                now.get() + Duration::from_millis(u64::from(readings - 1))
+            }
+        }
+    }
+}
+
 /// The panels of the debugger.
 #[derive(Default)]
 struct Panels {
@@ -70,8 +127,8 @@ pub struct MainWindow {
     /// The configuration file and the command line, read again by a power
     /// cycle.
     startup: StartupOptions,
-    /// The clock of the session: times are measured from here.
-    started: Instant,
+    /// The clock of the session.
+    clock: Clock,
     panels: Panels,
     peripherals: Peripherals,
     load_dialog: LoadDialog,
@@ -109,13 +166,13 @@ pub struct MainWindow {
 }
 
 impl MainWindow {
-    /// The window of `session`, started from `startup`, whose times count
-    /// from `started`; `saved_layout` tells whether a saved window layout
+    /// The window of `session`, started from `startup`, whose times come
+    /// from `clock`; `saved_layout` tells whether a saved window layout
     /// exists (then the default layout is not applied).
     pub fn new(
         session: Session,
         startup: StartupOptions,
-        started: Instant,
+        clock: Clock,
         saved_layout: bool,
     ) -> Self {
         // Programs are looked for first next to the configuration.
@@ -125,7 +182,7 @@ impl MainWindow {
             .filter(|dir| !dir.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         Self {
-            started,
+            clock,
             load_dialog: LoadDialog::new(config_dir),
             setup_dialog: SetupDialog::new(
                 config_dir,
@@ -154,11 +211,38 @@ impl MainWindow {
     }
 
     fn now(&self) -> Duration {
-        self.started.elapsed()
+        self.clock.now()
+    }
+
+    /// Takes over what was saved with the layout of the configuration (its
+    /// Dear ImGui part goes to the platform): the VGA scale, the looks of
+    /// the displays, the logic analyser, the file of the pattern generator
+    /// (relative to `layout_dir`) and the options of the windows.
+    pub fn restore(&mut self, saved: &LayoutFile, layout_dir: &Path) {
+        let vga_scale = SavedScale::choose(saved.window.vga_scale, self.session.config().vga_scale);
+        self.peripherals.set_vga_scale(vga_scale);
+        self.peripherals.set_display_looks(&saved.window.displays);
+        if let Some(text) = &saved.analyzer {
+            let settings = AnalyzerSettings::parse(text);
+            self.analyzer.load(&settings, &mut self.session);
+        }
+        // The stimuli file of `STIMULI`, or the one shown last (a relative
+        // path is in the directory of the layout).
+        if self.session.generator().is_some() {
+            self.generator.follow(&self.session);
+        } else if let Some(file) = saved
+            .generator
+            .as_ref()
+            .map(|file| layout_dir.join(file))
+            .filter(|file| file.exists())
+        {
+            let _ = self.generator.open_file(&file, &DiskFiles, false);
+        }
+        self.load_options(&saved.options);
     }
 
     /// Carries out controls; returns false when the window must close.
-    fn apply(&mut self, gl: &glow::Context, controls: &[Control]) -> bool {
+    fn apply(&mut self, gl: Option<&glow::Context>, controls: &[Control]) -> bool {
         for &control in controls {
             let now = self.now();
             let cursor = self.panels.disassembly.cursor();
@@ -169,8 +253,9 @@ impl MainWindow {
                         self.load_dialog.open(&self.session);
                     }
                 }
-                // SAFETY: `apply` is called from `frame`, with the main
-                // OpenGL context current.
+                // SAFETY: `apply` is called only from `draw`, whose caller
+                // guarantees that with `gl` the main OpenGL context is
+                // current.
                 Control::PowerCycle => unsafe { self.power_cycle(gl, now) },
                 Control::RunToCursor => {
                     if let Some(address) = cursor {
@@ -193,8 +278,8 @@ impl MainWindow {
     ///
     /// # Safety
     ///
-    /// The main OpenGL context must be current.
-    unsafe fn power_cycle(&mut self, gl: &glow::Context, now: Duration) {
+    /// With `gl`, the main OpenGL context must be current.
+    unsafe fn power_cycle(&mut self, gl: Option<&glow::Context>, now: Duration) {
         let result = self
             .session
             .power_cycle(&self.startup, &DiskFiles, &HostSerialPorts, now);
@@ -266,7 +351,7 @@ impl MainWindow {
         }
         self.peripherals.load_options(options);
         if let Some(on) = options.flag("max_speed") {
-            let now = self.started.elapsed();
+            let now = self.now();
             self.session.set_max_speed(on, now);
         }
         self.panels.disassembly.load_options(options);
@@ -657,6 +742,11 @@ impl App for MainWindow {
         unsafe { self.peripherals.stop(gl) };
     }
 
+    fn frame(&mut self, ui: &Ui, gl: &glow::Context) -> bool {
+        // SAFETY: the platform calls `frame` with the main OpenGL context current.
+        unsafe { self.draw(ui, Some(gl)) }
+    }
+
     fn font_request(&mut self) -> Option<FontSettings> {
         let request = self.font_window.take_request();
         if request.is_some() {
@@ -672,20 +762,29 @@ impl App for MainWindow {
         self.font_window.loaded(result);
         self.save_font();
     }
+}
 
-    fn frame(&mut self, ui: &Ui, gl: &glow::Context) -> bool {
+impl MainWindow {
+    /// Runs the emulation for one frame and draws the window; returns
+    /// false when the window must close. Without OpenGL (`gl` is `None`, in
+    /// tests) the VGA window has no picture.
+    ///
+    /// # Safety
+    ///
+    /// With `gl`, the main OpenGL context must be current.
+    unsafe fn draw(&mut self, ui: &Ui, gl: Option<&glow::Context>) -> bool {
         // Opening the window takes a while: the emulation starts its clock
         // only now, instead of catching up that time in the first frame.
         if std::mem::take(&mut self.first_frame) {
-            self.started = Instant::now();
-            self.session.restart_timing(Duration::ZERO);
+            self.clock.restart();
+            let now = self.now();
+            self.session.restart_timing(now);
         }
         // Keys first, so that a step starts in this frame.
         if !self.apply(gl, &shortcuts(ui)) {
             return false;
         }
-        let started = self.started;
-        self.session.frame(&mut || started.elapsed());
+        self.session.frame(&mut self.clock.for_frame());
 
         let mut controls = Vec::new();
         self.menu(ui, &mut controls);
@@ -708,7 +807,7 @@ impl App for MainWindow {
         self.generator.draw(ui, session);
         panels.registers.draw(ui, session);
         panels.stack.draw(ui, session);
-        // SAFETY: the platform calls `frame` with the main OpenGL context current.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.peripherals.draw_vga(ui, gl, session) };
         panels.memory.draw(ui, session);
         match panels.disassembly.draw(ui, session, now) {
@@ -730,6 +829,11 @@ impl App for MainWindow {
         self.apply(gl, &controls)
     }
 }
+
+#[cfg(test)]
+mod checks;
+#[cfg(test)]
+mod robot;
 
 /// Runs the emulator in its window (`sbc-emu <config-file>`).
 pub fn run(options: &RunOptions) -> Outcome {
@@ -774,7 +878,6 @@ pub fn run(options: &RunOptions) -> Outcome {
             LayoutFile::default()
         }
     };
-    let vga_scale = SavedScale::choose(saved.window.vga_scale, setup.config.vga_scale);
     let settings_path =
         settings_home(|name| std::env::var_os(name)).map(|home| settings_file(&home));
     let font = settings_path
@@ -791,33 +894,14 @@ pub fn run(options: &RunOptions) -> Outcome {
         screenshot: options.screenshot.clone(),
         font: font.clone(),
     };
-    let started = Instant::now();
     let saved_layout = !saved.imgui.trim().is_empty();
     let mut window = MainWindow::new(
         Session::new(setup, Duration::ZERO),
         options.startup.clone(),
-        started,
+        Clock::real(),
         saved_layout,
     );
-    window.peripherals.set_vga_scale(vga_scale);
-    window.peripherals.set_display_looks(&saved.window.displays);
-    if let Some(text) = &saved.analyzer {
-        let settings = AnalyzerSettings::parse(text);
-        window.analyzer.load(&settings, &mut window.session);
-    }
-    // The stimuli file of `STIMULI`, or the one shown last (a relative
-    // path is in the directory of the layout).
-    if window.session.generator().is_some() {
-        window.generator.follow(&window.session);
-    } else if let Some(file) = saved
-        .generator
-        .as_ref()
-        .map(|file| layout_dir.join(file))
-        .filter(|file| file.exists())
-    {
-        let _ = window.generator.open_file(&file, &DiskFiles, false);
-    }
-    window.load_options(&saved.options);
+    window.restore(&saved, &layout_dir);
     window.font_window = FontWindow::new(font.clone());
     window.settings_path = settings_path;
     window.saved_font = font;

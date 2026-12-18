@@ -6,7 +6,9 @@ The order in which the emulator is built. It implements the
 
 **Status:** agreed with the author, December 2026; steps 1-24 done
 (16 December 2026). Phase 7 (logic analyser and pattern generator, steps
-25-28) was added on the author's request and is done too. Progress is shown in the
+25-28) was added on the author's request and is done too, and so is phase 8
+(peripherals on the pins of other devices, steps 29-32). Phase 9 (the manual
+checks made automatic, steps 33-38) is in progress. Progress is shown in the
 [overview](#overview); other work goes on with the items of
 [todo.md](../todo.md).
 
@@ -74,6 +76,12 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 30 | Seven-segment display | A5, A9 | done |
 | 31 | 6530 RRIOT and `MIRROR` | A2, A5, A9 | done |
 | 32 | KIM-1 machine | A9 | done |
+| 33 | Test robot for the main window; checks UI-6, UI-8, UI-9 | A9, A10 | done |
+| 34 | Automatic checks UI-4, UI-5, UI-7 | A9, A10 | planned |
+| 35 | Automatic checks UI-11, UI-12 | A9, A10 | planned |
+| 36 | Automatic checks UI-13, UI-14 | A9, A10 | planned |
+| 37 | Automatic checks UI-15, UI-16, UI-18; the list left for the author | A9, A10 | planned |
+| 38 | Automatic checks UI-10 and the rest of UI-3 | A9, A10 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -527,6 +535,59 @@ assembles to the original ROMs byte for byte), `vectors.com` (NMI and IRQ
 vectors to `$1C00`), `README.md`; the test `crates/sbc-core/tests/kim1.rs`
 works the monitor by the keypad and reads the display; manual section 2.4,
 manual check UI-17.
+
+## Phase 9 — Manual checks made automatic
+
+Requested by the author (todo.md, 2026-12-17): most steps of the manual
+checks only click and read what the windows show, so a test can do them.
+A **test robot** draws the whole main window with Dear ImGui but without a
+screen or OpenGL, with the machine running on a clock the test moves; it
+reads the texts and colours of the drawn frame, moves the mouse, clicks,
+holds keys and types. What needs eyes (how a picture looks, windows dragged
+out onto the desktop, the speed of the computer) or hardware stays in
+`docs/manual-checks.md`; the steps made automatic are taken out of it, and
+each check names its test. The robot puts its events straight into Dear
+ImGui: it does not test SDL, X11 or the window manager.
+
+### Step 33: Test robot for the main window; checks UI-6, UI-8, UI-9
+
+The main window draws without OpenGL (the VGA window keeps the place of its
+picture) and takes its time from a clock a test can set; the part of
+`run` that restores the saved layout is a method of the window, used by
+the robot too. The robot (`main_window/robot.rs`) and the checks of the
+VIA control lines (UI-6), the PIA window (UI-8) and the CIA window (UI-9).
+
+Done: `main_window.rs` (`Clock`, `draw` with `gl` as an `Option`,
+`restore`), `Peripherals` and `VgaWindow` without OpenGL;
+`main_window/robot.rs` (`Robot`; its own tests: reading, clicking, the
+clock); `main_window/checks/` with `ui6_via_control_lines`,
+`ui8_pia_window`, `ui9_cia_window`, all steps of the three checks; they are
+taken out of `docs/manual-checks.md`; architecture: *The test robot*.
+
+### Step 34: Automatic checks UI-4, UI-5, UI-7
+
+The peripheral windows of the G3 test machine, *Load program* and the
+power cycle (on a copy of the machine in a temporary directory), the
+input and output ports.
+
+### Step 35: Automatic checks UI-11, UI-12
+
+Pin points and the logic analyser.
+
+### Step 36: Automatic checks UI-13, UI-14
+
+The pattern generator and the keypad matrix.
+
+### Step 37: Automatic checks UI-15, UI-16, UI-18; the list left for the author
+
+The seven-segment display (its brightness as numbers), the 6530 RRIOT and
+`MIRROR`, the options and debug setups (a restart keeps them). Then one
+short check for the author with what needs a person: pictures, windows on
+the desktop, the speed, GTKWave and PulseView.
+
+### Step 38: Automatic checks UI-10 and the rest of UI-3
+
+The font window and the steps of the debugger panels not run yet.
 
 ## Later
 

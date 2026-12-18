@@ -103,9 +103,9 @@ pub fn edge_text(positive: bool) -> &'static str {
 }
 
 const INPUT_COLOR: [f32; 4] = [0.4, 0.8, 1.0, 1.0];
-const INPUT_COLOR_HIGH: [f32; 4] = [0.3, 0.9, 0.4, 1.0];
+pub const INPUT_COLOR_HIGH: [f32; 4] = [0.3, 0.9, 0.4, 1.0];
 pub const OUTPUT_COLOR: [f32; 4] = [1.0, 0.75, 0.3, 1.0];
-const LOW_COLOR: [f32; 4] = [0.35, 0.35, 0.4, 1.0];
+pub const LOW_COLOR: [f32; 4] = [0.35, 0.35, 0.4, 1.0];
 
 /// Width of the column of one pin.
 const PIN_WIDTH: f32 = 34.0;

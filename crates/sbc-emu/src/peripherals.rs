@@ -300,8 +300,8 @@ impl Peripherals {
     ///
     /// # Safety
     ///
-    /// The main OpenGL context must be current.
-    pub unsafe fn renew(&mut self, gl: &glow::Context, session: &Session) {
+    /// With `gl`, the main OpenGL context must be current.
+    pub unsafe fn renew(&mut self, gl: Option<&glow::Context>, session: &Session) {
         let mut new = Self::new(session);
         match (self.vga.take(), &mut new.vga) {
             (Some(old), Some(window)) => {
@@ -309,8 +309,12 @@ impl Peripherals {
                 // The new video RAM counts its changes from 0 again.
                 window.redraw();
             }
-            // SAFETY: guaranteed by the caller.
-            (Some(mut old), None) => unsafe { old.stop(gl) },
+            (Some(mut old), None) => {
+                if let Some(gl) = gl {
+                    // SAFETY: guaranteed by the caller.
+                    unsafe { old.stop(gl) };
+                }
+            }
             (None, _) => {}
         }
         for window in &mut new.acias {
@@ -376,12 +380,13 @@ impl Peripherals {
         }
     }
 
-    /// Draws the VGA window.
+    /// Draws the VGA window; without OpenGL (`gl` is `None`) the place of
+    /// its picture stays empty.
     ///
     /// # Safety
     ///
-    /// The main OpenGL context must be current.
-    pub unsafe fn draw_vga(&mut self, ui: &Ui, gl: &glow::Context, session: &Session) {
+    /// With `gl`, the main OpenGL context must be current.
+    pub unsafe fn draw_vga(&mut self, ui: &Ui, gl: Option<&glow::Context>, session: &Session) {
         if let Some(window) = &mut self.vga {
             // SAFETY: guaranteed by the caller.
             unsafe { window.draw(ui, gl, session) };

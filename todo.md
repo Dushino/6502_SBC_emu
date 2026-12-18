@@ -9,10 +9,7 @@ Every new bug or requirement is written here first and only then worked on.
       of `docs/images/ex65c02sbc.png` (made without it, so the BIOS waits at `KBD init..`)
 - [ ] Manual check UI-4 (peripheral windows) by the author
 - [ ] Manual check UI-5 (loading a program, power cycle) and SER-1 steps 5-7 by the author
-- [ ] Manual check UI-6 (VIA control lines) by the author
 - [ ] Manual check UI-7 (input and output ports) by the author
-- [ ] Manual check UI-8 (PIA window) by the author
-- [ ] Manual check UI-9 (CIA window) by the author
 - [ ] Manual check UI-11 (pin points) by the author
 - [ ] Manual check UI-12 (logic analyser) by the author; for its steps 11-12 install GTKWave
       and PulseView (setup guide, section 11)
@@ -27,7 +24,10 @@ Every new bug or requirement is written here first and only then worked on.
 
 - [ ] Requirement (author, 2026-12-17): go through the manual checks UI-4 to UI-9, UI-11 to
       UI-16 and UI-18 and turn what can be checked without a screen into automatic tests; a
-      short list of what needs a person or hardware stays for the author
+      short list of what needs a person or hardware stays for the author. Decided by the
+      author (2026-12-17): plan phase 9, steps 33-38 (also UI-10 and the rest of UI-3); the
+      steps made automatic are taken out of `docs/manual-checks.md`, which names the tests.
+      Step 33 done: the robot; UI-6, UI-8, UI-9 automatic
 
 ## Environment
 

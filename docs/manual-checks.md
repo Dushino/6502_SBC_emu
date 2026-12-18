@@ -2,8 +2,10 @@
 
 Checks that automated tests cannot do, because they need a person to look at
 the screen or to handle real hardware. Each check names the plan step that
-introduced it. Run the relevant checks after changes to the user interface,
-and all of them before a release.
+introduced it. Steps that only click and read what the windows show are done
+by the test robot (plan phase 9, [architecture](architecture.md), *The test
+robot*); a check made automatic names its test. Run the relevant checks
+after changes to the user interface, and all of them before a release.
 
 | Check | What | Last run |
 | --- | --- | --- |
@@ -12,10 +14,10 @@ and all of them before a release.
 | [UI-3](#ui-3-debugger-panels-plan-step-17) | Debugger panels | 2026-12-16, partly run |
 | [UI-4](#ui-4-peripheral-windows-plan-step-18) | Peripheral windows | not run yet |
 | [UI-5](#ui-5-loading-a-program-and-power-cycle-plan-step-19) | Loading a program, power cycle | not run yet |
-| [UI-6](#ui-6-via-control-lines-plan-step-21) | VIA control lines | not run yet |
+| [UI-6](#ui-6-via-control-lines-plan-step-21) | VIA control lines | automatic (plan step 33) |
 | [UI-7](#ui-7-input-and-output-ports-plan-step-22) | Input and output ports | not run yet |
-| [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | not run yet |
-| [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | not run yet |
+| [UI-8](#ui-8-pia-window-plan-step-23) | PIA window | automatic (plan step 33) |
+| [UI-9](#ui-9-cia-window-plan-step-24) | CIA window | automatic (plan step 33) |
 | [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-16, steps 1-3 passed (Claude) |
 | [UI-10](#ui-10-font) | Font and its size | not run yet |
 | [UI-11](#ui-11-pin-points) | Pin points | not run yet |
@@ -216,25 +218,11 @@ Results of the last run:
 
 ## UI-6: VIA control lines (plan step 21)
 
-Start the test machine as for UI-4 and open the *6522 VIA* tab. The test
-program enables only the timer 1 interrupt and never reads the ports, so
-the flags of the control lines stay set; their logic (edges, handshakes,
-latching, shift register) is checked by the automated tests.
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | Look under the ports | `CA1`, `CA2` under port A and `CB1`, `CB2` under port B, all `In` with green dots; next to them `CA1: falling edge`, `CA2: input, falling edge`, `CB1: falling edge`, `CB2: input, falling edge` |
-| 2 | Hover over the dot of `CA2` | `CA2: input, 1; click to switch` |
-| 3 | Click the dot of `CA1` | The dot turns grey; `IFR $02` (the CA1 flag; the IRQ stays inactive, as the program does not enable it) |
-| 4 | Click it again | Green again; `IFR` stays `$02` (the rising edge is not active) |
-| 5 | Click the dot of `CB2` | `IFR $0A` (CA1 and CB2) |
-| 6 | Press *Reset* | `IFR $00`; the dots keep their levels (they are outside the VIA) |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 33): the test
+`ui6_via_control_lines` in `crates/sbc-emu/src/main_window/checks/`, which
+starts the G3 test machine, clicks the control lines of the VIA, reads their
+texts, the flags (`IFR`) and the colours of their dots, and presses *Reset*.
+Run it alone with `cargo test -p sbc-emu ui6_via_control_lines`.
 
 ## UI-7: Input and output ports (plan step 22)
 
@@ -267,53 +255,20 @@ Results of the last run:
 
 ## UI-8: PIA window (plan step 23)
 
-The machine of UI-7 also has a PIA at `$8304-$8307` (the test program does
-not use it):
-
-```bash
-cargo run -p sbc-emu -- crates/sbc-emu/tests/data/ports/ports.cfg
-```
-
-Choose *View → Reset layout*, then open the tab *6520 PIA ($8304-$8307)*.
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | Look at the window | `IRQA: inactive  IRQB: inactive`; ports A and B with eight `In` pins each and green dots; `CA1`, `CA2`, `CB1`, `CB2` as inputs; the texts `CA1: falling edge, IRQ off`, `CA2: input, falling edge, IRQ off`, `DDRA selected` (and the same for B); `ORA $00  DDRA $00  CRA $00` |
-| 2 | Click the dot of `CA1` | Grey; `CRA $80` (the CA1 flag); IRQA stays inactive (not enabled) |
-| 3 | Click the dot of `CB2` | Grey; `CRB $40` (the CB2 flag) |
-| 4 | Click the dot of `PA3` | Grey; port A shows `$F7` |
-| 5 | Press *Reset* | `CRA $00`, `CRB $00`; the dots keep their levels |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 33): the test
+`ui8_pia_window` in `crates/sbc-emu/src/main_window/checks/`, which starts
+`crates/sbc-emu/tests/data/ports/ports.cfg`, opens the PIA window, checks
+its texts and dots, clicks `CA1`, `CB2` and `PA3` and presses *Reset*. Run
+it alone with `cargo test -p sbc-emu ui8_pia_window`.
 
 ## UI-9: CIA window (plan step 24)
 
-The machine of UI-7 also has a CIA at `$8310-$831F` (the test program does
-not use it):
-
-```bash
-cargo run -p sbc-emu -- crates/sbc-emu/tests/data/ports/ports.cfg
-```
-
-Choose *View → Reset layout*, then open the tab *6526 CIA ($8310-$831F)*.
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | Look at the window | `IRQ: inactive`; ports A and B with eight `In` pins each; `CNT`, `SP` under port A and `PC` (`Out`, amber) and `FLAG` under port B; the texts `CNT: input`, `SP: serial in, 0 of 8`, `TA: stopped, continuous, clock`, `PC: low after port B access`, `FLAG: falling edge`, `TB: stopped, continuous, clock`; `TA $0000 (latch $FFFF)` |
-| 2 | Watch `TOD` | It counts tenths of seconds from `1:00:00.0 AM` |
-| 3 | Click the dot of `FLAG` | Grey; `ICR $10` |
-| 4 | Set `SP` low (click), then click `CNT` twice (low, high) | `SP: serial in, 1 of 8` |
-| 5 | Press *Reset* | `ICR $00`, `TOD` starts again at `1:00:00.0 AM`; the dots keep their levels |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 33): the test
+`ui9_cia_window` in `crates/sbc-emu/src/main_window/checks/`, which starts
+`crates/sbc-emu/tests/data/ports/ports.cfg`, opens the CIA window, checks
+its texts and dots, watches the time of day count, clicks `FLAG`, shifts a
+bit in through `SP` and `CNT` and presses *Reset*. Run it alone with `cargo
+test -p sbc-emu ui9_cia_window`.
 
 ## BUILD-1: The program as one file
 
