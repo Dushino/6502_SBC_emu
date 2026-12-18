@@ -13,15 +13,17 @@ use sbc_core::keypad::{KeyRef, Keypad};
 use crate::panel;
 use crate::session::Session;
 
-const CAP_COLOR: [f32; 4] = [0.78, 0.78, 0.8, 1.0];
+/// A key cap, an extra key (wired to RES, NMI or IRQ), the label of a key
+/// whose row is selected now, the frame of a locked key.
+pub const CAP_COLOR: [f32; 4] = [0.78, 0.78, 0.8, 1.0];
 const CAP_PRESSED_COLOR: [f32; 4] = [0.52, 0.52, 0.56, 1.0];
-const EXTRA_COLOR: [f32; 4] = [0.86, 0.56, 0.46, 1.0];
+pub const EXTRA_COLOR: [f32; 4] = [0.86, 0.56, 0.46, 1.0];
 const EXTRA_PRESSED_COLOR: [f32; 4] = [0.62, 0.38, 0.3, 1.0];
 const EDGE_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 1.0];
 const SHADOW_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
 const LABEL_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
-const SCANNED_COLOR: [f32; 4] = [0.05, 0.3, 0.85, 1.0];
-const LOCKED_COLOR: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
+pub const SCANNED_COLOR: [f32; 4] = [0.05, 0.3, 0.85, 1.0];
+pub const LOCKED_COLOR: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
 
 /// The key of Dear ImGui of a key name of the configuration
 /// (`sbc_core::keypad::KEY_NAMES`).

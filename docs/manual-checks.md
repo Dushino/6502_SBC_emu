@@ -22,8 +22,8 @@ after changes to the user interface, and all of them before a release.
 | [UI-10](#ui-10-font) | Font and its size | not run yet |
 | [UI-11](#ui-11-pin-points) | Pin points | step 13 not run yet; the rest automatic (plan step 35) |
 | [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | steps 2, 11, 12, 15 not run yet; the rest automatic (plan step 35) |
-| [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | not run yet |
-| [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | not run yet |
+| [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | automatic (plan step 36) |
+| [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | automatic (plan step 36) |
 | [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | not run yet |
 | [UI-16](#ui-16-6530-rriot-and-mirror-plan-step-31) | 6530 RRIOT and `MIRROR` | not run yet |
 | [UI-17](#ui-17-kim-1-plan-step-32) | KIM-1 | 2026-12-16, passed |
@@ -323,69 +323,30 @@ Results of the last run:
 
 ## UI-13: Pattern generator (plan step 28)
 
-Start the test machine of UI-7 (`crates/sbc-emu/tests/data/ports/ports.cfg`)
-and choose *View → Reset layout*. Its VIA runs a 100 Hz timer interrupt;
-`PORT_IN` is at `$8300`.
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | *View → Pattern generator*, *New* | A table with a comment and `$device` `6522 VIA ($8000-$80FF)`; `File …/new.stim` |
-| 2 | *+ Line*, *Command* `set`; *Arguments*: `PA`, `=`, click the value, type `$41`, Enter | The line `PA = $41`, *Device* `VIA $8000` |
-| 3 | *+ Line* `# delay`, value `20`, unit `ms`; *+ Line* `set`: `PA`, `=`, `$00` | `#20ms` and `PA = $00` |
-| 4 | *Start* | `Running`, `new.stim, line …: waiting until cycle …`; in the VIA window port A shows `$41`, then after 20 ms `$00` (the inputs), and the window says `Stopped (or the file ended)` |
-| 5 | Change the value of line 2 to `x`, Enter | A red message `line 2: … is not a number`; the field stays to be corrected; Escape keeps `$41` |
-| 6 | Add the lines `$repeat` (count empty: `for ever`), `$wait IRQ fall`, `set CA1 ^= 1`, `$endrep` (right-click a number to insert or move lines); *Start* | `waiting for IRQ fall`, the marker `>` on the `$wait` line; CA1 in the VIA window changes 100 times a second (its tooltip: `driven by the pattern generator (new.stim)`) |
-| 7 | Click the dot of CA1 in the VIA window | Nothing changes: the generator drives it |
-| 8 | Add `$device $8300` and `set D0 = 1` before `$repeat`; *Restart*; open the *PORT_IN* tab and click the switch of D0 | D0 stays 1; the tooltip of its switch: `Driven by the pattern generator (new.stim): the switch waits` |
-| 9 | *Stop* | The switch of D0 works again; CA1 can be clicked again |
-| 10 | *Save as...*, a file in the project's `crates/sbc-emu/tests/data/ports/`, e.g. `try.stim`; open the file in a text editor | The text of the table, indented within the repeat, comments after `//` |
-| 11 | In the editor add a line `PA0 = x` and save; *Reload* | The line in red as written; its tooltip: `` `x` is not a number ``; click it, correct it to `PA0 = 2`, Enter: no longer red (the format reads it) |
-| 12 | *Start* | Not started: `try.stim, line …: `PA0` is a pin: 0 or 1` (the machine's check) |
-| 13 | Delete the line (right-click its number, *Delete*), *Save*; add `STIMULI try.stim` to a copy of `ports.cfg` next to it, start the emulator with the copy | The generator window opens, `Running`, the table shows `try.stim` |
-| 14 | *File → Power cycle* | The file starts again from its first line |
-| 15 | Remove the test files (`try.stim` and the copy of the configuration) | |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 36): the test
+`ui13_pattern_generator` in `crates/sbc-emu/src/main_window/checks/`, which
+starts `crates/sbc-emu/tests/data/ports/ports.cfg`, makes the table of a new
+file line by line (`set`, a delay, `$repeat` for ever with `$wait IRQ fall`
+and `CA1 ^= 1`), starts it and watches port A and CA1 of the VIA, types a
+wrong value, adds `D0 = 1` on `PORT_IN` (followed by `$device $8000` again,
+as `$device` holds for all the lines after it), sees the switch wait and
+work again after *Stop*, saves the file into a temporary directory, reads
+back a line the format cannot read, lets the machine's check refuse a start,
+and starts the file from a configuration with `STIMULI` and after a power
+cycle. Its delay is 200 ms instead of 20 ms: the robot looks once a frame.
+Run it alone with `cargo test -p sbc-emu ui13_pattern_generator`.
 
 ## UI-14: Keypad matrix (plan step 29)
 
-Copy `crates/sbc-emu/tests/data/ports/ports.cfg` to `try-keypad.cfg` in the
-same directory and add at its end:
-
-```
-KEYPAD 4x4 ROWS $8000 PB0-PB3 LOW COLUMNS $8000 PB4-PB7 LOW \
-       KEYS "1 2 3 A" "4 5 6 B" "7 8 9 C" "E 0 F D:Enter" EXTRA NM:NMI RS:RESET
-```
-
-Start the emulator with the copy. The test program does not use port B,
-so its pins are inputs: clicking PB0-PB3 in the VIA window selects the rows
-by hand (a key pressed takes effect at once; a click on a row pin alone is
-not followed until the program writes to the VIA).
-
-| # | Action | Expected result |
-| --- | --- | --- |
-| 1 | `sbc-emu try-keypad.cfg --check` | A line `Keypad: 4x4, 16 keys, 2 extra: a row is active while its pin (PB0, PB1, PB2, PB3) of 6522 VIA ($8000-$80FF) is low; a column (PB4, …) is low while a pressed key connects it to an active row, otherwise high` |
-| 2 | The window *Keypad 1 (6522 VIA ($8000-$80FF))* (also in *View*) | 16 grey keys in 4 lines, then NM and RS in red; the rule of the wiring under them |
-| 3 | Hover over `D` | `D: row 3 (pin PB3), column 3 (pin PB7)`, `Keys of the computer: Enter` |
-| 4 | In the VIA window hover over PB4, click it | `PB4: input, 1; driven by keypad 1`; the click changes nothing |
-| 5 | Click PB0 in the VIA window (to 0) | The labels of `1 2 3 A` turn blue (row 0 selected) |
-| 6 | Hold `2` with the left mouse button | PB5 is 0 while it is held, 1 again after |
-| 7 | Right-click `A`, then move the mouse away | `A` stays pressed with a yellow frame; PB7 is 0; right-click `A` again: released, PB7 is 1 |
-| 8 | Click into the keypad window, press and hold Enter | Nothing (D is in row 3, not selected); click PB3 to 0 as well, hold Enter again: PB7 is 0 while it is held |
-| 9 | Pause (F6), click `NM`, then F11 | The NMI is entered: the disassembly is at `nmi` (the handler of the test program) |
-| 10 | Click `RS` | The machine resets (as *Reset*): the disassembly is at the reset vector |
-| 11 | Add ` GHOSTING` to the end of the keypad's second line, start again; click PB0 to 0; lock `1`, `4` and `5` with right clicks | PB4 (key 1) and also PB5 are 0: key 2 is not pressed, but column 1 reaches row 0 through 5, row 1 and 4, 1 (a phantom key); without `GHOSTING` only PB4 |
-| 12 | Delete `try-keypad.cfg` | |
-
-Results of the last run:
-
-| Date | System | Result |
-| --- | --- | --- |
-| | | not run yet |
+All steps are done by the test robot (plan step 36): the test `ui14_keypad`
+in `crates/sbc-emu/src/main_window/checks/`, which writes a copy of
+`crates/sbc-emu/tests/data/ports/ports.cfg` with a 4x4 keypad on port B of
+the VIA into a temporary directory, checks its `--check` summary, drags the
+keypad window beside the VIA window, checks the keys, their tooltip and
+colours, selects rows with the pins of the VIA, holds and locks keys (also
+Enter on the computer's keyboard), presses NM and RS, and compares a phantom
+key with and without `GHOSTING`. Run it alone with `cargo test -p sbc-emu
+ui14_keypad`.
 
 ## UI-15: Seven-segment display (plan step 30)
 

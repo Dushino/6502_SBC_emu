@@ -909,7 +909,8 @@ impl Robot {
 
     /// Chooses `item` in the combo box at `combo` (see [`Robot::pick`]).
     /// The list opens below the box or above it, scrolled to the item
-    /// chosen: it is turned to its start first.
+    /// chosen: it is turned to its start first. Its items are the texts in
+    /// the column of the box that were not there before it opened.
     pub fn pick_at(&mut self, combo: [f32; 2], item: &str) {
         let preview = self
             .texts
@@ -918,6 +919,7 @@ impl Robot {
             .cloned()
             .unwrap_or_else(|| panic!("no combo box at {combo:?}; the frame:{}", self.screen()));
         let line = preview.max[1] - preview.min[1];
+        let before: Vec<Text> = self.texts.clone();
         self.click_at(combo);
         for turn in 0..60 {
             let list: Vec<&Text> = self
@@ -928,6 +930,7 @@ impl Robot {
                     (text.min[0] - preview.min[0]).abs() < 12.0
                         && distance > 4.0
                         && distance < 12.0 * line
+                        && !before.contains(text)
                 })
                 .collect();
             if let Some(found) = list.iter().find(|text| text.text == item) {
@@ -998,6 +1001,18 @@ impl Robot {
             self.context.io_mut().add_key_event(modifier, false);
         }
         self.frames(3);
+    }
+
+    /// Presses `key` (and holds it) and draws a frame.
+    pub fn key_down(&mut self, key: Key) {
+        self.context.io_mut().add_key_event(key, true);
+        self.frame();
+    }
+
+    /// Releases `key` and draws a frame.
+    pub fn key_up(&mut self, key: Key) {
+        self.context.io_mut().add_key_event(key, false);
+        self.frame();
     }
 
     /// Presses and releases `key`.

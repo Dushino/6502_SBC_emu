@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use dear_imgui_rs::Key;
 
+use super::enlarge_bottom;
 use crate::analyzer_window::{BUSY_COLOR, NAME_WIDTH, WAVE_COLOR};
 use crate::main_window::robot::{Robot, emu_data, rgba};
 use crate::pin_watch::RECORDED_COLOR;
@@ -98,8 +99,7 @@ fn ui12_logic_analyser() {
     // 2. A large window (instead of a desktop window of its own); the
     //    whole recording: short pulses as bars, about 10 ms apart.
     robot.resize([1400.0, 1400.0]);
-    let tabs = robot.find_exact("Messages").min[1];
-    robot.drag([700.0, tabs - 7.0], [700.0, 400.0]);
+    enlarge_bottom(&mut robot, 400.0);
     robot.wait(Duration::from_millis(60));
     robot.key(Key::F6);
     robot.click("Fit");

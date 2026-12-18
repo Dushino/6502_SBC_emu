@@ -79,7 +79,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 33 | Test robot for the main window; checks UI-6, UI-8, UI-9 | A9, A10 | done |
 | 34 | Automatic checks UI-4, UI-5, UI-7 | A9, A10 | done |
 | 35 | Automatic checks UI-11, UI-12 | A9, A10 | done |
-| 36 | Automatic checks UI-13, UI-14 | A9, A10 | planned |
+| 36 | Automatic checks UI-13, UI-14 | A9, A10 | done |
 | 37 | Automatic checks UI-15, UI-16, UI-18; the list left for the author | A9, A10 | planned |
 | 38 | Automatic checks UI-10 and the rest of UI-3 | A9, A10 | planned |
 
@@ -602,6 +602,18 @@ program then*, which is ticked from the start; it now says so.
 ### Step 36: Automatic checks UI-13, UI-14
 
 The pattern generator and the keypad matrix.
+
+Done: the robot holds keys of the keyboard (`key_down`, `key_up`) and
+takes as the list of a combo box only the texts that came with it (so that
+the same word in another row is not taken). `main_window/checks/` with
+`ui13_pattern_generator` and `ui14_keypad`, all their steps; the helpers
+`ports_copy` (the test machine of UI-7 with more lines, in a temporary
+directory) and `enlarge_bottom` (the splitter above the panels at the
+bottom dragged up). The keypad window is dragged into the dock on the right
+to be seen beside the VIA window. The check UI-13 added `$device $8300`
+before the loop, whose lines then named pins of `PORT_IN` (the start
+refuses them, rightly); the test adds `$device $8000` after `D0 = 1`, and
+waits 200 ms instead of 20 ms to see the first value.
 
 ### Step 37: Automatic checks UI-15, UI-16, UI-18; the list left for the author
 
