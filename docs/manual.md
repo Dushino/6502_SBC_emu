@@ -662,7 +662,11 @@ instructions teal, directives (`.segment`) violet, macros brown (pale yellow
 in the dark colours), labels and constants where they are defined red (light
 blue), numbers green, strings red-brown. What a word is depends on its
 place: `inc` is an instruction at the start of a statement and a name in an
-operand. Other files have no colours.
+operand. A `.zap` file has its keywords and the functions built into the
+compiler (`low`, `high`, `peek`, …) in violet, the types (`byte`, `const`)
+blue, the names of procedures and functions before `(` brown (pale yellow),
+the attributes (`#keep`) blue-green; a block `asm ... end` in it has the
+colours of the assembly. Other files have no colours.
 
 **The panel in use.** F11, F10, F9 and Ctrl+F10 (and their buttons and menu
 items) act on one of the panels *Source* and *Disassembly*: on the one that

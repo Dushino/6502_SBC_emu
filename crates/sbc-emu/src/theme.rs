@@ -99,6 +99,12 @@ impl SchemeChoice {
 /// read on the bar of the line of the PC.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SyntaxColors {
+    /// [`Kind::Keyword`].
+    pub keyword: [f32; 4],
+    /// [`Kind::Type`].
+    pub type_name: [f32; 4],
+    /// [`Kind::Attribute`].
+    pub attribute: [f32; 4],
     /// [`Kind::Comment`].
     pub comment: [f32; 4],
     /// [`Kind::Instruction`].
@@ -119,6 +125,9 @@ impl SyntaxColors {
     /// The colour of a piece of a source.
     pub fn of(&self, kind: Kind) -> [f32; 4] {
         match kind {
+            Kind::Keyword => self.keyword,
+            Kind::Type => self.type_name,
+            Kind::Attribute => self.attribute,
             Kind::Comment => self.comment,
             Kind::Instruction => self.instruction,
             Kind::Directive => self.directive,
@@ -219,6 +228,9 @@ pub const DARK: Palette = Palette {
     line_hovered: [1.0, 1.0, 1.0, 0.04],
     line_selected: [1.0, 1.0, 1.0, 0.07],
     syntax: SyntaxColors {
+        keyword: [0.82, 0.63, 0.80, 1.0],
+        type_name: [0.50, 0.71, 0.88, 1.0],
+        attribute: [0.29, 0.74, 0.86, 1.0],
         comment: [0.60, 0.73, 0.55, 1.0],
         instruction: [0.31, 0.79, 0.69, 1.0],
         directive: [0.82, 0.63, 0.80, 1.0],
@@ -265,6 +277,9 @@ pub const LIGHT: Palette = Palette {
     line_hovered: [0.0, 0.0, 0.0, 0.05],
     line_selected: [0.0, 0.0, 0.0, 0.09],
     syntax: SyntaxColors {
+        keyword: [0.56, 0.00, 0.70, 1.0],
+        type_name: [0.00, 0.00, 1.00, 1.0],
+        attribute: [0.03, 0.36, 0.46, 1.0],
         comment: [0.00, 0.39, 0.00, 1.0],
         instruction: [0.11, 0.36, 0.44, 1.0],
         directive: [0.56, 0.00, 0.70, 1.0],
@@ -692,6 +707,9 @@ mod tests {
             // still well enough on the bar selected under the mouse.
             let pressed = colors.line(PcLine::Standing, true).hovered;
             for kind in [
+                Kind::Keyword,
+                Kind::Type,
+                Kind::Attribute,
                 Kind::Comment,
                 Kind::Instruction,
                 Kind::Directive,

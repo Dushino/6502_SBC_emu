@@ -309,6 +309,38 @@ fn the_assembly_is_shown_in_the_colours_of_its_syntax() {
     assert!(passing.colors.iter().all(|&color| color == amber));
 }
 
+/// Plan step 54: a `.zap` source in the colours of its syntax, its block
+/// `asm` in those of the assembly.
+#[test]
+fn a_zap_source_is_shown_in_the_colours_of_its_syntax() {
+    let temp = TempDir::new("syntax-zap");
+    let mut robot = Robot::start(zap_copy(&temp));
+    robot.key(Key::F6);
+    robot.click_tab("Source");
+    robot.click_toolbar("Reset");
+    let usual = robot.style_color(StyleColor::Text);
+    let syntax = &palette().syntax;
+    // The line of the PC, `Init()`: the disassembly names it too.
+    let pc = robot.find("9  F003");
+    assert_eq!(robot.color_at(pc.middle()), Some(rgba(palette().pc_bar)));
+    let call = robot.find_near("Init()", "9  F003");
+    assert_eq!(call.color_of("Init"), rgba(syntax.function));
+    assert_eq!(call.color_of("("), usual);
+
+    robot.scroll_over("proc main()", -3.0);
+    let header = robot.find("Store(byte val)");
+    assert_eq!(header.color_of("proc"), rgba(syntax.keyword));
+    assert_eq!(header.color_of("Store"), rgba(syntax.function));
+    assert_eq!(header.color_of("byte"), rgba(syntax.type_name));
+    assert_eq!(header.color_of("val"), usual);
+    let comment = robot.find("; comments of zapc");
+    assert_eq!(comment.color_of("zapc"), rgba(syntax.comment));
+    // The disassembly has this line in a comment.
+    let load = robot.find_near("lda #$55", "; comments of zapc");
+    assert_eq!(load.color_of("lda"), rgba(syntax.instruction));
+    assert_eq!(load.color_of("$55"), rgba(syntax.number));
+}
+
 /// The place of the lowest item that is `text` (the form lies under the
 /// table).
 fn lowest(robot: &Robot, text: &str) -> [f32; 2] {

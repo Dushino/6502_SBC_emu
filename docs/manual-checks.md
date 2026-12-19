@@ -31,7 +31,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | 2026-12-18, steps 1-5 passed (author); the choice and the scheme of the system automatic (plan step 42) |
 | [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | 2026-12-19, steps 1-5 passed (author); the window, the draft, saving, the forms automatic (plan steps 43, 44) |
 | [UI-21](#ui-21-machines-plan-step-45) | Machines: new, open, save as, start without a configuration | 2026-12-19, steps 1-4 passed (author); the dialogs and switches automatic (plan step 45) |
-| [UI-22](#ui-22-source-plan-steps-47-52) | The panel *Source*, breakpoints and steps on lines | 2026-12-19, steps 1-11 passed (author; 7-11 in a shortened run); step 12 not run yet; automatic (plan steps 47, 48, 50-52) |
+| [UI-22](#ui-22-source-plan-steps-47-52) | The panel *Source*, breakpoints and steps on lines | 2026-12-19, steps 1-11 passed (author; 7-11 in a shortened run); steps 12 and 13 not run yet; automatic (plan steps 47, 48, 50-52) |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-18, passed (author; step 3 by Claude, 2026-12-16) |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -56,7 +56,7 @@ programs or hardware:
 | How the colour schemes look, the theme of the desktop (UI-19) | 1-5 | 5 min |
 | The configuration window on the real machines, the serial devices (UI-20) | 1-5 | 10 min |
 | Another machine on the desktop, the start without a configuration (UI-21) | 1-4 | 5 min |
-| The panel *Source* with the real BIOS (UI-22) | 1-12 | 15 min |
+| The panel *Source* with the real BIOS (UI-22) | 1-13 | 15 min |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -555,7 +555,8 @@ goes through the instructions of a `.zap` line, and the tests of the session
 `a_return_into_the_middle_of_a_line_is_shown` and
 `stepping_over_a_call_made_as_a_jump`. The colours of the lines:
 `the_line_of_the_pc_stands_out_also_under_the_mouse` and
-`the_assembly_is_shown_in_the_colours_of_its_syntax`. Run them with
+`the_assembly_is_shown_in_the_colours_of_its_syntax` and
+`a_zap_source_is_shown_in_the_colours_of_its_syntax`. Run them with
 `cargo test -p sbc-emu stepping`, `cargo test -p sbc-emu source`, `cargo test -p sbc-emu zap` and
 `cargo test -p sbc-emu follow_pc`.
 
@@ -575,6 +576,7 @@ What needs a person: the real BIOS.
 | 10 | Level *Zap*: a breakpoint on `bios.zap:32` (`if ACIA_IsByte()`), *Reset*, F5; F11 until the function returns | Into `system.zap:136`, through its instructions; after the `RTS` (`./src/bios.s:498`) it stops at `./src/bios.s:762` (`BEQ`) with the note *The instructions of bios.zap:32*, then `bios.zap:38` |
 | 11 | Paused, in *Source* and in *Disassembly*, in the light and in the dark colours: move the mouse over the lines and over the line of the PC, click a line and the line of the PC; then F5 | The line of the PC (a grey bar with a blue frame) is the most striking one, the line under the mouse faintly grey, the selected one a little more; the mouse on the line of the PC only changes the shade of the bar; a breakpoint's dot can be seen on it; while the program runs no bar flickers |
 | 12 | Level *Assembly*, in the light and in the dark colours: look through `./src/bios.s`, also at the line of the PC while stepping | Comments, instructions, directives, labels, numbers and strings each in a colour, all of them readable, also on the bar of the PC |
+| 13 | Level *Zap*, in the light and in the dark colours: look through `vga.zap` and `CIO.zap` | Keywords, types, calls, attributes (`#keep`), comments, numbers and strings as in Visual Studio Code; the block `asm` of `set_2k_mem` (from `vga.zap:56`) in the colours of the assembly, the code after its `end` in those of Zap again; the comment `/* ... */` from `vga.zap:371` green on all its lines |
 
 Results of the last run:
 

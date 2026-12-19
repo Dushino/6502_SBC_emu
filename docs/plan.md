@@ -97,7 +97,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 51 | Source-level debugging, part 5: F11 through the instructions of a `.zap` line, F10 over a call made as a jump | A4, A8, A9 | done (manual check UI-22 step 9 by the author) |
 | 52 | Source-level debugging, part 6: F11 shows an instruction before it executes it | A9 | done (manual check UI-22 steps 9 and 10 by the author) |
 | 53 | Syntax in colours, part 1: the assembly of ca65 | A9 | done (manual check UI-22 step 12 not run yet) |
-| 54 | Syntax in colours, part 2: `.zap` sources | A9 | planned |
+| 54 | Syntax in colours, part 2: `.zap` sources | A9 | done (manual check UI-22 step 13 not run yet) |
 | 55 | Syntax in colours, part 3: the panel *Disassembly* | A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
@@ -1278,6 +1278,16 @@ prototype took `bne :-` for a label.
   compared once more with the tokenizer of the compiler on the author's
   sources (not a part of the test suite, as these are not in this
   repository).
+
+Done as planned: `syntax/zap.rs`, with the keywords, types, attributes and
+their colours besides those of step 53. `low`, `high`, `loww`, `highw`,
+`sizeof`, `peek` and `poke` are keywords only before `(`, as they are names
+for the tokenizer. Compared with the tokenizer on the 612 of the author's
+`.zap` files it accepts: 54 885 words, numbers and strings are of the same
+kind; the only differences are the directives, which the tokenizer gives as
+a dot and a word (`.` and `else`), and the attributes after `#asm`, which it
+gives at the place of `#asm`; in the 123 blocks of assembly nothing is
+taken for Zap, and each ends where the compiler ends it.
 
 ### Step 55: Syntax in colours, part 3: the panel *Disassembly*
 

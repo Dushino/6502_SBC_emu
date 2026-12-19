@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use sbc_core::cpu::CpuKind;
 
-use super::{Kind, Piece};
+use super::{Kind, Piece, count};
 
 /// The instructions of the 65C02 (those of the 6502 among them), in
 /// capitals, with the other names ca65 has for `INC A` and `DEC A`.
@@ -21,11 +21,6 @@ static INSTRUCTIONS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
         .chain(["INA", "DEA"])
         .collect()
 });
-
-/// How many bytes from the start of `text` satisfy `wanted`.
-fn count(text: &str, wanted: impl Fn(u8) -> bool) -> usize {
-    text.bytes().take_while(|&byte| wanted(byte)).count()
-}
 
 /// The length of the name at the start of `text`, 0 if there is none. A
 /// name may have `$` in it (`.feature dollar_in_identifiers`, as `zapc`

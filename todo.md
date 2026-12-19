@@ -5,19 +5,14 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-22 step 12 (the syntax of the assembly in colours, with the real BIOS)
-      by the author
-- [ ] Plan steps 54 and 55: the syntax of `.zap` files and the disassembly in colours
+- [ ] Manual check UI-22 steps 12 and 13 (the syntax of the assembly and of `.zap` files in
+      colours, with the real BIOS) by the author
+- [ ] Plan step 55: the disassembly in colours
 
 ## Requirements
 
-- [ ] Requirement (author, 2026-12-19): the syntax of `.zap` files in colours in the panel
-      *Source* (the language of the compiler in `~/src/ZAP-compiler`). Plan step 54
-      Decided by the author (2026-12-19) for both:
-      1. the colours of the author's VS Code (Light+, Dark+ and the own colour of `#keep`)
-      2. the line of the PC has the colours of the syntax too; its blue bar becomes a grey
-         one, stronger than that of the mouse, so that they can be read on it
-      3. the panel *Disassembly* in the same colours too (plan step 55)
+- [ ] Requirement (author, 2026-12-19): the syntax in colours in the panel *Disassembly* too.
+      Plan step 55
 
 ## Environment
 
@@ -41,6 +36,14 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-19): the syntax of `.zap` files in colours in the panel
+      *Source* (the language of the compiler in `~/src/ZAP-compiler`). Plan step 54
+      Decided by the author (2026-12-19) for both:
+      1. the colours of the author's VS Code (Light+, Dark+ and the own colour of `#keep`)
+      2. the line of the PC has the colours of the syntax too; its blue bar becomes a grey
+         one, stronger than that of the mouse, so that they can be read on it
+      3. the panel *Disassembly* in the same colours too (plan step 55)
+      Done in plan step 54; manual check UI-22 step 13
 - [x] Manual check UI-22 steps 7-11 by the author: passed (2026-12-19), in a shortened run, as
       some of them had been tried before in other ways
 - [x] Requirement (author, 2026-12-19): the syntax of the 65(C)02 assembly (the syntax of ca65)

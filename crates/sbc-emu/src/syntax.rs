@@ -1,8 +1,9 @@
-//! The syntax of the source files in colours (plan step 53): the coloured
+//! The syntax of the source files in colours (plan steps 53 and 54): the coloured
 //! pieces of each line, found once when the sources are read. The colours
 //! are in [`crate::theme`]; `disassembly_panel::code_line` draws them.
 
 mod ca65;
+mod zap;
 
 use std::path::Path;
 
@@ -12,13 +13,19 @@ use crate::source_panel::expand_tabs;
 /// operators) has the usual colour of the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
+    /// A keyword of Zap, or a function built into its compiler.
+    Keyword,
+    /// A type of Zap (`byte`, `const`).
+    Type,
+    /// An attribute of Zap (`#keep`).
+    Attribute,
     /// A comment.
     Comment,
     /// An instruction of the 6502 or 65C02.
     Instruction,
-    /// A directive of the assembler (`.segment`).
+    /// A directive of the assembler (`.segment`) or of Zap (`.include`).
     Directive,
-    /// A macro called.
+    /// A macro called; in Zap a name before `(`.
     Function,
     /// A label or a constant where it is defined.
     Label,
@@ -48,16 +55,20 @@ const ASSEMBLY: [&str; 5] = ["s", "asm", "inc", "a65", "mac"];
 /// the debug file of a program of cc65).
 pub fn pieces(name: &str, lines: &[String]) -> Vec<Vec<Piece>> {
     let extension = Path::new(name).extension().unwrap_or_default();
-    let assembly = ASSEMBLY
-        .iter()
-        .any(|known| extension.eq_ignore_ascii_case(known));
-    if !assembly {
-        return Vec::new();
+    let is = |known: &str| extension.eq_ignore_ascii_case(known);
+    let expanded = || lines.iter().map(|line| expand_tabs(line));
+    if is("zap") {
+        zap::pieces(&expanded().collect::<Vec<_>>())
+    } else if ASSEMBLY.into_iter().any(is) {
+        expanded().map(|line| ca65::pieces(&line)).collect()
+    } else {
+        Vec::new()
     }
-    lines
-        .iter()
-        .map(|line| ca65::pieces(&expand_tabs(line)))
-        .collect()
+}
+
+/// How many bytes from the start of `text` satisfy `wanted`.
+fn count(text: &str, wanted: impl Fn(u8) -> bool) -> usize {
+    text.bytes().take_while(|&byte| wanted(byte)).count()
 }
 
 /// `text` cut into its `pieces` and what lies between them, in order.
@@ -95,6 +106,11 @@ mod tests {
             assert_eq!(found[0][0].kind, Kind::Instruction, "{name}");
             assert_eq!(found[0][0].start, 8, "the tab expanded");
         }
+        let zap = ["\tif low(x)".to_string()];
+        let found = pieces("src/VGA.Zap", &zap);
+        let kinds: Vec<Kind> = found[0].iter().map(|piece| piece.kind).collect();
+        assert_eq!(kinds, [Kind::Keyword, Kind::Keyword]);
+        assert_eq!(found[0][0].start, 8);
         for name in ["main.c", "noextension", ""] {
             assert!(pieces(name, &lines).is_empty(), "{name}");
         }
