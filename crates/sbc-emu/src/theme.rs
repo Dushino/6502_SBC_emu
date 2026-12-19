@@ -168,6 +168,8 @@ pub struct Palette {
     pub line_hovered: [f32; 4],
     /// Laid over the selected line of code.
     pub line_selected: [f32; 4],
+    /// The vertical lines between the columns of a source.
+    pub columns: [f32; 4],
     /// The syntax of the sources.
     pub syntax: SyntaxColors,
     /// An input pin (its direction).
@@ -225,6 +227,7 @@ pub const DARK: Palette = Palette {
     pc_frame: [0.35, 0.62, 1.0, 1.0],
     line_hovered: [1.0, 1.0, 1.0, 0.04],
     line_selected: [1.0, 1.0, 1.0, 0.07],
+    columns: [1.0, 1.0, 1.0, 0.08],
     syntax: SyntaxColors {
         keyword: [0.82, 0.63, 0.80, 1.0],
         type_name: [0.50, 0.71, 0.88, 1.0],
@@ -273,6 +276,7 @@ pub const LIGHT: Palette = Palette {
     pc_frame: [0.10, 0.42, 0.85, 1.0],
     line_hovered: [0.0, 0.0, 0.0, 0.05],
     line_selected: [0.0, 0.0, 0.0, 0.09],
+    columns: [0.0, 0.0, 0.0, 0.10],
     syntax: SyntaxColors {
         keyword: [0.56, 0.00, 0.70, 1.0],
         type_name: [0.00, 0.00, 1.00, 1.0],
@@ -718,6 +722,12 @@ mod tests {
                     let readable = contrast(color, ground);
                     assert!(readable >= least, "{scheme:?} {kind:?}: {readable}");
                 }
+            }
+            // The lines between the columns: hardly seen, but seen, also on
+            // the bar of the PC.
+            for ground in [window, colors.pc_bar] {
+                let line = contrast(laid_over(colors.columns, ground), ground);
+                assert!((1.15..1.4).contains(&line), "{scheme:?}: {line}");
             }
             // The usual text on the grey lines.
             for line in [other.hovered, selected.still, selected.hovered] {

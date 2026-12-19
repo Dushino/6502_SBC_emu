@@ -380,6 +380,50 @@ fn the_disassembly_is_shown_in_the_colours_of_its_syntax() {
     assert_eq!(load.color_of("$01"), rgba(syntax.number));
 }
 
+/// Plan step 56: faint lines between the number of the line, the address
+/// and the source, in a `.zap` file and in the assembly.
+#[test]
+fn faint_lines_stand_between_the_columns_of_the_source() {
+    let temp = TempDir::new("columns");
+    let mut robot = Robot::start(zap_copy(&temp));
+    robot.key(Key::F6);
+    robot.click_toolbar("Reset");
+    let everywhere = [0.0, 0.0, 4000.0, 4000.0];
+    let faint = rgba(palette().columns);
+    robot.click_tab("Memory");
+    assert!(
+        robot.vertical_lines(faint, everywhere).is_empty(),
+        "only in the source"
+    );
+    robot.click_tab("Source");
+    for (level, head, code) in [
+        ("Zap", "9  F003", "Init()"),
+        ("Assembly", "25  F003", "LDX"),
+    ] {
+        if level == "Assembly" {
+            robot.pick("Zap", level);
+        }
+        let shown = robot.find(head);
+        let lines = robot.vertical_lines(faint, everywhere);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        // Between the number and the address, and behind the address
+        // before the source.
+        let gap = shown.min[0] + (shown.max[0] - shown.min[0]) * 0.5;
+        assert!(
+            shown.min[0] < lines[0] && lines[0] < gap,
+            "{head}: {lines:?}"
+        );
+        let source = robot.find_near(code, head).min[0];
+        assert!(
+            shown.max[0] <= lines[1] && lines[1] < source,
+            "{head}: {lines:?}"
+        );
+        // The line of the PC is still clicked through them.
+        robot.click_at([lines[1], shown.middle()[1]]);
+        assert!(robot.window.panels.source.cursor().is_some());
+    }
+}
+
 /// The place of the lowest item that is `text` (the form lies under the
 /// table).
 fn lowest(robot: &Robot, text: &str) -> [f32; 2] {

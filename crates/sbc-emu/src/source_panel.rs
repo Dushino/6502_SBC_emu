@@ -55,6 +55,17 @@ pub fn shows(top: usize, count: usize, line: usize) -> bool {
     line >= top && line + 1 < top + count
 }
 
+/// What stands before the text of a line: the mark of the PC, the number of
+/// the line (from 1) and its address (spaces for a line without code).
+fn line_head(is_pc: bool, number: usize, address: &str) -> String {
+    let mark = if is_pc { '>' } else { ' ' };
+    format!("  {mark} {number:>5}  {address:>4}  ")
+}
+
+/// Behind how many characters of [`line_head`] the vertical lines between
+/// the columns are: in the middle of the gaps before and after the address.
+const COLUMNS: [usize; 2] = [10, 16];
+
 /// The last entry of the list of files: the disassembly around the PC.
 const DISASSEMBLY: &str = "(disassembly)";
 
@@ -395,6 +406,7 @@ impl SourcePanel {
             // The source in the font of the values.
             let _values = panel::values_font(ui);
             let at_pc = code::pc_line(session);
+            let [left, first] = ui.cursor_screen_pos();
             for (index, text) in source.lines.iter().enumerate().skip(*top).take(count) {
                 let line = SourceRef {
                     file: *file,
@@ -403,9 +415,8 @@ impl SourcePanel {
                 let is_pc = pc_line == Some(line);
                 let address = session
                     .source_address(line)
-                    .map_or_else(|| "    ".to_string(), |address| format!("{address:04X}"));
-                let mark = if is_pc { '>' } else { ' ' };
-                let head = format!("  {mark} {:>5}  {address}  ", index + 1);
+                    .map_or_else(String::new, |address| format!("{address:04X}"));
+                let head = line_head(is_pc, index + 1, &address);
                 // The ID of the line alone (the mark of the PC changes).
                 let clicked = code::code_line(
                     ui,
@@ -426,6 +437,15 @@ impl SourcePanel {
                     action = Some(choice);
                 }
             }
+            // Over all the lines, so that they are not broken between them.
+            let last = ui.cursor_screen_pos()[1];
+            ui.with_window_draw_list(|draw| {
+                for column in COLUMNS {
+                    let x = (left + ui.calc_text_size("0".repeat(column))[0]).floor();
+                    draw.add_line([x, first], [x, last], palette().columns)
+                        .build();
+                }
+            });
         });
         match action {
             Some(Action::Level(level)) => {
@@ -613,6 +633,19 @@ pub fn run_to_cursor(session: &mut Session, cursor: Cursor, now: Duration) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lines_between_the_columns_are_in_the_gaps() {
+        for (number, address) in [(1, ""), (99_999, "FFFF")] {
+            let head = line_head(true, number, address);
+            assert_eq!(head.len(), 17);
+            for column in COLUMNS {
+                assert_eq!(&head[column - 1..=column], "  ", "`{head}` at {column}");
+            }
+        }
+        assert_eq!(line_head(true, 202, "84BC"), "  >   202  84BC  ");
+        assert_eq!(line_head(false, 7, ""), "        7        ");
+    }
 
     #[test]
     fn tabs_become_spaces() {

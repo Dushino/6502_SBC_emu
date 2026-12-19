@@ -98,8 +98,8 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 52 | Source-level debugging, part 6: F11 shows an instruction before it executes it | A9 | done (manual check UI-22 steps 9 and 10 by the author) |
 | 53 | Syntax in colours, part 1: the assembly of ca65 | A9 | done (manual check UI-22 step 12 by the author) |
 | 54 | Syntax in colours, part 2: `.zap` sources | A9 | done (manual check UI-22 step 13 by the author) |
-| 55 | Syntax in colours, part 3: the panel *Disassembly* | A9 | done (manual check UI-22 step 14 not run yet) |
-| 56 | Faint lines between the columns of the panel *Source* | A9 | planned |
+| 55 | Syntax in colours, part 3: the panel *Disassembly* | A9 | done (manual check UI-22 step 14 by the author) |
+| 56 | Faint lines between the columns of the panel *Source* | A9 | done (manual check UI-22 step 15 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -1307,6 +1307,12 @@ stay grey, so that the code stands out from them.
 Requested by the author (2026-12-19): a very faint vertical line between
 the number of the line, the address and the source itself, for `.s` and
 `.zap` files.
+
+Done: two lines in the middle of the gaps before and after the address
+(`COLUMNS`), so no text moves; drawn over all the lines of the view at once,
+so they are not broken between the lines; their colour (`Palette::columns`)
+has a contrast of 1.15 to 1.4 in the window and on the bar of the PC. The
+disassembly, also that in the panel *Source*, has none.
 
 ## Later
 

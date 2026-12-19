@@ -655,6 +655,9 @@ runs at its real speed or at maximum speed, the PC is elsewhere in every
 frame: its line then has only `>` and an amber text, without the bar; a
 slowed-down run has the bar.
 
+In *Source*, very faint vertical lines divide the number of the line, the
+address and the source itself.
+
 **The colours of the syntax** (in *Source* and *Disassembly*). An assembly file (`.s`, `.asm`,
 `.inc`, `.a65`, `.mac`; the syntax of ca65) is shown in colours close to
 those of the themes Light+ and Dark+ of Visual Studio Code: comments green,
