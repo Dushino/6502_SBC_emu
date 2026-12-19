@@ -31,7 +31,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | 2026-12-18, steps 1-5 passed (author); the choice and the scheme of the system automatic (plan step 42) |
 | [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | 2026-12-19, steps 1-5 passed (author); the window, the draft, saving, the forms automatic (plan steps 43, 44) |
 | [UI-21](#ui-21-machines-plan-step-45) | Machines: new, open, save as, start without a configuration | 2026-12-19, steps 1-4 passed (author); the dialogs and switches automatic (plan step 45) |
-| [UI-22](#ui-22-source-plan-steps-47-52) | The panel *Source*, breakpoints and steps on lines | 2026-12-19, steps 1-14 passed (author; 7-11 in a shortened run); step 15 not run yet; automatic (plan steps 47, 48, 50-52) |
+| [UI-22](#ui-22-source-plan-steps-47-52) | The panel *Source*, breakpoints and steps on lines | 2026-12-19, all steps passed (author; 7-11 in a shortened run); automatic (plan steps 47, 48, 50-52) |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-18, passed (author; step 3 by Claude, 2026-12-16) |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -591,6 +591,7 @@ Results of the last run:
 | 2026-12-19 | Xubuntu 26.04.1 LTS, the real BIOS (author) | steps 7-11 passed, in a shortened run: the author had tried some of them before in other ways; before plan step 53 (the bar of the PC was still blue); step 12 not run yet |
 | 2026-12-19 | Xubuntu 26.04.1 LTS, the real BIOS (author) | steps 12 and 13 passed (the assembly and the `.zap` sources in colours); step 14 not run yet |
 | 2026-12-19 | Xubuntu 26.04.1 LTS, the real BIOS (author) | step 14 passed (the disassembly in colours); step 15 not run yet |
+| 2026-12-19 | Xubuntu 26.04.1 LTS, the real BIOS (author) | step 15 passed (the faint lines between the columns) |
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 

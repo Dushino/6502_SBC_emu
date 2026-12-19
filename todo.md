@@ -5,7 +5,6 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-22 step 15 (the faint lines between the columns) by the author
 - [ ] The plan is done: go on with new requirements (the author decides)
 
 ## Requirements
@@ -34,6 +33,8 @@ _None open._
 
 ## Done
 
+- [x] Manual check UI-22 step 15 (the faint lines between the columns) by the author: passed
+      (2026-12-19); UI-22 is complete
 - [x] Requirement (author, 2026-12-19): in the panel *Source* a very faint vertical line
       between the number of the line, the address and the source itself, for `.s` and `.zap`.
       Plan step 56

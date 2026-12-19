@@ -99,7 +99,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 53 | Syntax in colours, part 1: the assembly of ca65 | A9 | done (manual check UI-22 step 12 by the author) |
 | 54 | Syntax in colours, part 2: `.zap` sources | A9 | done (manual check UI-22 step 13 by the author) |
 | 55 | Syntax in colours, part 3: the panel *Disassembly* | A9 | done (manual check UI-22 step 14 by the author) |
-| 56 | Faint lines between the columns of the panel *Source* | A9 | done (manual check UI-22 step 15 not run yet) |
+| 56 | Faint lines between the columns of the panel *Source* | A9 | done (manual check UI-22 step 15 by the author) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
