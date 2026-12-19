@@ -27,10 +27,11 @@ run_after_start=0
 disassembly.follow_pc=1
 disassembly.source=1
 disassembly.top=$850A
+disassembly.cursor=$851C
 disassembly.goto=
 source.follow_pc=1
-source.file=./src/bios.s
-source.top=394
+source.file=vga.zap
+source.top=13
 source.level=zap
 memory.view=0
 memory.top=$0000
@@ -187,7 +188,7 @@ DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=9,111 Size=1902,1050 Split=Y
       DockNode  ID=0x0000000C Parent=0x0000000B SizeRef=280,470 Selected=0x3E5464B1
       DockNode  ID=0x0000000D Parent=0x0000000B SizeRef=280,254 Selected=0xBF1A71F8
     DockNode    ID=0x0000000E Parent=0x0000000A SizeRef=1513,488 Split=X
-      DockNode  ID=0x0000000F Parent=0x0000000E SizeRef=931,488 CentralNode=1 Selected=0x0C95BDFC
+      DockNode  ID=0x0000000F Parent=0x0000000E SizeRef=931,488 CentralNode=1 Selected=0x3ADC91B2
       DockNode  ID=0x00000010 Parent=0x0000000E SizeRef=580,488 Selected=0x48981C3D
   DockNode      ID=0x00000011 Parent=0x52BE8703 SizeRef=1278,322 Selected=0xDFA24411
 

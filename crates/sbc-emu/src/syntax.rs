@@ -1,4 +1,4 @@
-//! The syntax of the source files in colours (plan steps 53 and 54): the coloured
+//! The syntax of the source files in colours (plan steps 53 to 55): the coloured
 //! pieces of each line, found once when the sources are read. The colours
 //! are in [`crate::theme`]; `disassembly_panel::code_line` draws them.
 
@@ -66,6 +66,12 @@ pub fn pieces(name: &str, lines: &[String]) -> Vec<Vec<Piece>> {
     }
 }
 
+/// The pieces of an instruction as the disassembler writes it (in the
+/// syntax of ca65).
+pub fn instruction(text: &str) -> Vec<Piece> {
+    ca65::pieces(text)
+}
+
 /// How many bytes from the start of `text` satisfy `wanted`.
 fn count(text: &str, wanted: impl Fn(u8) -> bool) -> usize {
     text.bytes().take_while(|&byte| wanted(byte)).count()
@@ -113,6 +119,34 @@ mod tests {
         assert_eq!(found[0][0].start, 8);
         for name in ["main.c", "noextension", ""] {
             assert!(pieces(name, &lines).is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn everything_the_disassembler_writes_has_its_colours() {
+        use sbc_core::cpu::CpuKind;
+        use sbc_core::debugger::disassemble;
+        use sbc_core::formats::Labels;
+        let mut labels = Labels::new();
+        // A label that looks like an instruction is a name in an operand.
+        labels.add("inc", 0x3412);
+        for kind in [CpuKind::Nmos6502, CpuKind::Wdc65c02] {
+            for opcode in 0..=255u8 {
+                let read = |address: u16| [opcode, 0x12, 0x34][usize::from(address - 0x8000)];
+                let text = disassemble(kind, 0x8000, read).text(&labels);
+                let known = kind.opcodes()[usize::from(opcode)].is_some();
+                let found = instruction(&text);
+                let first = if known {
+                    Kind::Instruction
+                } else {
+                    Kind::Directive
+                };
+                assert_eq!((found[0].kind, found[0].start), (first, 0), "{text}");
+                assert!(
+                    found[1..].iter().all(|piece| piece.kind == Kind::Number),
+                    "{text}: {found:?}"
+                );
+            }
         }
     }
 

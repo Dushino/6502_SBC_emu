@@ -5,14 +5,14 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-22 steps 12 and 13 (the syntax of the assembly and of `.zap` files in
-      colours, with the real BIOS) by the author
-- [ ] Plan step 55: the disassembly in colours
+- [ ] Manual check UI-22 step 14 (the disassembly in colours) by the author
+- [ ] Plan step 56: faint lines between the columns of the panel *Source*
 
 ## Requirements
 
-- [ ] Requirement (author, 2026-12-19): the syntax in colours in the panel *Disassembly* too.
-      Plan step 55
+- [ ] Requirement (author, 2026-12-19): in the panel *Source* a very faint vertical line
+      between the number of the line, the address and the source itself, for `.s` and `.zap`.
+      Plan step 56
 
 ## Environment
 
@@ -36,6 +36,11 @@ _None open._
 
 ## Done
 
+- [x] Manual check UI-22 steps 12 and 13 (the syntax of the assembly and of `.zap` files in
+      colours) by the author: passed (2026-12-19)
+- [x] Requirement (author, 2026-12-19): the syntax in colours in the panel *Disassembly* too.
+      Plan step 55
+      Done in plan step 55; manual check UI-22 step 14
 - [x] Requirement (author, 2026-12-19): the syntax of `.zap` files in colours in the panel
       *Source* (the language of the compiler in `~/src/ZAP-compiler`). Plan step 54
       Decided by the author (2026-12-19) for both:

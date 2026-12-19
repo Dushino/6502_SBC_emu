@@ -19,6 +19,7 @@ use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
 use crate::source_files::{SourceLevel, SourceRef};
+use crate::syntax;
 use crate::theme::{PcLine, palette};
 
 /// The columns a tab moves the text to.
@@ -484,9 +485,7 @@ fn draw_code(
     }
     let _values = panel::values_font(ui);
     for line in &view {
-        for label in &line.labels {
-            ui.text_colored(palette().label, format!("     {label}:"));
-        }
+        code::draw_labels(ui, &line.labels);
         let mark = if line.is_pc { '>' } else { ' ' };
         let head = format!("  {mark} {:04X}  {:<8}  ", line.address, line.bytes);
         let this = Cursor::Address(line.address);
@@ -494,7 +493,7 @@ fn draw_code(
             ui,
             &format!("code{:04X}", line.address),
             (&head, &line.text),
-            &[],
+            &syntax::instruction(&line.text),
             if line.is_pc {
                 code::pc_line(session)
             } else {

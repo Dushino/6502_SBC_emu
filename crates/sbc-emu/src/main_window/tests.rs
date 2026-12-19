@@ -341,6 +341,45 @@ fn a_zap_source_is_shown_in_the_colours_of_its_syntax() {
     assert_eq!(load.color_of("$55"), rgba(syntax.number));
 }
 
+/// Plan step 55: the disassembly in the colours of the assembly, in its
+/// panel and in the panel *Source* for code without a source.
+#[test]
+fn the_disassembly_is_shown_in_the_colours_of_its_syntax() {
+    let temp = TempDir::new("syntax-disassembly");
+    let mut robot = Robot::start(zap_copy(&temp));
+    robot.key(Key::F6);
+    robot.click_toolbar("Reset");
+    let usual = robot.style_color(StyleColor::Text);
+    let syntax = &palette().syntax;
+    // The line of the PC: its address and bytes as before.
+    let pc = robot.find("F003  A2 FF");
+    assert_eq!(robot.color_at(pc.middle()), Some(rgba(palette().pc_bar)));
+    assert!(pc.color_of("F003") == usual && pc.color_of("A2") == usual);
+    let load = robot.find_near("LDX", "F003  A2 FF");
+    assert_eq!(load.color_of("LDX"), rgba(syntax.instruction));
+    assert_eq!(load.color_of("#"), usual);
+    assert_eq!(load.color_of("$FF"), rgba(syntax.number));
+    let call = robot.find_near("JSR", "F006  20");
+    assert_eq!(call.color_of("JSR"), rgba(syntax.instruction));
+    assert_eq!(call.color_of("_INIT"), usual);
+    let label = robot.find_near("_MAIN:", "F003  A2 FF");
+    assert_eq!(label.color_of("_MAIN:"), rgba(syntax.label));
+    // The lines of the source between the instructions stay grey.
+    let source = robot.find("; prog.zap:9");
+    let grey = robot.style_color(StyleColor::TextDisabled);
+    assert_eq!(source.color_of("prog.zap:9"), grey);
+
+    // The routine without a source in the panel *Source*.
+    let mut registers = robot.session().machine().cpu().registers();
+    registers.pc = 0xE000;
+    robot.window.session.set_registers(registers);
+    robot.click_tab("Source");
+    let note = "Code without a source line";
+    let load = robot.find_near("LDX", note);
+    assert_eq!(load.color_of("LDX"), rgba(syntax.instruction));
+    assert_eq!(load.color_of("$01"), rgba(syntax.number));
+}
+
 /// The place of the lowest item that is `text` (the form lies under the
 /// table).
 fn lowest(robot: &Robot, text: &str) -> [f32; 2] {

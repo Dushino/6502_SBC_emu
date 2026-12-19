@@ -259,6 +259,13 @@ pub fn pc_line(session: &Session) -> PcLine {
     }
 }
 
+/// Draws the labels of an instruction, each on a line above it.
+pub fn draw_labels(ui: &Ui, labels: &[String]) {
+    for label in labels {
+        ui.text_colored(palette().syntax.label, format!("     {label}:"));
+    }
+}
+
 /// Draws a line of code over the whole width, in the colours of
 /// [`crate::theme::Palette::line`]: `head` (the mark of the PC, the
 /// address) in the usual colour, `code` in those of its `pieces`; returns
@@ -504,9 +511,7 @@ impl DisassemblyPanel {
             // The code in the font of the values.
             let values = panel::values_font(ui);
             for line in &view {
-                for label in &line.labels {
-                    ui.text_colored(palette().label, format!("     {label}:"));
-                }
+                draw_labels(ui, &line.labels);
                 if let Some(source) = &line.source {
                     ui.text_disabled(format!("     ; {source}"));
                 }
@@ -519,7 +524,7 @@ impl DisassemblyPanel {
                     ui,
                     &format!("{:04X}", line.address),
                     (&head, &line.text),
-                    &[],
+                    &syntax::instruction(&line.text),
                     if line.is_pc { at_pc } else { PcLine::Other },
                     *cursor == Some(line.address),
                 );

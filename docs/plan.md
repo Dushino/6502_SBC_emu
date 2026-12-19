@@ -96,9 +96,10 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 50 | Source-level debugging, part 4: code without a `.zap` line or a source; *Follow PC* stays on | A8, A9 | done (manual check UI-22 steps 7 and 8 by the author) |
 | 51 | Source-level debugging, part 5: F11 through the instructions of a `.zap` line, F10 over a call made as a jump | A4, A8, A9 | done (manual check UI-22 step 9 by the author) |
 | 52 | Source-level debugging, part 6: F11 shows an instruction before it executes it | A9 | done (manual check UI-22 steps 9 and 10 by the author) |
-| 53 | Syntax in colours, part 1: the assembly of ca65 | A9 | done (manual check UI-22 step 12 not run yet) |
-| 54 | Syntax in colours, part 2: `.zap` sources | A9 | done (manual check UI-22 step 13 not run yet) |
-| 55 | Syntax in colours, part 3: the panel *Disassembly* | A9 | planned |
+| 53 | Syntax in colours, part 1: the assembly of ca65 | A9 | done (manual check UI-22 step 12 by the author) |
+| 54 | Syntax in colours, part 2: `.zap` sources | A9 | done (manual check UI-22 step 13 by the author) |
+| 55 | Syntax in colours, part 3: the panel *Disassembly* | A9 | done (manual check UI-22 step 14 not run yet) |
+| 56 | Faint lines between the columns of the panel *Source* | A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -1294,6 +1295,18 @@ taken for Zap, and each ends where the compiler ends it.
 The instruction, the labels and the numbers of the disassembly in the same
 colours, also in the disassembly the panel *Source* shows for code without
 a source.
+
+Done as planned, with the scanner of step 53 (`syntax::instruction`), as the
+disassembler writes the syntax of ca65; a test runs it over all the opcodes
+of both processors. The labels have the colour of the labels of the sources
+instead of their own blue. The lines of the source between the instructions
+stay grey, so that the code stands out from them.
+
+### Step 56: Faint lines between the columns of the panel *Source*
+
+Requested by the author (2026-12-19): a very faint vertical line between
+the number of the line, the address and the source itself, for `.s` and
+`.zap` files.
 
 ## Later
 

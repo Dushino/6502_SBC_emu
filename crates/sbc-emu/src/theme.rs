@@ -170,8 +170,6 @@ pub struct Palette {
     pub line_selected: [f32; 4],
     /// The syntax of the sources.
     pub syntax: SyntaxColors,
-    /// A label in the disassembly.
-    pub label: [f32; 4],
     /// An input pin (its direction).
     pub input: [f32; 4],
     /// A high input pin (its level, the value 1).
@@ -239,7 +237,6 @@ pub const DARK: Palette = Palette {
         number: [0.71, 0.81, 0.66, 1.0],
         string: [0.84, 0.65, 0.57, 1.0],
     },
-    label: [0.5, 0.8, 1.0, 1.0],
     input: [0.4, 0.8, 1.0, 1.0],
     high: [0.3, 0.9, 0.4, 1.0],
     output: [1.0, 0.75, 0.3, 1.0],
@@ -288,7 +285,6 @@ pub const LIGHT: Palette = Palette {
         number: [0.03, 0.38, 0.25, 1.0],
         string: [0.64, 0.08, 0.08, 1.0],
     },
-    label: [0.05, 0.35, 0.70, 1.0],
     input: [0.0, 0.40, 0.75, 1.0],
     high: [0.0, 0.45, 0.12, 1.0],
     output: [0.72, 0.28, 0.0, 1.0],
@@ -635,7 +631,6 @@ mod tests {
                 ("notice", colors.notice),
                 ("good", colors.good),
                 ("pc", colors.pc),
-                ("label", colors.label),
                 ("input", colors.input),
                 ("high", colors.high),
                 ("output", colors.output),

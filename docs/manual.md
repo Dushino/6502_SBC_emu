@@ -655,7 +655,7 @@ runs at its real speed or at maximum speed, the PC is elsewhere in every
 frame: its line then has only `>` and an amber text, without the bar; a
 slowed-down run has the bar.
 
-**The colours of the syntax** (in *Source*). An assembly file (`.s`, `.asm`,
+**The colours of the syntax** (in *Source* and *Disassembly*). An assembly file (`.s`, `.asm`,
 `.inc`, `.a65`, `.mac`; the syntax of ca65) is shown in colours close to
 those of the themes Light+ and Dark+ of Visual Studio Code: comments green,
 instructions teal, directives (`.segment`) violet, macros brown (pale yellow
@@ -666,7 +666,9 @@ operand. A `.zap` file has its keywords and the functions built into the
 compiler (`low`, `high`, `peek`, …) in violet, the types (`byte`, `const`)
 blue, the names of procedures and functions before `(` brown (pale yellow),
 the attributes (`#keep`) blue-green; a block `asm ... end` in it has the
-colours of the assembly. Other files have no colours.
+colours of the assembly. Other files have no colours. The disassembly has
+the colours of the assembly too, with the address and the bytes in the usual
+colour and the lines of the source between the instructions grey.
 
 **The panel in use.** F11, F10, F9 and Ctrl+F10 (and their buttons and menu
 items) act on one of the panels *Source* and *Disassembly*: on the one that
