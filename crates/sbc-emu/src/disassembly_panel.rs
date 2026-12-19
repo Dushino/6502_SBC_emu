@@ -151,6 +151,11 @@ pub struct DisassemblyPanel {
     wheel: f32,
     /// The last stop of the program the view went to.
     pc_watch: PcWatch,
+    /// The panel had the keyboard focus in the last frame.
+    focused: bool,
+    /// The panel was drawn in the last frame (not closed or behind another
+    /// tab).
+    shown: bool,
     /// Where the tests put the window.
     #[cfg(test)]
     placement: Option<[[f32; 2]; 2]>,
@@ -230,6 +235,8 @@ impl Default for DisassemblyPanel {
             menu_open: false,
             wheel: 0.0,
             pc_watch: PcWatch::default(),
+            focused: false,
+            shown: false,
             #[cfg(test)]
             placement: None,
             #[cfg(test)]
@@ -246,6 +253,16 @@ impl DisassemblyPanel {
     /// Its identity in the layout.
     pub fn key(&self) -> &WindowKey {
         &self.key
+    }
+
+    /// Whether the panel had the keyboard focus in the last frame.
+    pub fn has_focus(&self) -> bool {
+        self.focused
+    }
+
+    /// Whether it was drawn in the last frame.
+    pub fn is_shown(&self) -> bool {
+        self.shown
     }
 
     /// Keeps *Follow PC*, the address shown, the selected line and the
@@ -297,6 +314,9 @@ impl DisassemblyPanel {
 
     /// Draws the panel; returns what the user chose in its context menu.
     pub fn draw(&mut self, ui: &Ui, session: &mut Session, now: Duration) -> Option<Request> {
+        // Behind another tab nothing of the window is drawn.
+        self.focused = false;
+        self.shown = false;
         if !self.open {
             return None;
         }
@@ -313,6 +333,8 @@ impl DisassemblyPanel {
             menu_open,
             wheel,
             pc_watch,
+            focused,
+            shown,
             #[cfg(test)]
             placement,
             #[cfg(test)]
@@ -330,6 +352,8 @@ impl DisassemblyPanel {
             None => window,
         };
         window.build(|| {
+            *focused = ui.is_window_focused();
+            *shown = true;
             // The mouse over the panel holds the view only while the
             // program runs; a step moves the PC while the lines stand
             // still, and the view follows it.

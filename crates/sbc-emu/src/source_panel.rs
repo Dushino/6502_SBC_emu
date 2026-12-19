@@ -6,7 +6,8 @@
 //! line, set the PC there. A program of `zapc` is shown in its `.zap` files
 //! or in its assembly (the combo of the level). Code without a `.zap` line
 //! is shown in its assembly, code without any source line as disassembly
-//! (plan step 50).
+//! (plan step 50); the instructions of a `.zap` line F11 goes through are
+//! shown in the assembly too (plan step 51).
 
 use std::time::Duration;
 
@@ -88,9 +89,11 @@ pub struct SourcePanel {
     cursor: Option<Cursor>,
     /// The part of a turn of the mouse wheel not scrolled yet.
     wheel: f32,
-    /// The panel had the keyboard focus in the last frame (F11, F10, F9
-    /// and Ctrl+F10 then act on source lines).
+    /// The panel had the keyboard focus in the last frame.
     focused: bool,
+    /// The panel showed code in the last frame (not closed, behind another
+    /// tab or without a source).
+    shown: bool,
     /// The context menu of a line was open in the last frame.
     menu_open: bool,
     /// The last stop of the program the view went to.
@@ -114,6 +117,7 @@ impl Default for SourcePanel {
             cursor: None,
             wheel: 0.0,
             focused: false,
+            shown: false,
             menu_open: false,
             pc_watch: PcWatch::default(),
             #[cfg(test)]
@@ -156,10 +160,15 @@ impl SourcePanel {
         }
     }
 
-    /// Whether the panel has the keyboard focus (with a source shown): F11,
-    /// F10, F9 and Ctrl+F10 act on source lines.
+    /// Whether the panel had the keyboard focus (with a source shown) in the
+    /// last frame.
     pub fn has_focus(&self) -> bool {
-        self.open && self.focused
+        self.focused
+    }
+
+    /// Whether it showed code in the last frame.
+    pub fn is_shown(&self) -> bool {
+        self.shown
     }
 
     /// The selected line, for F9 and Ctrl+F10.
@@ -188,8 +197,10 @@ impl SourcePanel {
     /// Draws the panel; a breakpoint toggled, a run to a line or the PC set
     /// there are carried out on `session`.
     pub fn draw(&mut self, ui: &Ui, session: &mut Session, now: Duration) {
+        // Behind another tab nothing of the window is drawn.
+        self.focused = false;
+        self.shown = false;
         if !self.open {
-            self.focused = false;
             return;
         }
         let mut action = None;
@@ -205,6 +216,7 @@ impl SourcePanel {
             cursor,
             wheel,
             focused,
+            shown,
             menu_open,
             pc_watch,
             #[cfg(test)]
@@ -222,8 +234,8 @@ impl SourcePanel {
         let session_view: &Session = session;
         window.build(|| {
             let session = session_view;
-            // Without a source the keys keep their usual meaning.
-            *focused = false;
+            // Without a source the keys keep their usual meaning: the
+            // panel does not count as shown.
             let sources = session.sources();
             if sources.files.is_empty() {
                 let _wrap = ui.push_text_wrap_pos(0.0);
@@ -234,6 +246,7 @@ impl SourcePanel {
                 return;
             }
             *focused = ui.is_window_focused();
+            *shown = true;
             // The file of the name kept, if it is still there.
             if let Some(found) = sources
                 .files
@@ -294,7 +307,7 @@ impl SourcePanel {
             let stopped = pc_watch.stopped(running, pc, session.machine().cycles());
             let held = (ui.is_window_hovered() && running) || std::mem::take(menu_open) || picked;
             let reveal = stopped || (*follow_pc && running && !held);
-            let pc_line = session.source_line_at(pc);
+            let pc_line = session.pc_line();
             // The disassembly only at a stop: while running, the PC may
             // pass through code without a source many times a frame.
             let mut to_line = None;
@@ -319,7 +332,16 @@ impl SourcePanel {
                 if let Some(note) = &source.note {
                     ui.text_colored(palette().notice, note);
                 }
-                if source.fallback {
+                let stepped = session
+                    .stepped_line()
+                    .filter(|_| pc_line.is_some_and(|line| line.file == *file));
+                if let Some(line) = stepped {
+                    ui.text_disabled(format!(
+                        "The instructions of {}:  {}",
+                        sources.place(line),
+                        sources.text(line).trim()
+                    ));
+                } else if source.fallback {
                     ui.text_disabled(
                         "The assembly of code without `.zap` lines (a block `asm`, a routine \
                          written in assembly)",

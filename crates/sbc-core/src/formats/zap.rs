@@ -11,7 +11,8 @@
 //! ```
 //!
 //! The code of the assembly belongs to the last such comment above it, up
-//! to the next one, the header of the next procedure or function, or a
+//! to the next one, the header of the next procedure or function, the call
+//! of `main` after the initial values of the variables (`; Call MAIN`), or a
 //! block of assembly (plan step 50). The start of a procedure before its
 //! first comment (storing the parameters) belongs to that first line, so a
 //! call stops on it. A block `asm ... end` of the `.zap` source, which
@@ -20,6 +21,11 @@
 //! `.zap` line: they are shown and stepped in the assembly. With the lines
 //! of the assembly in a debug file of ld65 this gives the address ranges of
 //! each `.zap` line, as a [`DebugInfo`] of its own.
+//!
+//! The calls in that code (plan step 51, [`zap_calls`]) tell the stepping
+//! which lines enter another procedure: `zapc` makes a jump of a call at the
+//! end of a procedure (`BRA _HOME` for `JSR _HOME`, `RTS`), and leaves even
+//! that out when the procedure called follows.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -50,6 +56,12 @@ pub fn procedure_header(line: &str) -> bool {
 /// block `asm ... end` (`; ASM_BLOCK_BEGIN`).
 pub fn asm_block(line: &str) -> bool {
     line.trim_start().starts_with("; ASM_BLOCK_BEGIN")
+}
+
+/// Whether the line is the comment of `zapc` before the call of `main`
+/// (`; Call MAIN`), which follows the initial values of the variables.
+pub fn main_call(line: &str) -> bool {
+    line.trim() == "; Call MAIN"
 }
 
 /// A line of a `.zap` source with the address ranges of its code.
@@ -95,7 +107,7 @@ pub fn zap_lines(info: &DebugInfo, file: usize, text: &str) -> Vec<ZapLine> {
             start = Some(Vec::new());
             continue;
         }
-        if asm_block(line) {
+        if asm_block(line) || main_call(line) {
             current = None;
             start = None;
             continue;
@@ -141,6 +153,120 @@ fn joined(ranges: &[AddressRange]) -> Vec<AddressRange> {
         }
     }
     places
+}
+
+/// A call in the code of a `.zap` line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ZapCall {
+    /// The address of the instruction that calls.
+    pub address: u16,
+    /// The start of the procedure called, if the call is not a `JSR` but a
+    /// jump to it (or the last instruction before it, when it follows): the
+    /// procedure called then returns for the one that called it.
+    pub jump: Option<u16>,
+}
+
+/// The mnemonic (in capitals) and the operand of the instruction on the
+/// line of an assembly; `None` without an instruction.
+fn instruction(line: &str) -> Option<(String, &str)> {
+    let mut words = line.split(';').next()?.split_whitespace();
+    let mut word = words.next()?;
+    if word.ends_with(':') {
+        word = words.next()?;
+    }
+    let operand = words.next().unwrap_or("");
+    let letters = word.len() >= 3 && word.chars().all(|char| char.is_ascii_alphanumeric());
+    (letters && operand != "=").then(|| (word.to_ascii_uppercase(), operand))
+}
+
+/// The name of the label the line starts with.
+fn label(line: &str) -> Option<&str> {
+    line.split_whitespace().next()?.strip_suffix(':')
+}
+
+/// The calls in the code of the `.zap` lines `lines` (those of
+/// [`zap_lines`] with the same arguments), by address: every `JSR`, and
+/// every jump or branch to the label of another procedure.
+pub fn zap_calls(info: &DebugInfo, file: usize, text: &str, lines: &[ZapLine]) -> Vec<ZapCall> {
+    let assembly: BTreeMap<u32, AddressRange> = info
+        .lines_of(file)
+        .filter_map(|line| Some((line.line, *line.ranges.first()?)))
+        .collect();
+    let code = |index: usize| assembly.get(&(index as u32 + 1)).copied();
+    // The start of each procedure: its label follows its header.
+    let mut procedures: BTreeMap<&str, u16> = BTreeMap::new();
+    let mut header = false;
+    let mut named: Option<&str> = None;
+    for (index, line) in text.lines().enumerate() {
+        if procedure_header(line) {
+            (header, named) = (true, None);
+        } else if header && let Some(name) = label(line) {
+            (header, named) = (false, Some(name));
+        }
+        if let Some(range) = code(index)
+            && let Some(name) = named.take()
+        {
+            procedures.insert(name, range.start());
+        }
+    }
+    let in_zap = |address: u16| {
+        lines
+            .iter()
+            .flat_map(|line| &line.ranges)
+            .any(|range| range.contains(address))
+    };
+    let mut calls = Vec::new();
+    let mut current: Option<u16> = None;
+    // The last instruction, if the program goes on behind it.
+    let mut last: Option<AddressRange> = None;
+    for (index, line) in text.lines().enumerate() {
+        let Some(range) = code(index) else {
+            continue;
+        };
+        let address = range.start();
+        if procedures.values().any(|&start| start == address) {
+            current = Some(address);
+            if let Some(last) = last
+                && last.end().wrapping_add(1) == address
+                && in_zap(last.start())
+            {
+                calls.push(ZapCall {
+                    address: last.start(),
+                    jump: Some(address),
+                });
+            }
+        }
+        last = None;
+        let Some((mnemonic, operand)) = instruction(line) else {
+            continue;
+        };
+        let jumps = matches!(
+            mnemonic.as_str(),
+            "JMP" | "BRA" | "BCC" | "BCS" | "BEQ" | "BMI" | "BNE" | "BPL" | "BVC" | "BVS"
+        );
+        if !matches!(mnemonic.as_str(), "JMP" | "BRA" | "RTS" | "RTI" | "STP") {
+            last = Some(range);
+        }
+        if !in_zap(address) {
+            continue;
+        }
+        if mnemonic == "JSR" {
+            calls.push(ZapCall {
+                address,
+                jump: None,
+            });
+        } else if jumps
+            && let Some(&start) = procedures.get(operand)
+            && current != Some(start)
+        {
+            calls.push(ZapCall {
+                address,
+                jump: Some(start),
+            });
+        }
+    }
+    calls.sort_unstable();
+    calls
 }
 
 /// The `.zap` lines as a debug file of their own, and the path of each of
@@ -302,6 +428,130 @@ line\tid=7,file=0,line=17,span=7
         for address in 0x8009..=0x800B {
             assert_eq!(info.line_at(address), None, "${address:04X}");
         }
+    }
+
+    /// The debug file of an assembly with one instruction on each of the
+    /// lines `code` (line, bytes), one after another from `$8000`.
+    fn debug_of(code: &[(u32, u16)]) -> DebugInfo {
+        let mut text = "\
+version\tmajor=2,minor=0
+file\tid=0,name=\"main.s\",size=1,mtime=0x1,mod=0
+seg\tid=0,name=\"CODE\",start=0x008000,size=0x0100,addrsize=absolute,type=ro
+"
+        .to_string();
+        let mut start = 0;
+        for (id, (_, size)) in code.iter().enumerate() {
+            text += &format!("span\tid={id},seg=0,start={start},size={size}\n");
+            start += size;
+        }
+        for (id, (line, _)) in code.iter().enumerate() {
+            text += &format!("line\tid={id},file=0,line={line},span={id}\n");
+        }
+        parse_debug_info(&text).unwrap()
+    }
+
+    #[test]
+    fn the_calls_of_the_zap_lines() {
+        let text = "\
+; -- Procedure MAIN --
+_MAIN:
+; /src/a.zap 3:     while 1
+__ZAP_while_1:
+; /src/a.zap 4:         x = f()
+\tJSR _F
+\tSTA x
+\tBRA __ZAP_while_1
+; -- Function F --
+_F:
+; /src/a.zap 8:     if y
+\tLDA y
+\tBEQ _G ; threaded
+\tBRA _F
+; ASM_BLOCK_BEGIN
+\tjsr _G
+; ASM_BLOCK_END
+; /src/a.zap 12:     G()
+\tINX
+; -- Procedure G --
+_G:
+_G$VAL = x
+; /src/a.zap 16:     H()
+\tBRA _H
+; -- Procedure H --
+_H:
+; /src/a.zap 20:     x = 0
+\tSTZ x
+\tRTS
+";
+        let info = debug_of(&[
+            (6, 3),
+            (7, 2),
+            (8, 2),
+            (12, 2),
+            (13, 2),
+            (14, 2),
+            (16, 3),
+            (19, 1),
+            (24, 2),
+            (28, 2),
+            (29, 1),
+        ]);
+        let lines = zap_lines(&info, 0, text);
+        let call = |address, jump| ZapCall { address, jump };
+        assert_eq!(
+            zap_calls(&info, 0, text, &lines),
+            [
+                call(0x8000, None),
+                call(0x8009, Some(0x8011)),
+                call(0x8010, Some(0x8011)),
+                call(0x8011, Some(0x8013)),
+            ],
+            "`JSR _F`; the branch to `_G`; `INX`, after which the program goes on into `_G`; \
+             `BRA _H`. Not: the loop of `main` (its label is the start of `main`), `BRA _F` \
+             in `F` itself, the `jsr` in the block of assembly"
+        );
+    }
+
+    #[test]
+    fn instructions_and_labels_of_the_assembly() {
+        assert_eq!(instruction("\tjmp _A ; x"), Some(("JMP".to_string(), "_A")));
+        assert_eq!(instruction("_A: RTS"), Some(("RTS".to_string(), "")));
+        for line in ["_A:", "; JSR _A", "_A$X = 1", "\t.segment \"CODE\"", ""] {
+            assert_eq!(instruction(line), None, "{line}");
+        }
+        assert_eq!(label("_A: RTS"), Some("_A"));
+        assert_eq!(label("\tRTS"), None);
+    }
+
+    #[test]
+    fn the_call_of_main_belongs_to_no_variable() {
+        let text = "\
+GLOBAL_START:
+; /src/a.zap 3: byte x = 0
+\tSTZ x
+
+; Call MAIN
+\tJSR _MAIN
+";
+        let info = parse_debug_info(
+            "\
+version\tmajor=2,minor=0
+file\tid=0,name=\"main.s\",size=1,mtime=0x1,mod=0
+seg\tid=0,name=\"CODE\",start=0x008000,size=0x0005,addrsize=absolute,type=ro
+span\tid=0,seg=0,start=0,size=2
+span\tid=1,seg=0,start=2,size=3
+line\tid=0,file=0,line=3,span=0
+line\tid=1,file=0,line=6,span=1
+",
+        )
+        .unwrap();
+        let lines = zap_lines(&info, 0, text);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(
+            lines[0].ranges,
+            [AddressRange::new(0x8000, 0x8001).unwrap()],
+            "without `JSR _MAIN`"
+        );
     }
 
     #[test]

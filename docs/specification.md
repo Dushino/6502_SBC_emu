@@ -744,16 +744,18 @@ the cycle count.
   several places stops at each. They are found again after a power cycle;
   a line without code then keeps its breakpoint, which does not stop, with
   a message (as a breakpoint at a label that is gone).
-- **Stepping by source lines** (plan step 48): F11 and F10 with the focus
-  in the panel *Source* run until the PC reaches the start of another
-  source line; F11 into calls and interrupts, F10 with calls and
-  interrupts as a whole. Code without a source line is stepped by
+- **Stepping by source lines** (plan step 48): F11 and F10 with the panel
+  *Source* in use (the only one shown of *Source* and *Disassembly*, or the
+  one of them clicked last; a click in the toolbar or another panel does not
+  change it) run until the PC reaches the start of another source line; F11
+  into calls and interrupts, F10 with calls and interrupts as a whole. Code without a source line is stepped by
   instructions (plan step 50; before, it ran through).
 - **The `.zap` level** (plan step 49): the comments `; <path>.zap <line>:
   <text>` that `zapc` writes into the assembly before the code of each
   `.zap` line give that code to the line, up to the next comment or the
   header of the next procedure or function (`; -- Procedure X --`, `; --
-  Function X --`) or a block of assembly (`; ASM_BLOCK_BEGIN`). Code
+  Function X --`), the call of `main` (`; Call MAIN`) or a block of
+  assembly (`; ASM_BLOCK_BEGIN`). Code
   before the first comment of a procedure belongs to that first line (plan
   step 50; before, to no line). A block `asm ... end` and the code after it
   up to the next comment belong to no `.zap` line: at the level *Zap* they
@@ -764,6 +766,13 @@ the cycle count.
   by its name alone, by its whole path when two have the same name). The
   `.zap` files are read from the paths of the comments, or else found by
   name next to the assembly and in the directories above it.
+- **Into and over a `.zap` line** (plan step 51): F11 on a line without a
+  call, or behind its last call, goes through its instructions one at a
+  time, shown in the assembly, up to the end of the line; on a line with a
+  call it enters the procedure called. F10 goes over a call made as a jump
+  (a jump or branch to the label of another procedure, or the code going on
+  into the procedure that follows) as over a `JSR`, up to the return to the
+  caller. The level *Assembly* steps by its lines as before.
 
 ### 9.5 Views
 

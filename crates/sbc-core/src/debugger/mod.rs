@@ -72,8 +72,9 @@ pub enum Command {
     /// unless the starts include it ([`crate::config::line_stops`]: then it
     /// is stepped by instructions).
     StepLine,
-    /// Like [`Command::StepLine`], but calls (`JSR`, `BRK`) and interrupts
-    /// made meanwhile are executed as a whole.
+    /// Like [`Command::StepLine`], but calls (`JSR`, `BRK`, the jumps of
+    /// [`Debugger::set_jump_calls`]) and interrupts made meanwhile are
+    /// executed as a whole.
     StepOverLine,
     /// Run until the instruction at `address` is about to be executed (in
     /// the `MBANK` window: while `bank` is selected, if given).
@@ -212,9 +213,14 @@ impl LineStarts {
     pub fn new(addresses: impl IntoIterator<Item = u16>) -> Self {
         let mut starts = Self::default();
         for address in addresses {
-            starts.0[usize::from(address) / 64] |= 1 << (address % 64);
+            starts.insert(address);
         }
         starts
+    }
+
+    /// Adds a start at `address`.
+    pub fn insert(&mut self, address: u16) {
+        self.0[usize::from(address) / 64] |= 1 << (address % 64);
     }
 
     /// Whether a source line starts at `address`.
@@ -265,6 +271,9 @@ pub struct Debugger {
     running: Option<Running>,
     /// Where source lines start, for stepping by lines.
     line_starts: LineStarts,
+    /// The calls made as jumps (the address of the instruction, the start
+    /// of the subroutine), sorted.
+    jump_calls: Vec<(u16, u16)>,
 }
 
 impl Debugger {
@@ -273,6 +282,15 @@ impl Debugger {
     /// and [`Command::StepOverLine`].
     pub fn set_line_starts(&mut self, starts: LineStarts) {
         self.line_starts = starts;
+    }
+
+    /// Sets the calls made as jumps, for [`Command::StepOverLine`]: the
+    /// address of each instruction and the start of the subroutine it jumps
+    /// to (a compiler makes `JMP sub` of `JSR sub`, `RTS`). Such a
+    /// subroutine returns for the one that jumped to it.
+    pub fn set_jump_calls(&mut self, mut calls: Vec<(u16, u16)>) {
+        calls.sort_unstable();
+        self.jump_calls = calls;
     }
 
     /// A paused debugger without breakpoints and watchpoints, with the
@@ -572,6 +590,7 @@ impl Debugger {
             step,
             (registers.pc, frame),
             (&self.line_starts, running.resume),
+            &self.jump_calls,
             machine,
         );
         match goal {
@@ -764,15 +783,29 @@ fn check_before(
     }
 }
 
+/// Where the `RTS` of the subroutine at the level `frame` returns to: the
+/// address on top of the stack, and the level then.
+fn return_of(frame: Frame, machine: &Machine) -> (u16, Frame) {
+    let pulled = |offset: u8| {
+        let at = 0x0100 + u16::from(frame.s.wrapping_add(offset));
+        machine.bus().peek(at)
+    };
+    let address = u16::from_le_bytes([pulled(1), pulled(2)]).wrapping_add(1);
+    let s = frame.s.wrapping_add(2);
+    (address, Frame { s, ..frame })
+}
+
 /// Whether the command stops after `step`, which started at the address and
 /// level `before`; `starts` are the starts of the source lines, `resume` the
 /// instruction the command started at while it is not executed yet (an
-/// interrupt that comes first returns to it: no new line is reached).
+/// interrupt that comes first returns to it: no new line is reached),
+/// `jump_calls` the calls made as jumps.
 fn check_after(
     goal: &mut Goal,
     step: Step,
     (pc_before, before): (u16, Frame),
     (starts, resume): (&LineStarts, Option<(u16, Frame)>),
+    jump_calls: &[(u16, u16)],
     machine: &Machine,
 ) -> Option<Stop> {
     let instruction = match step {
@@ -812,6 +845,13 @@ fn check_after(
                     }
                     Some((at, Some(Mnemonic::Brk))) if *over => {
                         *returning = Some((at.wrapping_add(2), before));
+                        false
+                    }
+                    // A jump to a subroutine: it returns to the caller of
+                    // the code that jumped, whose return address is on top
+                    // of the stack.
+                    Some((at, _)) if *over && jump_calls.binary_search(&(at, pc)).is_ok() => {
+                        *returning = Some(return_of(frame_now, machine));
                         false
                     }
                     // An interrupt returns to the instruction it came

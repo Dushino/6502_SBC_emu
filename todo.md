@@ -5,12 +5,8 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-20 steps 1-5 (the configuration window on the real machines, a serial
-      adapter, the forms of the keypad and display) by the author
-- [ ] Manual check UI-21 steps 1-4 (another machine on the desktop, the start without a
-      configuration, run after start) by the author
-- [ ] Manual check UI-22 step 7 (code without `.zap` lines in the assembly with the real BIOS,
-      plan step 50) by the author
+- [ ] Manual check UI-22 steps 7-9 (code without `.zap` lines in the assembly, F10 after *Reset*
+      in the toolbar, F11 through a `.zap` line, with the real BIOS) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
 ## Requirements
@@ -39,6 +35,39 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-19, manual check UI-22 step 7): F11 on `vga.zap:202` of the
+      real BIOS should show the place in the `.s`, but it goes to the next line as F10 does.
+      Found: as designed in plan steps 48-50. The line (`bg_ptr^ = VGA_BG`) is `LDA`, `STA`
+      without a call; F11 goes by whole `.zap` lines and only enters calls. And F10 on a call
+      made as a jump (`vga.zap:190`, `BRA _CPY_2K_MEM`) goes into it instead of over it.
+      Decided by the author (2026-12-19), plan step 51:
+      1. F11 on a `.zap` line without a call goes through its instructions in the assembly up
+         to the end of the line, then back in the `.zap`; on a line with a call it enters the
+         procedure called, as before
+      2. the first F11 executes the first instruction and shows the second one in the
+         assembly; a line of one instruction goes on to the next line
+      3. F10 goes over a call made as a jump too: it stops after the procedure returns
+         (`vga.zap:190` → `181`)
+      F10 in the middle of a `.zap` line finishes it; the level *Assembly* stays as it is
+      Done in plan step 51; checked with the real BIOS; manual check UI-22 step 9
+- [x] Bug (author, 2026-12-19, manual check UI-22 step 7): after a reset of the G3 with the
+      real BIOS, F10 pressed again and again at the level *Zap* gets to `vga.zap` lines 19-21
+      (`byte ^ch_ptr = $6800`, ...), where the emulator steps but nothing is seen to move: the
+      panel stays in `vga.zap` and the next line takes several presses of F10. Every press has
+      to be one visible step, in the current file or in the `.s`
+      Found: *Reset* (or any button of the toolbar) takes the keyboard focus from the panel
+      *Source*; F10 then steps by instructions, three for each of these lines
+      Fixed: F11, F10, F9 and Ctrl+F10 act on the panel with the code in use (*Source* or
+      *Disassembly*: the one shown, of both the one clicked last), not on the one with the
+      keyboard focus (`Panels::code`); checked with the real BIOS from the reset on: every
+      press moves the line; test `f10_steps_by_source_lines_after_a_click_in_the_toolbar`
+- [x] Bug (found 2026-12-19 with the one above): at the level *Zap* the call of `main`
+      (`; Call MAIN`, `JSR _MAIN` after the initial values of the variables) belongs to the
+      last variable (`CIO.zap:171`), so F10 there runs the whole of `main` without a sign why
+      Fixed: `; Call MAIN` ends the line; the call is shown and stepped in the assembly
+- [x] Manual check UI-21 (machines) by the author: all steps passed (2026-12-19)
+- [x] Manual check UI-20 (configuration window) by the author: all steps passed
+      (2026-12-19); step 2 led to the bug of *Browse...* with a relative path (below)
 - [x] Bug (found 2026-12-19, manual check UI-20 step 2): with the configuration given by a
       relative path (`sbc-emu machines/KIM-1/kim1.cfg`) a file chosen with *Browse...* (and
       *Add labels...* etc.) in the configuration window is written with its absolute path, not

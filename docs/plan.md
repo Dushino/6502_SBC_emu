@@ -86,14 +86,15 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 40 | Keyboard shortcuts for the speed | A9 | done |
 | 41 | A proportional font for the texts of the user interface | A9 | done |
 | 42 | A light colour scheme and the scheme of the system | A9 | done (manual check UI-19 by the author) |
-| 43 | Configuration window: system items, files, memory map | A3, A9 | done (manual check UI-20 not run yet) |
+| 43 | Configuration window: system items, files, memory map | A3, A9 | done (manual check UI-20 by the author) |
 | 44 | Configuration window: forms of keypads and displays | A9 | done |
-| 45 | New, open and save-as configuration; start without a configuration; run after start | A9 | done (manual check UI-21 not run yet) |
+| 45 | New, open and save-as configuration; start without a configuration; run after start | A9 | done (manual check UI-21 by the author) |
 | 46 | Configuration window: preview of keypads and displays | A9 | done |
 | 47 | Source-level debugging, part 1: the debug file of ld65 and the panel *Source* | A3, A8, A9 | done (manual check UI-22 by the author) |
 | 48 | Source-level debugging, part 2: breakpoints on source lines, stepping by lines | A8, A9 | done (manual check UI-22 steps 4-5 by the author) |
 | 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | done (manual check UI-22 step 6 by the author) |
-| 50 | Source-level debugging, part 4: code without a `.zap` line or a source; *Follow PC* stays on | A8, A9 | done (manual check UI-22 step 7 not run yet) |
+| 50 | Source-level debugging, part 4: code without a `.zap` line or a source; *Follow PC* stays on | A8, A9 | done (manual check UI-22 steps 7 and 8 not run yet) |
+| 51 | Source-level debugging, part 5: F11 through the instructions of a `.zap` line, F10 over a call made as a jump | A4, A8, A9 | done (manual check UI-22 step 9 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -1126,6 +1127,43 @@ a source (`draw_code`), its cursor a `Cursor` (a line or an address); the
 test program `tests/data/zap` got `Store` (a parameter stored, a block
 `asm`) and `nosrc.bin`, a ROM without a source. Checked with the real
 BIOS: `set_2k_mem` (`vga.zap`) is shown at `bios.s:150` and following.
+
+### Step 51: Source-level debugging, part 5: F11 through the instructions of a `.zap` line, F10 over a call made as a jump
+
+Found in manual check UI-22 (2026-12-19): F11 on `vga.zap:202`
+(`bg_ptr^ = VGA_BG`: `LDA _VGA_BG`, `STA (_BG_PTR)`) goes to the next line
+as F10 does, though the author expects to see the place in the `.s`; F10 on
+`vga.zap:190` (`cpy_2k_mem($F0, page)`), the last line of its procedure,
+goes into the procedure called, because `zapc` makes `BRA _CPY_2K_MEM` of a
+`JSR` followed by `RTS`.
+
+Decided by the author (2026-12-19), at the level *Zap* (*Assembly* stays as
+it is):
+
+- F11 on a `.zap` line without a call (or in the part of the line after its
+  last call) goes through its instructions, shown in the assembly, up to the
+  end of the line; then the panel is back in the `.zap` source. On a line
+  with a call F11 enters the procedure called, as before.
+- The first F11 executes the first instruction and shows the second one; a
+  line of one instruction goes on to the next line: every press executes
+  something.
+- F10 goes over a call made as a jump (`JMP`, `BRA` or a branch to the label
+  of another procedure) as over a `JSR`: it stops after the procedure
+  returned.
+- F10 in the middle of a `.zap` line finishes the line.
+
+Done: `formats::zap::zap_calls` (every `JSR` in the code of the `.zap`
+lines, every jump or branch to the label of another procedure, and the last
+instruction of a procedure the program goes on from into the next one, as
+`zapc` leaves out a jump to the label that follows);
+`Debugger::set_jump_calls` (the step over waits for the return address on
+top of the stack); in the session `rest_without_call`, `pc_line` and
+`stepped_line`; the panel *Source* shows the line of the assembly with the
+note *The instructions of …*, and the assembly files at the level *Zap*
+have the addresses of all their lines. Checked with the real BIOS from the
+reset on: 202 → `bios.s:281` → 204 with F11; 190 → 181, 243 → 182 and
+`bios.zap:16` → 32 with F10; in 300 presses of F10, and of F11, every one
+moved the line shown.
 
 ## Later
 

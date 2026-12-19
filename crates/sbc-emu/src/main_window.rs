@@ -124,9 +124,22 @@ impl Clock {
     }
 }
 
+/// The panels that show the code: F11, F10, F9 and Ctrl+F10 act on one of
+/// them, by source lines or by instructions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum CodePanel {
+    /// The panel *Disassembly*.
+    #[default]
+    Disassembly,
+    /// The panel *Source*.
+    Source,
+}
+
 /// The panels of the debugger.
 #[derive(Default)]
 struct Panels {
+    /// Which of the panels with the code had the keyboard focus last.
+    last_code: CodePanel,
     registers: RegistersPanel,
     disassembly: DisassemblyPanel,
     source: SourcePanel,
@@ -135,6 +148,29 @@ struct Panels {
     points: PointsPanel,
     trace: TracePanel,
     messages: MessagesPanel,
+}
+
+impl Panels {
+    /// Remembers which panel with the code has the keyboard focus, after
+    /// they were drawn.
+    fn follow_focus(&mut self) {
+        if self.source.has_focus() {
+            self.last_code = CodePanel::Source;
+        } else if self.disassembly.has_focus() {
+            self.last_code = CodePanel::Disassembly;
+        }
+    }
+
+    /// The panel with the code in use: the one shown, or of both the one
+    /// used last. A click elsewhere (the toolbar, the registers) does not
+    /// change it, so that every step moves the line the user looks at.
+    fn code(&self) -> CodePanel {
+        match (self.source.is_shown(), self.disassembly.is_shown()) {
+            (true, true) => self.last_code,
+            (true, false) => CodePanel::Source,
+            (false, _) => CodePanel::Disassembly,
+        }
+    }
 }
 
 /// The main window and its state between frames.
@@ -343,6 +379,7 @@ impl MainWindow {
         for &control in controls {
             let now = self.now();
             let cursor = self.panels.disassembly.cursor();
+            let in_source = self.panels.code() == CodePanel::Source;
             match control {
                 Control::Quit => return false,
                 Control::LoadProgram => {
@@ -356,19 +393,19 @@ impl MainWindow {
                 Control::PowerCycle => unsafe { self.power_cycle(gl, now) },
                 Control::Configuration => self.config_window.open(),
                 Control::OpenConfiguration => self.open_configuration(),
-                // With the focus in the panel Source, on source lines.
-                Control::RunToCursor if self.panels.source.has_focus() => {
+                // With the panel Source in use, on source lines.
+                Control::RunToCursor if in_source => {
                     if let Some(line) = self.panels.source.cursor() {
                         run_to_cursor(&mut self.session, line, now);
                     }
                 }
-                Control::ToggleBreakpoint if self.panels.source.has_focus() => {
+                Control::ToggleBreakpoint if in_source => {
                     if let Some(line) = self.panels.source.cursor() {
                         toggle_breakpoint(&mut self.session, line);
                     }
                 }
                 Control::StepInto | Control::StepOver
-                    if self.panels.source.has_focus() && !self.session.is_running() =>
+                    if in_source && !self.session.is_running() =>
                 {
                     self.session.step_line(control == Control::StepOver, now);
                 }
@@ -1086,10 +1123,15 @@ impl MainWindow {
         unsafe { self.peripherals.draw_vga(ui, gl, session) };
         panels.memory.draw(ui, session);
         panels.source.draw(ui, session, now);
-        match panels.disassembly.draw(ui, session, now) {
-            Some(Request::RunToCursor) => controls.push(Control::RunToCursor),
-            Some(Request::ToggleBreakpoint) => controls.push(Control::ToggleBreakpoint),
-            None => {}
+        let request = panels.disassembly.draw(ui, session, now);
+        panels.follow_focus();
+        if let Some(request) = request {
+            // Chosen in the menu of a line of the disassembly: on its line.
+            panels.last_code = CodePanel::Disassembly;
+            controls.push(match request {
+                Request::RunToCursor => Control::RunToCursor,
+                Request::ToggleBreakpoint => Control::ToggleBreakpoint,
+            });
         }
         self.load_dialog.draw(ui, &mut self.session);
         if let Some((action, path)) = self.setup_dialog.draw(ui) {

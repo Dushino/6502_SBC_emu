@@ -814,8 +814,9 @@ fn a_step_shows_the_pc_also_after_a_file_was_chosen() {
         .unwrap();
     robot.click_at(follow);
     assert!(!robot.window.panels.source.follows());
-    robot.key(Key::F11);
-    robot.expect(&["16  F010"]);
+    robot.key(Key::F10);
+    robot.expect(&["17  F014"]);
+    robot.expect_not(&["The assembly of code without"]);
 }
 
 #[test]
@@ -848,9 +849,24 @@ fn code_without_a_zap_line_or_a_source_is_shown_in_the_assembly_or_disassembly()
     robot.key(Key::F11);
     assert_eq!(pc(&robot), 0xF019);
     robot.expect(&["23  F019"]);
+    // `copy = val` has no call: its instructions, shown in the assembly
+    // (plan step 51).
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF01B);
+    robot.expect(&[
+        "The instructions of prog.zap:23:  copy = val",
+        "> ",
+        "54  F01B",
+        "55  F01D",
+    ]);
+    robot.expect_not(&["The assembly of code without", "23  F019"]);
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF01D);
+    robot.expect(&["The instructions of prog.zap:23:  copy = val"]);
     // The block `asm`: its assembly lines.
     robot.key(Key::F11);
     assert_eq!(pc(&robot), 0xF01F);
+    robot.expect_not(&["The instructions of"]);
     robot.expect(&["The assembly of code without `.zap` lines", "57  F01F"]);
     robot.key(Key::F11);
     assert_eq!(pc(&robot), 0xF021);
@@ -1046,6 +1062,67 @@ fn zap_copy(temp: &TempDir) -> std::path::PathBuf {
             .unwrap();
     }
     temp.path().join("zap.cfg")
+}
+
+/// Manual check UI-22, step 7 (author, 2026-12-19): after *Reset* in the
+/// toolbar, which takes the keyboard focus, F10 stepped by instructions
+/// while the panel *Source* showed lines: several presses for one line.
+#[test]
+fn f10_steps_by_source_lines_after_a_click_in_the_toolbar() {
+    use crate::source_files::SourceRef;
+    use sbc_core::debugger::Location;
+    let temp = TempDir::new("zap-toolbar");
+    let mut robot = Robot::start(zap_copy(&temp));
+    robot.key(Key::F6);
+    let pc = |robot: &Robot| robot.session().machine().cpu().registers().pc;
+    let locations = |robot: &Robot| -> Vec<Location> {
+        let breakpoints = robot.session().debugger().breakpoints();
+        breakpoints.iter().map(|b| b.location.clone()).collect()
+    };
+    // `Init()` with the start of `main` is three instructions at $F003.
+    robot.click_tab("Source");
+    robot.click_toolbar("Reset");
+    assert!(!robot.window.panels.source.has_focus(), "in the toolbar");
+    assert_eq!(pc(&robot), 0xF003);
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xF009, "one press, one line");
+    robot.click_toolbar("Reset");
+    robot.click_toolbar("Step over");
+    assert_eq!(pc(&robot), 0xF009, "the button as the key");
+
+    // F9 on the line selected in the source, too.
+    let line = SourceRef { file: 0, line: 11 };
+    robot.window.panels.source.select(line);
+    robot.click_toolbar("Reset");
+    robot.key(Key::F9);
+    let file = "prog.zap".to_string();
+    assert_eq!(locations(&robot), [Location::Source { file, line: 11 }]);
+    robot.key(Key::F9);
+    assert_eq!(locations(&robot), []);
+
+    // The menu of a line of the disassembly acts on that line.
+    robot.right_click("LDX #$FF");
+    robot.click("Toggle breakpoint");
+    assert_eq!(locations(&robot), [Location::Address(0xF003)]);
+    robot.window.session.toggle_breakpoint(0xF003);
+
+    // After a click in the disassembly by instructions, also after one in
+    // the toolbar.
+    robot.click("LDX #$FF");
+    robot.click_toolbar("Reset");
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xF005, "one instruction");
+
+    // Used again, the source steps by lines; behind another tab it does
+    // not.
+    robot.click_tab("Source");
+    robot.click_toolbar("Reset");
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xF009);
+    robot.click_tab("Memory");
+    robot.click_toolbar("Reset");
+    robot.key(Key::F10);
+    assert_eq!(pc(&robot), 0xF005, "only the disassembly is shown");
 }
 
 #[test]

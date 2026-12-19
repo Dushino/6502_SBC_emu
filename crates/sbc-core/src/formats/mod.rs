@@ -18,4 +18,4 @@ pub use font::{FONT_SIZE, FontError, parse_font};
 pub use labels::{LabelError, LabelFile, LabelWarning, Labels, parse_labels};
 pub use rom::{RomError, rom_content};
 pub use stimuli::{Stimuli, parse_stimuli};
-pub use zap::{ZapLine, zap_comment, zap_debug_info, zap_lines};
+pub use zap::{ZapCall, ZapLine, zap_calls, zap_comment, zap_debug_info, zap_lines};

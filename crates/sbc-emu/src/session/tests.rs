@@ -1092,7 +1092,7 @@ fn stepping_goes_on_in_the_assembly_and_then_by_instructions() {
     // and belongs to its first line.
     assert_eq!(step(false), at(0xF019, "prog.zap:23"));
     // The block `asm` has no `.zap` lines: its assembly lines.
-    assert_eq!(step(false), at(0xF01F, "prog.s:57"), "lda #$55");
+    assert_eq!(step(true), at(0xF01F, "prog.s:57"), "lda #$55");
     assert_eq!(step(false), at(0xF021, "prog.s:58"), "jsr $E000");
     // Into the routine without a source: by instructions.
     assert_eq!(step(false), at(0xE000, "-"), "LDX #$01");
@@ -1101,6 +1101,109 @@ fn stepping_goes_on_in_the_assembly_and_then_by_instructions() {
     assert_eq!(step(false), at(0xF024, "prog.s:61"), "RTS after the block");
     // Back in `main` (in the middle of `Twice()`): on to the next line.
     assert_eq!(step(false), at(0xF009, "prog.zap:11"));
+}
+
+/// Plan step 51: F11 on a `.zap` line without a call.
+#[test]
+fn stepping_into_a_line_without_a_call_goes_through_its_instructions() {
+    let (_, mut session) = zap_session();
+    let mut now = Duration::ZERO;
+    session
+        .add_breakpoint(Location::Address(0xF019), None)
+        .unwrap();
+    until_paused(&mut session, &mut now);
+    session.clear_points();
+    let shown = |session: &Session| {
+        let place = |line| session.sources().place(line);
+        let pc = session.machine().cpu().registers().pc;
+        (
+            pc,
+            session.pc_line().map(place).unwrap_or_default(),
+            session.stepped_line().map(place),
+        )
+    };
+    let in_zap = |pc, place: &str| (pc, place.to_string(), None);
+    let inside = |pc, place: &str| (pc, place.to_string(), Some("prog.zap:23".to_string()));
+    assert_eq!(shown(&session), in_zap(0xF019, "prog.zap:23"));
+    let mut step = |session: &mut Session, over: bool| {
+        session.step_line(over, now);
+        until_paused(session, &mut now);
+        shown(session)
+    };
+    // `STA _STORE$VAL` done, then `LDA _STORE$VAL`: in the assembly.
+    assert_eq!(step(&mut session, false), inside(0xF01B, "prog.s:54"));
+    assert_eq!(step(&mut session, false), inside(0xF01D, "prog.s:55"));
+    // The end of the line: the block `asm`.
+    assert_eq!(step(&mut session, false), in_zap(0xF01F, "prog.s:57"));
+
+    // Step over in the middle of the line finishes it.
+    let back = |session: &mut Session| {
+        let mut registers = session.machine().cpu().registers();
+        registers.pc = 0xF019;
+        session.set_registers(registers);
+    };
+    back(&mut session);
+    assert_eq!(step(&mut session, false), inside(0xF01B, "prog.s:54"));
+    assert_eq!(step(&mut session, true), in_zap(0xF01F, "prog.s:57"));
+
+    // Only a step shows the assembly: the PC set there is in the line.
+    back(&mut session);
+    step(&mut session, false);
+    let mut registers = session.machine().cpu().registers();
+    registers.pc = 0xF01D;
+    session.set_registers(registers);
+    assert_eq!(shown(&session), in_zap(0xF01D, "prog.zap:23"));
+
+    // The assembly has the addresses of these lines too.
+    let file = session.sources().files.len() - 1;
+    let address = |line| session.source_address(SourceRef { file, line });
+    assert_eq!(session.sources().files[file].name, "prog.s");
+    assert_eq!((address(54), address(57)), (Some(0xF01B), Some(0xF01F)));
+
+    // A line of one instruction goes on to the next line.
+    let mut registers = session.machine().cpu().registers();
+    registers.pc = 0xF009;
+    session.set_registers(registers);
+    assert_eq!(step(&mut session, false), in_zap(0xF00B, "prog.zap:12"));
+}
+
+/// Plan step 51: `Store(counter)`, the last line of `Twice`, is `JMP
+/// _STORE`.
+#[test]
+fn stepping_over_a_call_made_as_a_jump() {
+    let (_, mut session) = zap_session();
+    let mut now = Duration::ZERO;
+    let mut at_call = |session: &mut Session| {
+        session
+            .add_breakpoint(Location::Address(0xF014), None)
+            .unwrap();
+        session.start(Command::Run, now);
+        until_paused(session, &mut now);
+        session.clear_points();
+        assert_eq!(place_of_pc(session), (0xF014, "prog.zap:17".to_string()));
+        now
+    };
+    let mut time = at_call(&mut session);
+    session.step_line(true, time);
+    until_paused(&mut session, &mut time);
+    assert_eq!(
+        place_of_pc(&session),
+        (0xF009, "prog.zap:11".to_string()),
+        "the next line of `main`, which called `Twice`"
+    );
+
+    // Step into enters it; the assembly level steps by its lines as before.
+    let mut time = at_call(&mut session);
+    session.step_line(false, time);
+    until_paused(&mut session, &mut time);
+    assert_eq!(place_of_pc(&session), (0xF019, "prog.zap:23".to_string()));
+    let mut time = at_call(&mut session);
+    session.set_source_level(SourceLevel::Assembly);
+    for pc in [0xF016, 0xF019] {
+        session.step_line(true, time);
+        until_paused(&mut session, &mut time);
+        assert_eq!(place_of_pc(&session).0, pc);
+    }
 }
 
 #[test]

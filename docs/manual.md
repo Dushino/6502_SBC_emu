@@ -448,8 +448,8 @@ takes one away.
 | --- | --- | --- |
 | Run | F5 | Runs until a breakpoint, a watchpoint, a pin point, an event set to stop, or a pause. |
 | Pause | F6 | Pauses after the current instruction. |
-| Step into | F11 | Executes one instruction; an interrupt that comes first is entered. With the keyboard focus in the panel *Source*: one source line (section 3.4). |
-| Step over | F10 | Like step into, but `JSR` and `BRK` are executed as a whole, and so are interrupts. With the focus in the panel *Source*: one source line, calls and interrupts as a whole. |
+| Step into | F11 | Executes one instruction; an interrupt that comes first is entered. With the panel *Source* in use: one source line (section 3.4). |
+| Step over | F10 | Like step into, but `JSR` and `BRK` are executed as a whole, and so are interrupts. With the panel *Source* in use: one source line, calls and interrupts as a whole. |
 | Step out | Shift+F11 | Runs until the current subroutine or interrupt handler returns. |
 | Run to cursor | Ctrl+F10 | Runs until the instruction selected in the disassembly; chosen while the program runs, it stops there next time. In the `MBANK` window it stops in the bank shown now. |
 | Toggle breakpoint | F9 | Sets or removes a breakpoint at the instruction selected in the disassembly. |
@@ -590,16 +590,17 @@ source (`; /path/bios.zap 33: init()`), the panel has a second list, the
 level: *Zap* (the default) shows the `.zap` files, *Assembly* the assembly
 files of the debug file. The code after such a comment belongs to its `.zap`
 line, up to the next comment, the header of the next procedure or function
-(`; -- Procedure X --`) or a block of assembly. The start of a procedure
+(`; -- Procedure X --`), the call of `main` after the initial values of the
+variables (`; Call MAIN`) or a block of assembly. The start of a procedure
 before its first comment (storing its parameters) belongs to that first
 line, so F11 into a call stops on it. A block `asm ... end`, which `zapc`
 copies between `; ASM_BLOCK_BEGIN` and `; ASM_BLOCK_END` without comments,
-and the code after it up to the next comment have no `.zap` line: at the
-level *Zap* they are shown and stepped in the assembly. For that, the list
-of files has the assembly files after the `.zap` files, and such a file
-has the note *The assembly of code without `.zap` lines*. A `.zap` file is
-read from the path of the
-comments, or else found by its name next to the assembly file or in a
+and the code after it up to the next comment have no `.zap` line, nor has
+the call of `main`: at the level *Zap* they are shown and stepped in the
+assembly. For that, the list of files has the assembly files after the
+`.zap` files, and such a file has the note *The assembly of code without
+`.zap` lines*. A `.zap` file is read from the path of the comments, or else
+found by its name next to the assembly file or in a
 folder above it; one changed after the debug file was written gets a note.
 The `.zap` files are named by their names alone (`bios.zap:33`), by the
 whole path only when two of them have the same name. The level is kept in
@@ -618,14 +619,34 @@ line: after the program is built again and power cycled, it finds the new
 address of the line; if the line has no code any more, it stays in the
 list but does not stop, and the *Messages* panel says so.
 
-While the panel has the keyboard focus (click it), **F11 and F10 step by
-source lines** of the level shown: the program runs until the PC reaches
-the start of another source line. F11 goes into calls and interrupts; F10
+While the panel is in use, **F11 and F10 step by source lines** of the
+level shown: the program runs until the PC reaches the start of another
+source line. F11 goes into calls and interrupts; F10
 executes calls and interrupts as a whole. Code without a source line (a
 routine of another ROM) is stepped by instructions: F11 stops at its first
 instruction. A breakpoint stops the step; F6 pauses it.
-Shift+F11 steps out of the subroutine as before. With the focus in another
-panel, F11 and F10 step by instructions.
+Shift+F11 steps out of the subroutine as before.
+
+At the level *Zap*, F11 and F10 differ on every line of more than one
+instruction:
+
+- On a line with a call, F11 enters the procedure called. On a line without
+  a call it goes **through the instructions of the line**: it executes the
+  first one and shows the second one in the assembly, with the note *The
+  instructions of vga.zap:202: bg_ptr^ = VGA_BG*; at the end of the line the
+  panel is back in the `.zap` file. A line of one instruction goes on to the
+  next line.
+- F10 executes the whole line with its calls, or the rest of it from the
+  middle of the line. A call at the end of a procedure, which `zapc` makes
+  as a jump (`BRA _CPY_2K_MEM` instead of `JSR` and `RTS`), counts as a
+  call too: F10 stops after the procedure called returned, which is in the
+  caller of the procedure the line is in.
+
+**The panel in use.** F11, F10, F9 and Ctrl+F10 (and their buttons and menu
+items) act on one of the panels *Source* and *Disassembly*: on the one that
+is shown, or when both are shown, on the one clicked last. A click elsewhere
+(*Reset* in the toolbar, the registers, the memory) does not change it. In
+*Disassembly*, F11 and F10 step by instructions.
 
 **Memory.** A hexadecimal and ASCII dump of the whole address space, 16 bytes
 per row. *Go to* jumps to an address or label. With `MBANK` the view is the

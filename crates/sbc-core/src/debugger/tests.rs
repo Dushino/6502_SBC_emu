@@ -1476,3 +1476,52 @@ fn step_line_enters_a_handler_with_lines_and_a_breakpoint_stops_it() {
         })
     ));
 }
+
+/// A call made as a jump (plan step 51): `sub` ends with `JMP sub2`.
+#[test]
+fn step_over_line_goes_over_a_call_made_as_a_jump() {
+    // 0200 JSR $0210; 0203 LDX #$05; 0210 LDA #$01, JMP $0220;
+    // 0220 INY, INY, RTS.
+    let mut machine = machine_with(
+        CpuKind::Wdc65c02,
+        &[
+            (0x0200, &[0x20, 0x10, 0x02, 0xA2, 0x05, 0x80, 0xFE]),
+            (0x0210, &[0xA9, 0x01, 0x4C, 0x20, 0x02]),
+            (0x0220, &[0xC8, 0xC8, 0x60]),
+        ],
+    );
+    let mut debugger = Debugger::new();
+    let starts = LineStarts::new([0x0200, 0x0203, 0x0205, 0x0210, 0x0220, 0x0221]);
+    debugger.set_line_starts(starts);
+    let in_sub = |debugger: &mut Debugger, machine: &mut Machine| {
+        machine.reset();
+        // The reset, if it is a step of its own, and the JSR.
+        while pc(machine) != 0x0210 {
+            step_into(debugger, machine, 1);
+        }
+    };
+
+    // Without being told, the jump is a jump.
+    in_sub(&mut debugger, &mut machine);
+    finish(&mut debugger, &mut machine, Command::StepOverLine);
+    assert_eq!(pc(&machine), 0x0220);
+
+    debugger.set_jump_calls(vec![(0x0212, 0x0220)]);
+    in_sub(&mut debugger, &mut machine);
+    let y = machine.cpu().registers().y;
+    let report = finish(&mut debugger, &mut machine, Command::StepOverLine);
+    assert_eq!(report.stop, Some(Stop::Done));
+    assert_eq!(pc(&machine), 0x0203, "back in the caller of `sub`");
+    assert_eq!(machine.cpu().registers().y, y + 2, "sub2 ran");
+
+    // Step into goes in.
+    in_sub(&mut debugger, &mut machine);
+    finish(&mut debugger, &mut machine, Command::StepLine);
+    assert_eq!(pc(&machine), 0x0220);
+
+    // Returned into the middle of a line: on to the next one.
+    debugger.set_line_starts(LineStarts::new([0x0200, 0x0205, 0x0210, 0x0220]));
+    in_sub(&mut debugger, &mut machine);
+    finish(&mut debugger, &mut machine, Command::StepOverLine);
+    assert_eq!(pc(&machine), 0x0205);
+}

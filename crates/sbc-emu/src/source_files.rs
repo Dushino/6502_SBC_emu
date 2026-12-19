@@ -11,7 +11,7 @@ use std::time::UNIX_EPOCH;
 
 use sbc_core::address::AddressRange;
 use sbc_core::config::LoadedDebugInfo;
-use sbc_core::formats::{SourceFile, SourceLine, zap_debug_info, zap_lines};
+use sbc_core::formats::{SourceFile, SourceLine, ZapCall, zap_calls, zap_debug_info, zap_lines};
 
 /// The level of the source shown and stepped: the `.zap` lines of `zapc`,
 /// or the lines of the debug files (the assembly).
@@ -83,7 +83,7 @@ pub struct Source {
     /// build.
     pub note: Option<String>,
     /// An assembly file at the `.zap` level, for the code without `.zap`
-    /// lines.
+    /// lines and the instructions of a `.zap` line.
     pub fallback: bool,
 }
 
@@ -141,26 +141,30 @@ fn modified(path: &Path) -> Option<u64> {
 
 /// The `.zap` level of the sources `assembly` of `debug_infos`: for each
 /// debug file whose assembly has comments of `zapc`, a debug file of the
-/// `.zap` lines (its files named by the last part of their paths), and the
-/// `.zap` sources. A `.zap` file is read from the path of its comments, or
+/// `.zap` lines (its files named by the last part of their paths), the
+/// `.zap` sources, and the calls in the code of the lines. A `.zap` file is read from the path of its comments, or
 /// else found by its name next to the assembly or above it; one changed
 /// after the debug file was written gets a note.
 pub fn zap_level(
     debug_infos: &[LoadedDebugInfo],
     assembly: &Sources,
-) -> (Vec<LoadedDebugInfo>, Sources) {
+) -> (Vec<LoadedDebugInfo>, Sources, Vec<ZapCall>) {
     let mut infos = Vec::new();
     let mut files = Vec::new();
+    let mut calls = Vec::new();
     for (debug, loaded) in debug_infos.iter().enumerate() {
         let sources: Vec<&Source> = assembly
             .files
             .iter()
             .filter(|source| source.debug == debug)
             .collect();
-        let lines: Vec<_> = sources
-            .iter()
-            .flat_map(|source| zap_lines(&loaded.info, source.file, &source.lines.join("\n")))
-            .collect();
+        let mut lines = Vec::new();
+        for source in &sources {
+            let text = source.lines.join("\n");
+            let found = zap_lines(&loaded.info, source.file, &text);
+            calls.extend(zap_calls(&loaded.info, source.file, &text, &found));
+            lines.extend(found);
+        }
         let (info, paths) = zap_debug_info(&lines);
         if info.lines.is_empty() {
             continue;
@@ -234,7 +238,7 @@ pub fn zap_level(
             info,
         });
     }
-    (infos, Sources { files })
+    (infos, Sources { files }, calls)
 }
 
 /// The parts of `range` whose addresses are not `covered`.
@@ -261,7 +265,8 @@ fn uncovered(range: AddressRange, covered: &[bool]) -> Vec<AddressRange> {
 /// (plan step 50): the debug files `zap_infos` followed by `debug_infos`
 /// keeping only the code that no `.zap` line covers (a block `asm`, a
 /// routine in assembly), and the sources `zap_sources` followed by the
-/// assembly files of that code, marked [`Source::fallback`].
+/// assembly files, marked [`Source::fallback`] (all of them: F11 goes
+/// through the instructions of `.zap` lines there too, plan step 51).
 pub fn with_assembly(
     (zap_infos, zap_sources): (&[LoadedDebugInfo], &Sources),
     (debug_infos, assembly): (&[LoadedDebugInfo], &Sources),
@@ -293,9 +298,7 @@ pub fn with_assembly(
             assembly
                 .files
                 .iter()
-                .filter(|source| {
-                    source.debug == debug && info.lines_of(source.file).next().is_some()
-                })
+                .filter(|source| source.debug == debug)
                 .map(|source| Source {
                     debug: index,
                     fallback: true,
@@ -493,7 +496,17 @@ mod tests {
         }];
         let assembly = Sources::load(&debug_infos);
         assert_eq!(assembly.files[0].name, "prog.s");
-        let (infos, zap) = zap_level(&debug_infos, &assembly);
+        let (infos, zap, calls) = zap_level(&debug_infos, &assembly);
+        let call = |address, jump| ZapCall { address, jump };
+        assert_eq!(
+            calls,
+            [
+                call(0xF006, None),
+                call(0xF00B, None),
+                call(0xF016, Some(0xF019))
+            ],
+            "Init(), Twice(), and Store(counter) made as `JMP _STORE`"
+        );
         assert_eq!(infos.len(), 1);
         assert_eq!(zap.files.len(), 1);
         let file = &zap.files[0];

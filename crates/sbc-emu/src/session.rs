@@ -13,10 +13,10 @@ use sbc_core::config::{
 };
 use sbc_core::cpu::{Halt, Registers};
 use sbc_core::debugger::{
-    Analyzer, BreakpointId, Command, Debugger, Edge, Location, PinPointError, PinPointId,
-    PointError, Resolve, Stop, WatchKind, WatchpointId,
+    Analyzer, BreakpointId, Command, Debugger, Edge, LineStarts, Location, PinPointError,
+    PinPointId, PointError, Resolve, Stop, WatchKind, WatchpointId,
 };
-use sbc_core::formats::{Labels, Segment, parse_com};
+use sbc_core::formats::{Labels, Segment, ZapCall, parse_com};
 use sbc_core::generator::{Generator, LoadError as StimuliError};
 use sbc_core::machine::{Machine, Pacer, SpeedMeter};
 use sbc_core::serial::{OfflinePorts, SerialPorts};
@@ -119,6 +119,16 @@ pub struct Session {
     zap_level_infos: Vec<LoadedDebugInfo>,
     /// The debug files of both levels, for locations of breakpoints.
     symbol_infos: Vec<LoadedDebugInfo>,
+    /// The calls in the code of the `.zap` lines.
+    zap_calls: Vec<ZapCall>,
+    /// Where stepping by the lines of the level shown stops.
+    line_stops: LineStarts,
+    /// The command running goes through the instructions of a `.zap` line
+    /// (F11 on a line without a call, plan step 51).
+    through_line: bool,
+    /// The PC and the cycle where such a command stopped last: while the
+    /// machine stands there, the place is shown in the assembly.
+    inside_line: Option<(u16, u64)>,
     /// The level of sources shown and stepped by.
     level: SourceLevel,
 }
@@ -138,6 +148,10 @@ impl Session {
             zap_infos: Vec::new(),
             zap_level_infos: Vec::new(),
             symbol_infos: Vec::new(),
+            zap_calls: Vec::new(),
+            line_stops: LineStarts::default(),
+            through_line: false,
+            inside_line: None,
             level: SourceLevel::default(),
             debugger: Debugger::new(),
             pacer,
@@ -156,12 +170,13 @@ impl Session {
     /// Reads the source files of the debug files and their `.zap` level.
     fn load_sources(&mut self) {
         self.sources = Sources::load(&self.setup.debug_infos);
-        let (zap_infos, zap_sources) = zap_level(&self.setup.debug_infos, &self.sources);
+        let (zap_infos, zap_sources, zap_calls) = zap_level(&self.setup.debug_infos, &self.sources);
         let (level_infos, level_sources) = with_assembly(
             (&zap_infos, &zap_sources),
             (&self.setup.debug_infos, &self.sources),
         );
         self.zap_infos = zap_infos;
+        self.zap_calls = zap_calls;
         self.zap_level_infos = level_infos;
         self.zap_sources = level_sources;
         self.symbol_infos = self
@@ -175,10 +190,19 @@ impl Session {
     }
 
     /// Lets the debugger step by the lines of the level shown, and by
-    /// instructions where there is no line.
+    /// instructions where there is no line; at the `.zap` level over calls
+    /// made as jumps too.
     fn update_line_starts(&mut self) {
-        self.debugger
-            .set_line_starts(line_stops(self.level_infos()));
+        self.line_stops = line_stops(self.level_infos());
+        let jumps = match self.source_level() {
+            SourceLevel::Zap => self
+                .zap_calls
+                .iter()
+                .filter_map(|call| Some((call.address, call.jump?)))
+                .collect(),
+            SourceLevel::Assembly => Vec::new(),
+        };
+        self.debugger.set_jump_calls(jumps);
     }
 
     /// Whether the program has a `.zap` level (its assembly was made by
@@ -256,15 +280,83 @@ impl Session {
         self.sources().line_at(self.level_infos(), address)
     }
 
+    /// The rest of the code of the `.zap` line at `pc` (from `pc` to the
+    /// end of this place of its code), if the line has no call there: F11
+    /// goes through its instructions. `None` at the assembly level and in
+    /// code without a `.zap` line.
+    fn rest_without_call(&self, pc: u16) -> Option<AddressRange> {
+        if self.source_level() != SourceLevel::Zap {
+            return None;
+        }
+        let place = self.zap_infos.iter().find_map(|debug| {
+            let ranges = &debug.info.line_at(pc)?.ranges;
+            ranges.iter().find(|range| range.contains(pc)).copied()
+        })?;
+        let rest = AddressRange::new(pc, place.end())?;
+        let calls = self
+            .zap_calls
+            .iter()
+            .any(|call| rest.contains(call.address));
+        (!calls).then_some(rest)
+    }
+
+    /// The `.zap` line whose instructions F11 goes through: the machine
+    /// stands between two of them, where such a step stopped.
+    pub fn stepped_line(&self) -> Option<SourceRef> {
+        let pc = self.machine().cpu().registers().pc;
+        if self.source_level() != SourceLevel::Zap
+            || self.inside_line != Some((pc, self.machine().cycles()))
+            || self.source_line_starting_at(pc).is_some()
+        {
+            return None;
+        }
+        self.source_line_at(pc)
+            .filter(|line| !self.sources().files[line.file].fallback)
+    }
+
+    /// The source line of the PC as the panel *Source* shows it: of the
+    /// level shown, but in the assembly while F11 goes through the
+    /// instructions of a `.zap` line.
+    pub fn pc_line(&self) -> Option<SourceRef> {
+        let pc = self.machine().cpu().registers().pc;
+        let line = self.source_line_at(pc);
+        if self.stepped_line().is_none() {
+            return line;
+        }
+        let assembly = self.sources.line_at(&self.setup.debug_infos, pc);
+        assembly
+            .and_then(|assembly| {
+                let source = &self.sources.files[assembly.file];
+                // At the `.zap` level the assembly files come after the
+                // `.zap` files, in the same order.
+                let file = self.zap_sources.files.iter().position(|file| {
+                    file.debug == self.zap_infos.len() + source.debug && file.file == source.file
+                })?;
+                Some(SourceRef {
+                    file,
+                    line: assembly.line,
+                })
+            })
+            .or(line)
+    }
+
     /// The source line (of the level shown) whose bytes start at
     /// `address`.
     pub fn source_line_starting_at(&self, address: u16) -> Option<SourceRef> {
         self.sources().line_starting_at(self.level_infos(), address)
     }
 
-    /// The first address of the source line `line`, if it made code.
+    /// The first address of the source line `line`, if it made code (a line
+    /// of the assembly also when its code belongs to a `.zap` line).
     pub fn source_address(&self, line: SourceRef) -> Option<u16> {
-        self.sources().address_of(self.level_infos(), line)
+        let source = self.sources().files.get(line.file)?;
+        if !source.fallback {
+            return self.sources().address_of(self.level_infos(), line);
+        }
+        let debug = source.debug.checked_sub(self.zap_infos.len())?;
+        let info = &self.setup.debug_infos.get(debug)?.info;
+        let range = info.line(source.file, line.line)?.ranges.first()?;
+        Some(range.start())
     }
 
     /// The configuration the machine was built from.
@@ -454,14 +546,31 @@ impl Session {
     }
 
     /// Steps one source line (F11 and F10 in the panel *Source*): into
-    /// calls, or `over` them and interrupts.
+    /// calls, or `over` them and interrupts. Into a `.zap` line without a
+    /// call means through its instructions, one at a time (plan step 51).
     pub fn step_line(&mut self, over: bool, now: Duration) {
+        let pc = self.machine().cpu().registers().pc;
+        let rest = if over {
+            None
+        } else {
+            self.rest_without_call(pc)
+        };
+        let mut stops = self.line_stops.clone();
+        if let Some(rest) = rest {
+            for debug in &self.setup.debug_infos {
+                for start in debug.info.all_starts().filter(|&at| rest.contains(at)) {
+                    stops.insert(start);
+                }
+            }
+        }
+        self.debugger.set_line_starts(stops);
         let command = if over {
             Command::StepOverLine
         } else {
             Command::StepLine
         };
         self.start(command, now);
+        self.through_line = rest.is_some();
     }
 
     /// Removes the breakpoints at `address` if there are any, otherwise
@@ -695,6 +804,8 @@ impl Session {
     pub fn start(&mut self, command: Command, now: Duration) {
         self.debugger.start(command, &self.setup.machine);
         self.last_stop = None;
+        self.through_line = false;
+        self.inside_line = None;
         self.restart_timing(now);
     }
 
@@ -1028,6 +1139,9 @@ impl Session {
         };
         self.meter.record(clock(), machine.cycles());
         if let Some(stop) = stop {
+            if self.through_line {
+                self.inside_line = Some((machine.cpu().registers().pc, machine.cycles()));
+            }
             self.last_stop = Some(stop);
             self.meter.clear();
         }

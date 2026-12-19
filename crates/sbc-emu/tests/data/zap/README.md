@@ -1,6 +1,6 @@
 # Test data of the `.zap` level of the panel *Source*
 
-Used by the tests of plan steps 49 and 50 (`crates/sbc-emu/src/main_window/tests.rs`,
+Used by the tests of plan steps 49 to 51 (`crates/sbc-emu/src/main_window/tests.rs`,
 `crates/sbc-emu/src/session/tests.rs`, `source_files.rs`).
 
 | File | Contents |
