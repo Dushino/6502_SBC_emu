@@ -31,7 +31,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | 2026-12-18, steps 1-5 passed (author); the choice and the scheme of the system automatic (plan step 42) |
 | [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | 2026-12-19, steps 1-5 passed (author); the window, the draft, saving, the forms automatic (plan steps 43, 44) |
 | [UI-21](#ui-21-machines-plan-step-45) | Machines: new, open, save as, start without a configuration | 2026-12-19, steps 1-4 passed (author); the dialogs and switches automatic (plan step 45) |
-| [UI-22](#ui-22-source-plan-steps-47-52) | The panel *Source*, breakpoints and steps on lines | 2026-12-18, steps 1-6 passed (author); steps 7-10 to be run after the changes of 2026-12-19; automatic (plan steps 47, 48, 50-52) |
+| [UI-22](#ui-22-source-plan-steps-47-52) | The panel *Source*, breakpoints and steps on lines | 2026-12-18, steps 1-6 passed (author); steps 7-11 to be run after the changes of 2026-12-19; automatic (plan steps 47, 48, 50-52) |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-18, passed (author; step 3 by Claude, 2026-12-16) |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -56,7 +56,7 @@ programs or hardware:
 | How the colour schemes look, the theme of the desktop (UI-19) | 1-5 | 5 min |
 | The configuration window on the real machines, the serial devices (UI-20) | 1-5 | 10 min |
 | Another machine on the desktop, the start without a configuration (UI-21) | 1-4 | 5 min |
-| The panel *Source* with the real BIOS (UI-22) | 1-10 | 15 min |
+| The panel *Source* with the real BIOS (UI-22) | 1-11 | 15 min |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -441,7 +441,7 @@ choose *View → Reset layout*.
 
 | # | Action | Expected result |
 | --- | --- | --- |
-| 1 | *View → Colours → Light*; open every tab and the logic analyser, record a few pins (*Record in analyser* on `PA0` and `CB2` of the VIA, F5) | Dark texts on light windows, every text and waveform can be read; the colours mean the same as in the dark scheme (errors red, the PC line amber, inputs blue, outputs orange) |
+| 1 | *View → Colours → Light*; open every tab and the logic analyser, record a few pins (*Record in analyser* on `PA0` and `CB2` of the VIA, F5) | Dark texts on light windows, every text and waveform can be read; the colours mean the same as in the dark scheme (errors red, the PC line a blue bar, amber while the program runs, inputs blue, outputs orange) |
 | 2 | *View → Colours → Dark* | As in the earlier versions |
 | 3 | *View → Colours → System*; in Xfce *Settings → Appearance → Style* choose *Adwaita-dark* (GNOME: *Settings → Appearance → Dark*) | Within 2 seconds the emulator turns dark |
 | 4 | Choose *Adwaita* (GNOME: *Light*) | Within 2 seconds it is light again |
@@ -553,7 +553,8 @@ steps 51 and 52 `code_without_a_zap_line_or_a_source_is_shown_in_the_assembly_or
 goes through the instructions of a `.zap` line, and the tests of the session
 `stepping_into_a_line_without_a_call_goes_through_its_instructions`,
 `a_return_into_the_middle_of_a_line_is_shown` and
-`stepping_over_a_call_made_as_a_jump`. Run them with
+`stepping_over_a_call_made_as_a_jump`. The colours of the lines:
+`the_line_of_the_pc_stands_out_also_under_the_mouse`. Run them with
 `cargo test -p sbc-emu stepping`, `cargo test -p sbc-emu source`, `cargo test -p sbc-emu zap` and
 `cargo test -p sbc-emu follow_pc`.
 
@@ -571,13 +572,14 @@ What needs a person: the real BIOS.
 | 8 | Level *Zap*, paused: *Reset* in the toolbar, then F10 again and again without a click in the panel | Every press moves the marked line: `./src/bios.s:406`-`409`, `system.zap:63`, `66`, …, `./src/bios.s:441`, `442`, `vga.zap:19`, `20`, `21`, `26`, …, `CIO.zap:171`, `./src/bios.s:130` (`JSR _MAIN`; F10 there runs `main`, which does not return: F11 goes into it) |
 | 9 | Level *Zap*: a breakpoint on `vga.zap:202` (`bg_ptr^ = VGA_BG`), *Reset*, F5; F11 three times. Then the same with a breakpoint on 190 (`cpy_2k_mem($F0, page)`) and F10 once | From 202 the first F11 only shows `./src/bios.s:280` (`LDA _VGA_BG`) with the note *The instructions of vga.zap:202* (the cycles do not change), then 281 (`STA (_BG_PTR)`), then `vga.zap:204`; from 190 F10 goes to `vga.zap:181` (`CLS()`), not into `cpy_2k_mem` |
 | 10 | Level *Zap*: a breakpoint on `bios.zap:32` (`if ACIA_IsByte()`), *Reset*, F5; F11 until the function returns | Into `system.zap:136`, through its instructions; after the `RTS` (`./src/bios.s:498`) it stops at `./src/bios.s:762` (`BEQ`) with the note *The instructions of bios.zap:32*, then `bios.zap:38` |
+| 11 | Paused, in *Source* and in *Disassembly*, in the light and in the dark colours: move the mouse over the lines and over the line of the PC, click a line and the line of the PC; then F5 | The line of the PC (a blue bar) is the most striking one, the line under the mouse faintly grey, the selected one a little more; the mouse on the line of the PC only changes the shade of the bar; a breakpoint's dot can be seen on it; while the program runs no bar flickers |
 
 Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
 | 2026-12-18 | Xubuntu 26.04.1 LTS, the real BIOS (author) | steps 1-6 passed; found: after F11 into another file nothing was shown, *Follow PC* having been switched off by choosing a file (plan step 50) |
-| 2026-12-19 | Xubuntu 26.04.1 LTS, the real BIOS (author) | step 7: the breakpoint on `vga.zap:251` stopped the program and showed the line; found: after *Reset* in the toolbar F10 stepped by instructions, so `vga.zap` lines 19-21 took several presses each (fixed; step 8 added); F11 on `vga.zap:202` did not show the assembly (plan step 51; step 9 added); the first instruction of the line was executed without being shown (plan step 52; step 10 added); steps 7 to 10 to be run |
+| 2026-12-19 | Xubuntu 26.04.1 LTS, the real BIOS (author) | step 7: the breakpoint on `vga.zap:251` stopped the program and showed the line; found: after *Reset* in the toolbar F10 stepped by instructions, so `vga.zap` lines 19-21 took several presses each (fixed; step 8 added); F11 on `vga.zap:202` did not show the assembly (plan step 51; step 9 added); the first instruction of the line was executed without being shown (plan step 52; step 10 added); the line under the mouse outshone the line of the PC (changed; step 11 added); steps 7 to 11 to be run |
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 

@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use dear_imgui_rs::{MouseButton, SelectableFlags, StyleColor, Ui, WindowFlags, WindowKey};
+use dear_imgui_rs::{MouseButton, Ui, WindowFlags, WindowKey};
 
 use crate::disassembly_panel::{self as code, BREAKPOINT_COLOR, Marker, PcWatch};
 
@@ -19,7 +19,7 @@ use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
 use crate::source_files::{SourceLevel, SourceRef};
-use crate::theme::palette;
+use crate::theme::{PcLine, palette};
 
 /// The columns a tab moves the text to.
 const TAB: usize = 8;
@@ -393,6 +393,7 @@ impl SourcePanel {
 
             // The source in the font of the values.
             let _values = panel::values_font(ui);
+            let at_pc = code::pc_line(session);
             for (index, text) in source.lines.iter().enumerate().skip(*top).take(count) {
                 let line = SourceRef {
                     file: *file,
@@ -408,14 +409,13 @@ impl SourcePanel {
                     index + 1,
                     expand_tabs(text)
                 );
-                let color = is_pc.then(|| ui.push_style_color(StyleColor::Text, palette().pc));
                 // `###`: the ID of the line alone (the mark of the PC changes).
-                let clicked = ui
-                    .selectable_config(format!("{text}###{index}"))
-                    .selected(*cursor == Some(Cursor::Line(line)))
-                    .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
-                    .build();
-                drop(color);
+                let clicked = code::code_line(
+                    ui,
+                    &format!("{text}###{index}"),
+                    if is_pc { at_pc } else { PcLine::Other },
+                    *cursor == Some(Cursor::Line(line)),
+                );
                 let this = Cursor::Line(line);
                 if let Some(chosen) = line_events(ui, clicked, session.source_marker(line)) {
                     *cursor = Some(this);
@@ -494,16 +494,17 @@ fn draw_code(
             "  {mark} {:04X}  {:<8}  {}",
             line.address, line.bytes, line.text
         );
-        let color = line
-            .is_pc
-            .then(|| ui.push_style_color(StyleColor::Text, palette().pc));
         let this = Cursor::Address(line.address);
-        let clicked = ui
-            .selectable_config(format!("{text}###code{:04X}", line.address))
-            .selected(*cursor == Some(this))
-            .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
-            .build();
-        drop(color);
+        let clicked = code::code_line(
+            ui,
+            &format!("{text}###code{:04X}", line.address),
+            if line.is_pc {
+                code::pc_line(session)
+            } else {
+                PcLine::Other
+            },
+            *cursor == Some(this),
+        );
         let marker = match line.marker {
             Marker::None => None,
             Marker::Enabled => Some(true),

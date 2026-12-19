@@ -782,7 +782,9 @@ the cycle count.
 - **Registers and flags:** A, X, Y, S, PC, P; editable while paused (values
   typed in hexadecimal).
 - **Disassembly** around the PC, with labels, breakpoint markers and the
-  current instruction highlighted; with a debug file, the source line that
+  current instruction highlighted (a bar over the whole width, stronger than
+  the marks of the selected line and of the line under the mouse; without
+  the bar while the program runs at full speed); with a debug file, the source line that
   starts at an instruction above it (can be switched off).
 - **Source** (with a debug file): the source file around the PC, the
   address of each line that made code, the line of the PC marked, *Follow

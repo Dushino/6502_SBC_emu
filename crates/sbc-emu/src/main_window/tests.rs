@@ -210,6 +210,60 @@ fn the_colours_are_chosen_in_the_view_menu_and_kept() {
     assert_eq!(robot.color_of("File"), black);
 }
 
+/// Requirement of 2026-12-19: the line of the PC stands out more than the
+/// line under the mouse, in the source and in the disassembly, also with
+/// the mouse over it.
+#[test]
+fn the_line_of_the_pc_stands_out_also_under_the_mouse() {
+    use crate::theme::PcLine;
+    let temp = TempDir::new("pc-line");
+    let mut robot = Robot::start(zap_copy(&temp));
+    robot.click_tab("Source");
+    // While the program runs at full speed no bar flickers over the code.
+    let bar = rgba(palette().pc_bar);
+    let everywhere = [0.0, 0.0, 4000.0, 4000.0];
+    assert!(robot.session().is_running());
+    assert!(!robot.shows_color_in(bar, everywhere));
+
+    robot.key(Key::F6);
+    robot.click_toolbar("Reset");
+    let line = |pc, selected| palette().line(pc, selected);
+    // The PC at $F003: line 9 of the source, `LDX #$FF` of the
+    // disassembly; another line of each.
+    for (at_pc, other) in [("9  F003", "11  F009"), ("F003  A2 FF", "F005  9A")] {
+        let at_pc = robot.find(at_pc).middle();
+        let other = robot.find(other).middle();
+        let seen = |robot: &Robot, at| robot.color_at(at).unwrap();
+        robot.hover_at([1.0, 1.0]);
+        assert_eq!(seen(&robot, at_pc), bar);
+        let plain = seen(&robot, other);
+
+        // The mouse over another line: a faint grey; the PC keeps its bar.
+        robot.hover_at(other);
+        let grey = line(PcLine::Other, false).hovered;
+        assert_eq!(seen(&robot, other), rgba(grey));
+        assert_eq!(seen(&robot, at_pc), bar);
+
+        // The mouse over the line of the PC: still the bar, a little other.
+        robot.hover_at(at_pc);
+        let hovered = line(PcLine::Standing, false).hovered;
+        assert_eq!(seen(&robot, at_pc), rgba(hovered));
+        assert_eq!(seen(&robot, other), plain);
+
+        // Selected by a click: grey, on the line of the PC over the bar.
+        robot.click_at(other);
+        robot.hover_at([1.0, 1.0]);
+        let chosen = line(PcLine::Other, true).still;
+        assert_eq!(seen(&robot, other), rgba(chosen));
+        assert_eq!(seen(&robot, at_pc), bar);
+        robot.click_at(at_pc);
+        robot.hover_at([1.0, 1.0]);
+        let chosen = line(PcLine::Standing, true).still;
+        assert_eq!(seen(&robot, at_pc), rgba(chosen));
+        assert_eq!(seen(&robot, other), plain);
+    }
+}
+
 /// The place of the lowest item that is `text` (the form lies under the
 /// table).
 fn lowest(robot: &Robot, text: &str) -> [f32; 2] {
@@ -643,9 +697,10 @@ fn the_source_panel_follows_the_pc_and_the_disassembly_shows_source_lines() {
         let text = robot.find(&format!("{}  {address:04X}", line.line));
         assert_eq!(
             text.colors[0],
-            rgba(palette().pc),
+            rgba(palette().pc_text),
             "the line of the PC is marked"
         );
+        assert_eq!(robot.color_at(text.middle()), Some(rgba(palette().pc_bar)));
     };
     pc_line_shown(&robot);
     let pc = robot.session().machine().cpu().registers().pc;

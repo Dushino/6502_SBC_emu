@@ -111,8 +111,16 @@ pub struct Palette {
     pub notice: [f32; 4],
     /// Something running (the pattern generator, the analyser recording).
     pub good: [f32; 4],
-    /// The line of the PC in the disassembly.
+    /// The text of the line of the PC while the program runs past.
     pub pc: [f32; 4],
+    /// The bar behind the line of the PC where the program stands.
+    pub pc_bar: [f32; 4],
+    /// The text on that bar.
+    pub pc_text: [f32; 4],
+    /// Laid over a line of code under the mouse.
+    pub line_hovered: [f32; 4],
+    /// Laid over the selected line of code.
+    pub line_selected: [f32; 4],
     /// A label in the disassembly.
     pub label: [f32; 4],
     /// An input pin (its direction).
@@ -166,6 +174,10 @@ pub const DARK: Palette = Palette {
     notice: [1.0, 0.9, 0.3, 1.0],
     good: [0.3, 0.9, 0.45, 1.0],
     pc: [1.0, 0.85, 0.3, 1.0],
+    pc_bar: [0.14, 0.38, 0.71, 1.0],
+    pc_text: [1.0, 1.0, 1.0, 1.0],
+    line_hovered: [1.0, 1.0, 1.0, 0.05],
+    line_selected: [1.0, 1.0, 1.0, 0.09],
     label: [0.5, 0.8, 1.0, 1.0],
     input: [0.4, 0.8, 1.0, 1.0],
     high: [0.3, 0.9, 0.4, 1.0],
@@ -199,6 +211,10 @@ pub const LIGHT: Palette = Palette {
     notice: [0.55, 0.38, 0.0, 1.0],
     good: [0.0, 0.45, 0.12, 1.0],
     pc: [0.60, 0.35, 0.0, 1.0],
+    pc_bar: [0.40, 0.66, 0.97, 1.0],
+    pc_text: [0.0, 0.0, 0.0, 1.0],
+    line_hovered: [0.0, 0.0, 0.0, 0.07],
+    line_selected: [0.0, 0.0, 0.0, 0.13],
     label: [0.05, 0.35, 0.70, 1.0],
     input: [0.0, 0.40, 0.75, 1.0],
     high: [0.0, 0.45, 0.12, 1.0],
@@ -221,6 +237,63 @@ pub const LIGHT: Palette = Palette {
     grid: [0.0, 0.0, 0.05, 0.15],
     lane: [0.0, 0.0, 0.0, 0.04],
 };
+
+/// What a line of code (of a source or the disassembly) is to the PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PcLine {
+    /// The PC is elsewhere.
+    Other,
+    /// The PC is there for this frame: the program runs at full speed.
+    Passing,
+    /// The program stands there (paused, stepped), or runs slowed down.
+    Standing,
+}
+
+/// The colours of a line of code.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineColors {
+    /// The background; drawn only for a selected line or the bar of the PC.
+    pub still: [f32; 4],
+    /// The background with the mouse over the line.
+    pub hovered: [f32; 4],
+    /// The text, if not in the usual colour.
+    pub text: Option<[f32; 4]>,
+}
+
+/// The colour seen when `layer` is laid over `base`.
+fn laid_over(layer: [f32; 4], base: [f32; 4]) -> [f32; 4] {
+    let below = base[3] * (1.0 - layer[3]);
+    let alpha = layer[3] + below;
+    if alpha == 0.0 {
+        return [0.0; 4];
+    }
+    let mix = |index: usize| (layer[index] * layer[3] + base[index] * below) / alpha;
+    [mix(0), mix(1), mix(2), alpha]
+}
+
+impl Palette {
+    /// The colours of a line of code. The bar of the PC is the base; the
+    /// selection and the mouse only lay a thin grey over it, so that the
+    /// line of the PC always stands out most.
+    pub fn line(&self, pc: PcLine, selected: bool) -> LineColors {
+        let mut still = match pc {
+            PcLine::Standing => self.pc_bar,
+            PcLine::Other | PcLine::Passing => [0.0; 4],
+        };
+        if selected {
+            still = laid_over(self.line_selected, still);
+        }
+        LineColors {
+            still,
+            hovered: laid_over(self.line_hovered, still),
+            text: match pc {
+                PcLine::Other => None,
+                PcLine::Passing => Some(self.pc),
+                PcLine::Standing => Some(self.pc_text),
+            },
+        }
+    }
+}
 
 thread_local! {
     /// The scheme of the frame being drawn (set by the platform and the
@@ -517,6 +590,51 @@ mod tests {
             // A low pin and a switch that is off look duller than a high
             // pin and one that is on.
             assert!(contrast(colors.low, window) < contrast(colors.high, window));
+        }
+    }
+
+    #[test]
+    fn the_line_of_the_pc_stands_out_most() {
+        let _lock = crate::test_support::imgui_lock();
+        let mut imgui = dear_imgui_rs::Context::create();
+        for scheme in [Scheme::Dark, Scheme::Light] {
+            apply_style(imgui.style_mut(), scheme);
+            let window = imgui.style().color(StyleColor::WindowBg);
+            let text = imgui.style().color(StyleColor::Text);
+            let colors = scheme.palette();
+            let seen = |color| contrast(laid_over(color, window), window);
+            let other = colors.line(PcLine::Other, false);
+            let selected = colors.line(PcLine::Other, true);
+            assert_eq!(other.still[3], 0.0, "nothing behind a plain line");
+            // The mouse is faint, the selection clearer, both together
+            // clearer still, and all of them less than the bar of the PC.
+            let (mouse, chosen, both) = (
+                seen(other.hovered),
+                seen(selected.still),
+                seen(selected.hovered),
+            );
+            assert!(1.1 < mouse && mouse < chosen && chosen < both, "{scheme:?}");
+            for selected in [false, true] {
+                let pc = colors.line(PcLine::Standing, selected);
+                for bar in [pc.still, pc.hovered] {
+                    assert_eq!(bar[3], 1.0, "the bar is never seen through");
+                    assert!(bar[2] > bar[0] + 0.3, "{scheme:?}: {bar:?} stays blue");
+                    assert!(seen(bar) > 1.3 * both, "{scheme:?}: {}", seen(bar));
+                    let readable = contrast(pc.text.unwrap(), bar);
+                    assert!(readable >= 4.5, "{scheme:?}: {readable}");
+                }
+                assert_ne!(pc.still, pc.hovered, "the mouse is seen on the bar");
+            }
+            // The usual text on the grey lines.
+            for line in [other.hovered, selected.still, selected.hovered] {
+                assert!(contrast(text, laid_over(line, window)) >= 4.5);
+            }
+            // While the program runs past: the colour of the text alone.
+            let passing = colors.line(PcLine::Passing, false);
+            assert_eq!(
+                (passing.still, passing.text),
+                (other.still, Some(colors.pc))
+            );
         }
     }
 

@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-22 steps 7-10 (code without `.zap` lines in the assembly, F10 after *Reset*
+- [ ] Manual check UI-22 steps 7-11 (code without `.zap` lines in the assembly, F10 after *Reset*
       in the toolbar, F11 through a `.zap` line, with the real BIOS) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
@@ -35,6 +35,15 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-19): the line under the mouse in the source is highlighted so
+      strongly that it outshines the line of the PC, which is confusing when debugging. The line
+      of the PC is to be the striking one (as the line under the mouse is now), the line under
+      the mouse only faintly marked (a grey background); think out how the line of the PC looks
+      with the mouse over it
+      Done, in *Source* and *Disassembly*: a blue bar for the line of the PC; a thin grey for
+      the mouse and a stronger one for the selected line, laid over the bar on the line of the
+      PC (its shade changes a little). While the program runs at full speed the line of the PC
+      has no bar, it would flicker; its text is amber as before. Manual check UI-22 step 11
 - [x] Requirement (author, 2026-12-19, manual check UI-22 step 9): F11 that goes from the `.zap`
       to the `.s` (or to another file in general) should first only show the instruction it is
       going to execute, and execute it with the next press. Now the first instruction of the

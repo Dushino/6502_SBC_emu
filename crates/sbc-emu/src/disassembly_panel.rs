@@ -13,12 +13,13 @@ use sbc_core::debugger::{
 };
 use sbc_core::formats::Labels;
 
+use crate::controls::Speed;
 use crate::label_field::LabelField;
 use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
 use crate::source_panel::expand_tabs;
-use crate::theme::palette;
+use crate::theme::{PcLine, palette};
 
 /// The breakpoint marker of a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,6 +246,35 @@ impl Default for DisassemblyPanel {
     }
 }
 
+/// What the line at the PC looks like now: a bar where the program stands;
+/// at full speed, where the PC is elsewhere in every frame, a bar would
+/// flicker over the panel, so only the text has a colour.
+pub fn pc_line(session: &Session) -> PcLine {
+    let fast = matches!(session.speed(), Speed::Maximum | Speed::Slowed(1));
+    if session.is_running() && fast {
+        PcLine::Passing
+    } else {
+        PcLine::Standing
+    }
+}
+
+/// Draws a line of code (`label` with its ID after `###`) over the whole
+/// width, in the colours of [`crate::theme::Palette::line`]; returns
+/// whether it was clicked.
+pub fn code_line(ui: &Ui, label: &str, pc: PcLine, selected: bool) -> bool {
+    let colors = palette().line(pc, selected);
+    let _text = colors
+        .text
+        .map(|color| ui.push_style_color(StyleColor::Text, color));
+    let _still = ui.push_style_color(StyleColor::Header, colors.still);
+    let _hovered = ui.push_style_color(StyleColor::HeaderHovered, colors.hovered);
+    let _pressed = ui.push_style_color(StyleColor::HeaderActive, colors.hovered);
+    ui.selectable_config(label)
+        .selected(selected || pc == PcLine::Standing)
+        .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
+        .build()
+}
+
 /// The mark of a breakpoint.
 pub const BREAKPOINT_COLOR: ImColor32 = ImColor32::from_rgba(230, 60, 60, 255);
 pub const DISABLED_COLOR: ImColor32 = ImColor32::from_rgba(150, 110, 110, 255);
@@ -438,6 +468,7 @@ impl DisassemblyPanel {
 
             let mut toggle = None;
             let mut menu_request = None;
+            let at_pc = pc_line(session);
             // The code in the font of the values.
             let values = panel::values_font(ui);
             for line in &view {
@@ -452,18 +483,15 @@ impl DisassemblyPanel {
                     "  {pc_mark} {:04X}  {:<8}  {}",
                     line.address, line.bytes, line.text
                 );
-                let color = line
-                    .is_pc
-                    .then(|| ui.push_style_color(StyleColor::Text, palette().pc));
-                let clicked = ui
-                    // `###`: the ID of the address alone; the text changes
-                    // while running (the PC marker), and with `##` the ID
-                    // would change with it, losing clicks and the menu.
-                    .selectable_config(format!("{text}###{:04X}", line.address))
-                    .selected(*cursor == Some(line.address))
-                    .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
-                    .build();
-                drop(color);
+                // `###`: the ID of the address alone; the text changes
+                // while running (the PC marker), and with `##` the ID
+                // would change with it, losing clicks and the menu.
+                let clicked = code_line(
+                    ui,
+                    &format!("{text}###{:04X}", line.address),
+                    if line.is_pc { at_pc } else { PcLine::Other },
+                    *cursor == Some(line.address),
+                );
                 let [left, top_edge] = ui.item_rect_min();
                 #[cfg(test)]
                 line_places.push((line.address, [left, top_edge]));

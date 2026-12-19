@@ -543,7 +543,8 @@ the unused bit cannot be set). Below: the cycles since power-on and the
 microseconds (at `CLOCK`, or at 1 MHz without it).
 
 **Disassembly.** The code around the PC: address, bytes, instruction, labels
-as lines above their instructions; the PC is marked `>` and highlighted.
+as lines above their instructions; the PC is marked `>` and highlighted (see
+*The colours of the lines* below).
 After a step (F11, F10, Shift+F11) or a stop (a breakpoint, F6), the view
 goes to the PC if it does not show it, with *Follow PC* off too and with
 the mouse over the panel. While the program runs, *Follow PC* keeps the PC
@@ -644,6 +645,15 @@ At the level *Zap*, F11 and F10 differ:
   as a jump (`BRA _CPY_2K_MEM` instead of `JSR` and `RTS`), counts as a
   call too: F10 stops after the procedure called returned, which is in the
   caller of the procedure the line is in.
+
+**The colours of the lines** (in *Source* and *Disassembly*). The line of the
+PC has a blue bar over the whole width. The line under the mouse has a faint
+grey background, the selected line (the cursor for F9 and Ctrl+F10) a
+somewhat stronger one. On the line of the PC both only change the shade of
+the bar a little, so it is always the most striking line. While the program
+runs at its real speed or at maximum speed, the PC is elsewhere in every
+frame: its line then has only `>` and an amber text, without the bar; a
+slowed-down run has the bar.
 
 **The panel in use.** F11, F10, F9 and Ctrl+F10 (and their buttons and menu
 items) act on one of the panels *Source* and *Disassembly*: on the one that
