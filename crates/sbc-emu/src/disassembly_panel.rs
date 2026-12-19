@@ -19,6 +19,7 @@ use crate::layout::Options;
 use crate::panel;
 use crate::session::Session;
 use crate::source_panel::expand_tabs;
+use crate::syntax::{self, Piece};
 use crate::theme::{PcLine, palette};
 
 /// The breakpoint marker of a line.
@@ -258,21 +259,52 @@ pub fn pc_line(session: &Session) -> PcLine {
     }
 }
 
-/// Draws a line of code (`label` with its ID after `###`) over the whole
-/// width, in the colours of [`crate::theme::Palette::line`]; returns
-/// whether it was clicked.
-pub fn code_line(ui: &Ui, label: &str, pc: PcLine, selected: bool) -> bool {
+/// Draws a line of code over the whole width, in the colours of
+/// [`crate::theme::Palette::line`]: `head` (the mark of the PC, the
+/// address) in the usual colour, `code` in those of its `pieces`; returns
+/// whether it was clicked. `id` is the ID of the line in the window.
+pub fn code_line(
+    ui: &Ui,
+    id: &str,
+    (head, code): (&str, &str),
+    pieces: &[Piece],
+    pc: PcLine,
+    selected: bool,
+) -> bool {
     let colors = palette().line(pc, selected);
-    let _text = colors
+    let place = ui.cursor_screen_pos();
+    let clicked = {
+        let _still = ui.push_style_color(StyleColor::Header, colors.still);
+        let _hovered = ui.push_style_color(StyleColor::HeaderHovered, colors.hovered);
+        let _pressed = ui.push_style_color(StyleColor::HeaderActive, colors.hovered);
+        ui.selectable_config(format!("###{id}"))
+            .selected(selected || pc == PcLine::Standing)
+            .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
+            .build()
+    };
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    let usual = colors
         .text
-        .map(|color| ui.push_style_color(StyleColor::Text, color));
-    let _still = ui.push_style_color(StyleColor::Header, colors.still);
-    let _hovered = ui.push_style_color(StyleColor::HeaderHovered, colors.hovered);
-    let _pressed = ui.push_style_color(StyleColor::HeaderActive, colors.hovered);
-    ui.selectable_config(label)
-        .selected(selected || pc == PcLine::Standing)
-        .flags(SelectableFlags::ALLOW_DOUBLE_CLICK)
-        .build()
+        .unwrap_or_else(|| ui.style_color(StyleColor::Text));
+    // The text over the line, piece by piece: an item has one colour only.
+    ui.with_window_draw_list(|draw| {
+        if let Some(frame) = colors.frame {
+            draw.add_rect(min, max, frame).build();
+        }
+        let [mut x, y] = place;
+        let runs = syntax::runs(code, pieces);
+        for (text, kind) in std::iter::once((head, None)).chain(runs) {
+            let color = match (kind, colors.text) {
+                (Some(kind), None) => palette().syntax.of(kind),
+                _ => usual,
+            };
+            if !text.trim().is_empty() {
+                draw.add_text([x, y], color, text);
+            }
+            x += ui.calc_text_size(text)[0];
+        }
+    });
+    clicked
 }
 
 /// The mark of a breakpoint.
@@ -479,16 +511,15 @@ impl DisassemblyPanel {
                     ui.text_disabled(format!("     ; {source}"));
                 }
                 let pc_mark = if line.is_pc { '>' } else { ' ' };
-                let text = format!(
-                    "  {pc_mark} {:04X}  {:<8}  {}",
-                    line.address, line.bytes, line.text
-                );
-                // `###`: the ID of the address alone; the text changes
-                // while running (the PC marker), and with `##` the ID
-                // would change with it, losing clicks and the menu.
+                let head = format!("  {pc_mark} {:04X}  {:<8}  ", line.address, line.bytes);
+                // The ID of the address alone: the text changes while
+                // running (the PC marker), and the ID would change with it,
+                // losing clicks and the menu.
                 let clicked = code_line(
                     ui,
-                    &format!("{text}###{:04X}", line.address),
+                    &format!("{:04X}", line.address),
+                    (&head, &line.text),
+                    &[],
                     if line.is_pc { at_pc } else { PcLine::Other },
                     *cursor == Some(line.address),
                 );

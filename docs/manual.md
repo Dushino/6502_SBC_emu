@@ -647,13 +647,22 @@ At the level *Zap*, F11 and F10 differ:
   caller of the procedure the line is in.
 
 **The colours of the lines** (in *Source* and *Disassembly*). The line of the
-PC has a blue bar over the whole width. The line under the mouse has a faint
-grey background, the selected line (the cursor for F9 and Ctrl+F10) a
+PC has a grey bar with a thin blue frame over the whole width. The line under
+the mouse has a fainter grey background, the selected line (the cursor for F9 and Ctrl+F10) a
 somewhat stronger one. On the line of the PC both only change the shade of
 the bar a little, so it is always the most striking line. While the program
 runs at its real speed or at maximum speed, the PC is elsewhere in every
 frame: its line then has only `>` and an amber text, without the bar; a
 slowed-down run has the bar.
+
+**The colours of the syntax** (in *Source*). An assembly file (`.s`, `.asm`,
+`.inc`, `.a65`, `.mac`; the syntax of ca65) is shown in colours close to
+those of the themes Light+ and Dark+ of Visual Studio Code: comments green,
+instructions teal, directives (`.segment`) violet, macros brown (pale yellow
+in the dark colours), labels and constants where they are defined red (light
+blue), numbers green, strings red-brown. What a word is depends on its
+place: `inc` is an instruction at the start of a statement and a name in an
+operand. Other files have no colours.
 
 **The panel in use.** F11, F10, F9 and Ctrl+F10 (and their buttons and menu
 items) act on one of the panels *Source* and *Disassembly*: on the one that

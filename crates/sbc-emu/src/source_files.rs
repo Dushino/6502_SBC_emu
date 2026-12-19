@@ -13,6 +13,8 @@ use sbc_core::address::AddressRange;
 use sbc_core::config::LoadedDebugInfo;
 use sbc_core::formats::{SourceFile, SourceLine, ZapCall, zap_calls, zap_debug_info, zap_lines};
 
+use crate::syntax::{self, Piece};
+
 /// The level of the source shown and stepped: the `.zap` lines of `zapc`,
 /// or the lines of the debug files (the assembly).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -79,6 +81,9 @@ pub struct Source {
     pub path: Option<PathBuf>,
     /// Its lines.
     pub lines: Vec<String>,
+    /// The coloured pieces of each line (none for a language without
+    /// colours).
+    pub pieces: Vec<Vec<Piece>>,
     /// Why it may not match the program: missing, or changed since the
     /// build.
     pub note: Option<String>,
@@ -225,6 +230,7 @@ pub fn zap_level(
             files.push(Source {
                 debug: index,
                 file: number,
+                pieces: syntax::pieces(&file.name, &lines),
                 name: file.name.clone(),
                 path,
                 lines,
@@ -348,6 +354,7 @@ impl Sources {
                 files.push(Source {
                     debug,
                     file: number,
+                    pieces: syntax::pieces(&file.name, &lines),
                     name: file.name.clone(),
                     path,
                     lines,

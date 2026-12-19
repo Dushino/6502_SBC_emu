@@ -786,6 +786,9 @@ the cycle count.
   the marks of the selected line and of the line under the mouse; without
   the bar while the program runs at full speed); with a debug file, the source line that
   starts at an instruction above it (can be switched off).
+- **Syntax in colours** (plan step 53): the sources in assembly (ca65) with
+  comments, instructions, directives, macros, labels, numbers and strings
+  each in a colour, also on the line of the PC.
 - **Source** (with a debug file): the source file around the PC, the
   address of each line that made code, the line of the PC marked, *Follow
   PC*, a list of the files; for a program of `zapc` the level *Zap* or

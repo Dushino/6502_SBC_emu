@@ -93,9 +93,12 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 47 | Source-level debugging, part 1: the debug file of ld65 and the panel *Source* | A3, A8, A9 | done (manual check UI-22 by the author) |
 | 48 | Source-level debugging, part 2: breakpoints on source lines, stepping by lines | A8, A9 | done (manual check UI-22 steps 4-5 by the author) |
 | 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | done (manual check UI-22 step 6 by the author) |
-| 50 | Source-level debugging, part 4: code without a `.zap` line or a source; *Follow PC* stays on | A8, A9 | done (manual check UI-22 steps 7 and 8 not run yet) |
-| 51 | Source-level debugging, part 5: F11 through the instructions of a `.zap` line, F10 over a call made as a jump | A4, A8, A9 | done (manual check UI-22 step 9 not run yet) |
-| 52 | Source-level debugging, part 6: F11 shows an instruction before it executes it | A9 | done (manual check UI-22 steps 9 and 10 not run yet) |
+| 50 | Source-level debugging, part 4: code without a `.zap` line or a source; *Follow PC* stays on | A8, A9 | done (manual check UI-22 steps 7 and 8 by the author) |
+| 51 | Source-level debugging, part 5: F11 through the instructions of a `.zap` line, F10 over a call made as a jump | A4, A8, A9 | done (manual check UI-22 step 9 by the author) |
+| 52 | Source-level debugging, part 6: F11 shows an instruction before it executes it | A9 | done (manual check UI-22 steps 9 and 10 by the author) |
+| 53 | Syntax in colours, part 1: the assembly of ca65 | A9 | done (manual check UI-22 step 12 not run yet) |
+| 54 | Syntax in colours, part 2: `.zap` sources | A9 | planned |
+| 55 | Syntax in colours, part 3: the panel *Disassembly* | A9 | planned |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -1193,6 +1196,94 @@ changed, not the PC (`pc_line_seen`). Checked with the real BIOS: 202 →
 `bios.s:280` → 281 → 204; `system.zap:70` → `bios.s:428` → 73;
 `bios.zap:32` → … → `bios.s:498` (`RTS`) → 762 (`BEQ`) → 38; in 300 presses
 of F11, and of F10, every one moved the line shown.
+
+## Phase 12 — Syntax in colours
+
+Requested by the author (todo.md, 2026-12-19): the syntax of the 65(C)02
+assembly (ca65) and of `.zap` files in colours in the panel *Source*.
+
+**Analysis.** The author's VS Code extension
+(`~/src/ZAP-compiler/IDE_Integration/dushino.zap-language/syntaxes/`) has a
+grammar for both languages. It gives the kinds of text and their colours,
+but its rules are not taken over: it knows the instructions only in small
+letters (`zapc` writes `LDA`), not those of the 65C02 (`stz`, `bra`, ...),
+and takes a word for an instruction or a directive wherever it stands. The
+rules come from `tokenizer.py` of the compiler and from the syntax of ca65.
+No regular expressions and no new dependency are needed: both languages can
+be read from left to right, character by character.
+
+A prototype of both scanners was run over the author's sources: in 612
+`.zap` files (46 982 lines) 54 885 keywords, types, numbers, strings,
+directives and attributes were found where the tokenizer of the compiler
+finds them, 7 differ (`.else`, which the tokenizer splits); in 92 assembly
+files (24 744 lines) the only words taken for macros are macros.
+
+| Kind | In the assembly | In `.zap` |
+| --- | --- | --- |
+| comment | `; ...` | `; ...`, `/* ... */` over several lines |
+| keyword | | `proc`, `if`, `while`, `end`, `asm`, ...; `low`, `high`, `peek`, `poke`, `sizeof`, ... |
+| type | | `byte`, `word`, `long`, `const`, `static`, `volatile`, `port` |
+| instruction | the first word of a statement, if it is one of the 6502 or 65C02 | in a block `asm` |
+| directive | every word with a dot (`.segment`, `.byte`) | `.include`, `.module`, `.ifdef`, ... |
+| function | a macro: the first word of a statement that is no instruction (`ADD_JMPT`) | a name before `(` |
+| label | `name:`, `@local:`, `NAME = ...`, `:=`, `.set` | |
+| number | `$FF`, `%1010`, `10`, `0FFh` | `$FF`, `%1010`, `10`, `0xFF`, `0b1010` |
+| string | `"..."`, `'A'` | `"..."`, `'A'` with escapes |
+| attribute | | `#keep`, `#noexport`, `#asm`, ... |
+
+The rest (names, operators) has the usual colour of the text.
+
+Decided by the author (2026-12-19): the colours of the author's VS Code
+(Light+ and Dark+, with the own colour of the attributes); the line of the
+PC in the colours of the syntax too, on a grey bar instead of the blue one,
+stronger than the grey of the mouse; the panel *Disassembly* in colours too.
+
+### Step 53: Syntax in colours, part 1: the assembly of ca65
+
+- `syntax.rs` (the kinds, the pieces of a line) and `syntax/ca65.rs` (the
+  scanner of a line): functions without drawing. A name may have `$` in it
+  (`.feature dollar_in_identifiers`, as `zapc` writes `_MAIN$OLDTMR`: the
+  part after `$` is no number).
+- The pieces are found once, when the sources are read (power-on), and kept
+  in `Source` beside the lines, not in every frame.
+- The language follows the extension of the file: `.s`, `.asm`, `.inc`,
+  `.a65`, `.mac`; another one (a `.c` of cc65 in the debug file) stays without
+  colours.
+- Drawing: `code_line` gets the text with its pieces: the line itself (the
+  click, the mouse, the bar of the PC) without a text, the pieces over it,
+  each in its colour, with the tabs expanded.
+- The colours of each kind in `Palette` for both schemes, with a test that
+  each can be read on the window (contrast 4.5), as for the other colours.
+- Tests: the scanner (labels, local labels, macros, `$` in names, strings
+  with `;`, instructions in both cases, names that look like instructions
+  in an operand); the pieces of a line never overlap; the test robot reads
+  the colours in the panel.
+
+Done as planned. The bar of the PC is grey with a thin blue frame: a grey
+on which the colours can still be read differs too little from that of the
+selected line. Seven colours of Visual Studio Code are darker (in the light
+scheme) or lighter (in the dark one) where they had less contrast than 4.5
+on the bar. Run once over the author's 92 assembly files: no line loses any
+text, and the words taken for macros are macros. The tests found that the
+prototype took `bne :-` for a label.
+
+### Step 54: Syntax in colours, part 2: `.zap` sources
+
+- `syntax/zap.rs`: the scanner of a file, as comments `/* ... */` and
+  blocks `asm ... end` go over several lines. Words in any case. A block
+  `asm` and the body of a procedure with `#asm` are coloured as the
+  assembly, up to a line with `end` alone (a comment may follow), as the
+  compiler reads them.
+- Tests as in step 53, with the test program `tests/data/zap`; the scanner
+  compared once more with the tokenizer of the compiler on the author's
+  sources (not a part of the test suite, as these are not in this
+  repository).
+
+### Step 55: Syntax in colours, part 3: the panel *Disassembly*
+
+The instruction, the labels and the numbers of the disassembly in the same
+colours, also in the disassembly the panel *Source* shows for code without
+a source.
 
 ## Later
 

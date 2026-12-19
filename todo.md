@@ -5,13 +5,19 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-22 steps 7-11 (code without `.zap` lines in the assembly, F10 after *Reset*
-      in the toolbar, F11 through a `.zap` line, with the real BIOS) by the author
-- [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
+- [ ] Manual check UI-22 step 12 (the syntax of the assembly in colours, with the real BIOS)
+      by the author
+- [ ] Plan steps 54 and 55: the syntax of `.zap` files and the disassembly in colours
 
 ## Requirements
 
-_None open._
+- [ ] Requirement (author, 2026-12-19): the syntax of `.zap` files in colours in the panel
+      *Source* (the language of the compiler in `~/src/ZAP-compiler`). Plan step 54
+      Decided by the author (2026-12-19) for both:
+      1. the colours of the author's VS Code (Light+, Dark+ and the own colour of `#keep`)
+      2. the line of the PC has the colours of the syntax too; its blue bar becomes a grey
+         one, stronger than that of the mouse, so that they can be read on it
+      3. the panel *Disassembly* in the same colours too (plan step 55)
 
 ## Environment
 
@@ -35,6 +41,12 @@ _None open._
 
 ## Done
 
+- [x] Manual check UI-22 steps 7-11 by the author: passed (2026-12-19), in a shortened run, as
+      some of them had been tried before in other ways
+- [x] Requirement (author, 2026-12-19): the syntax of the 65(C)02 assembly (the syntax of ca65)
+      in colours in the panel *Source*. Plan step 53
+      Done in plan step 53; the bar of the PC is grey with a thin blue frame; manual check
+      UI-22 step 12
 - [x] Requirement (author, 2026-12-19): the line under the mouse in the source is highlighted so
       strongly that it outshines the line of the PC, which is confusing when debugging. The line
       of the PC is to be the striking one (as the line under the mouse is now), the line under

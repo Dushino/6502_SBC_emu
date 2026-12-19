@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use dear_imgui_rs::{Style, StyleColor, Theme, ThemePreset};
 
+use crate::syntax::Kind;
+
 /// A colour scheme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scheme {
@@ -92,6 +94,42 @@ impl SchemeChoice {
     }
 }
 
+/// The colours of the syntax of the sources: those of the themes Light+ and
+/// Dark+ of Visual Studio Code, darker or lighter where they could not be
+/// read on the bar of the line of the PC.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SyntaxColors {
+    /// [`Kind::Comment`].
+    pub comment: [f32; 4],
+    /// [`Kind::Instruction`].
+    pub instruction: [f32; 4],
+    /// [`Kind::Directive`].
+    pub directive: [f32; 4],
+    /// [`Kind::Function`].
+    pub function: [f32; 4],
+    /// [`Kind::Label`].
+    pub label: [f32; 4],
+    /// [`Kind::Number`].
+    pub number: [f32; 4],
+    /// [`Kind::String`].
+    pub string: [f32; 4],
+}
+
+impl SyntaxColors {
+    /// The colour of a piece of a source.
+    pub fn of(&self, kind: Kind) -> [f32; 4] {
+        match kind {
+            Kind::Comment => self.comment,
+            Kind::Instruction => self.instruction,
+            Kind::Directive => self.directive,
+            Kind::Function => self.function,
+            Kind::Label => self.label,
+            Kind::Number => self.number,
+            Kind::String => self.string,
+        }
+    }
+}
+
 /// The program's own colours in one scheme: texts on the background of a
 /// window and what the windows draw on it, each with the same meaning in
 /// both schemes.
@@ -115,12 +153,14 @@ pub struct Palette {
     pub pc: [f32; 4],
     /// The bar behind the line of the PC where the program stands.
     pub pc_bar: [f32; 4],
-    /// The text on that bar.
-    pub pc_text: [f32; 4],
+    /// The thin frame around that bar.
+    pub pc_frame: [f32; 4],
     /// Laid over a line of code under the mouse.
     pub line_hovered: [f32; 4],
     /// Laid over the selected line of code.
     pub line_selected: [f32; 4],
+    /// The syntax of the sources.
+    pub syntax: SyntaxColors,
     /// A label in the disassembly.
     pub label: [f32; 4],
     /// An input pin (its direction).
@@ -174,10 +214,19 @@ pub const DARK: Palette = Palette {
     notice: [1.0, 0.9, 0.3, 1.0],
     good: [0.3, 0.9, 0.45, 1.0],
     pc: [1.0, 0.85, 0.3, 1.0],
-    pc_bar: [0.14, 0.38, 0.71, 1.0],
-    pc_text: [1.0, 1.0, 1.0, 1.0],
-    line_hovered: [1.0, 1.0, 1.0, 0.05],
-    line_selected: [1.0, 1.0, 1.0, 0.09],
+    pc_bar: [0.26, 0.26, 0.26, 1.0],
+    pc_frame: [0.35, 0.62, 1.0, 1.0],
+    line_hovered: [1.0, 1.0, 1.0, 0.04],
+    line_selected: [1.0, 1.0, 1.0, 0.07],
+    syntax: SyntaxColors {
+        comment: [0.60, 0.73, 0.55, 1.0],
+        instruction: [0.31, 0.79, 0.69, 1.0],
+        directive: [0.82, 0.63, 0.80, 1.0],
+        function: [0.86, 0.86, 0.67, 1.0],
+        label: [0.61, 0.86, 1.00, 1.0],
+        number: [0.71, 0.81, 0.66, 1.0],
+        string: [0.84, 0.65, 0.57, 1.0],
+    },
     label: [0.5, 0.8, 1.0, 1.0],
     input: [0.4, 0.8, 1.0, 1.0],
     high: [0.3, 0.9, 0.4, 1.0],
@@ -211,10 +260,19 @@ pub const LIGHT: Palette = Palette {
     notice: [0.55, 0.38, 0.0, 1.0],
     good: [0.0, 0.45, 0.12, 1.0],
     pc: [0.60, 0.35, 0.0, 1.0],
-    pc_bar: [0.40, 0.66, 0.97, 1.0],
-    pc_text: [0.0, 0.0, 0.0, 1.0],
-    line_hovered: [0.0, 0.0, 0.0, 0.07],
-    line_selected: [0.0, 0.0, 0.0, 0.13],
+    pc_bar: [0.80, 0.80, 0.80, 1.0],
+    pc_frame: [0.10, 0.42, 0.85, 1.0],
+    line_hovered: [0.0, 0.0, 0.0, 0.05],
+    line_selected: [0.0, 0.0, 0.0, 0.09],
+    syntax: SyntaxColors {
+        comment: [0.00, 0.39, 0.00, 1.0],
+        instruction: [0.11, 0.36, 0.44, 1.0],
+        directive: [0.56, 0.00, 0.70, 1.0],
+        function: [0.42, 0.32, 0.13, 1.0],
+        label: [0.69, 0.00, 0.00, 1.0],
+        number: [0.03, 0.38, 0.25, 1.0],
+        string: [0.64, 0.08, 0.08, 1.0],
+    },
     label: [0.05, 0.35, 0.70, 1.0],
     input: [0.0, 0.40, 0.75, 1.0],
     high: [0.0, 0.45, 0.12, 1.0],
@@ -256,8 +314,10 @@ pub struct LineColors {
     pub still: [f32; 4],
     /// The background with the mouse over the line.
     pub hovered: [f32; 4],
-    /// The text, if not in the usual colour.
+    /// The whole text, if not in the usual colour and those of the syntax.
     pub text: Option<[f32; 4]>,
+    /// The frame around the line.
+    pub frame: Option<[f32; 4]>,
 }
 
 /// The colour seen when `layer` is laid over `base`.
@@ -273,8 +333,9 @@ fn laid_over(layer: [f32; 4], base: [f32; 4]) -> [f32; 4] {
 
 impl Palette {
     /// The colours of a line of code. The bar of the PC is the base; the
-    /// selection and the mouse only lay a thin grey over it, so that the
-    /// line of the PC always stands out most.
+    /// selection and the mouse only lay a thin grey over it. The bar is grey
+    /// too, so that the colours of the syntax can be read on it; its frame
+    /// makes the line of the PC stand out most.
     pub fn line(&self, pc: PcLine, selected: bool) -> LineColors {
         let mut still = match pc {
             PcLine::Standing => self.pc_bar,
@@ -287,10 +348,10 @@ impl Palette {
             still,
             hovered: laid_over(self.line_hovered, still),
             text: match pc {
-                PcLine::Other => None,
+                PcLine::Other | PcLine::Standing => None,
                 PcLine::Passing => Some(self.pc),
-                PcLine::Standing => Some(self.pc_text),
             },
+            frame: (pc == PcLine::Standing).then_some(self.pc_frame),
         }
     }
 }
@@ -607,23 +668,43 @@ mod tests {
             let selected = colors.line(PcLine::Other, true);
             assert_eq!(other.still[3], 0.0, "nothing behind a plain line");
             // The mouse is faint, the selection clearer, both together
-            // clearer still, and all of them less than the bar of the PC.
+            // clearer still, and all of them less than the bar of the PC,
+            // which has a frame besides.
             let (mouse, chosen, both) = (
                 seen(other.hovered),
                 seen(selected.still),
                 seen(selected.hovered),
             );
             assert!(1.1 < mouse && mouse < chosen && chosen < both, "{scheme:?}");
+            assert!(seen(colors.pc_bar) > both, "{scheme:?}");
             for selected in [false, true] {
                 let pc = colors.line(PcLine::Standing, selected);
                 for bar in [pc.still, pc.hovered] {
                     assert_eq!(bar[3], 1.0, "the bar is never seen through");
-                    assert!(bar[2] > bar[0] + 0.3, "{scheme:?}: {bar:?} stays blue");
-                    assert!(seen(bar) > 1.3 * both, "{scheme:?}: {}", seen(bar));
-                    let readable = contrast(pc.text.unwrap(), bar);
-                    assert!(readable >= 4.5, "{scheme:?}: {readable}");
+                    assert!(contrast(text, bar) >= 4.5, "{scheme:?}: the text");
+                    let frame = contrast(pc.frame.unwrap(), bar);
+                    assert!(frame >= 2.0, "{scheme:?}: the frame {frame}");
                 }
                 assert_ne!(pc.still, pc.hovered, "the mouse is seen on the bar");
+            }
+            assert_eq!((other.frame, selected.frame), (None, None));
+            // The syntax can be read in the window and on the bar, and
+            // still well enough on the bar selected under the mouse.
+            let pressed = colors.line(PcLine::Standing, true).hovered;
+            for kind in [
+                Kind::Comment,
+                Kind::Instruction,
+                Kind::Directive,
+                Kind::Function,
+                Kind::Label,
+                Kind::Number,
+                Kind::String,
+            ] {
+                let color = colors.syntax.of(kind);
+                for (least, ground) in [(4.5, window), (4.5, colors.pc_bar), (3.0, pressed)] {
+                    let readable = contrast(color, ground);
+                    assert!(readable >= least, "{scheme:?} {kind:?}: {readable}");
+                }
             }
             // The usual text on the grey lines.
             for line in [other.hovered, selected.still, selected.hovered] {

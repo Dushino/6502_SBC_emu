@@ -264,6 +264,51 @@ fn the_line_of_the_pc_stands_out_also_under_the_mouse() {
     }
 }
 
+/// Plan step 53: the assembly in the colours of its syntax, also on the
+/// line of the PC.
+#[test]
+fn the_assembly_is_shown_in_the_colours_of_its_syntax() {
+    let temp = TempDir::new("syntax-assembly");
+    let mut robot = Robot::start(zap_copy(&temp));
+    robot.key(Key::F6);
+    robot.click_tab("Source");
+    robot.pick("Zap", "Assembly");
+    robot.click_toolbar("Reset");
+    let usual = robot.style_color(StyleColor::Text);
+    let syntax = &palette().syntax;
+    // The PC at `LDX #$FF`, line 25.
+    let pc = robot.find("25  F003");
+    assert_eq!(robot.color_at(pc.middle()), Some(rgba(palette().pc_bar)));
+    assert_eq!(pc.color_of("25  F003"), usual);
+    // The robot reads what stands far apart as texts of their own.
+    let code = |text: &str, line: &str| robot.find_near(text, line);
+    let load = code("LDX", "25  F003");
+    assert_eq!(load.color_of("LDX"), rgba(syntax.instruction));
+    assert_eq!(load.color_of("#"), usual);
+    assert_eq!(load.color_of("$FF"), rgba(syntax.number));
+    assert_eq!(
+        code("_MAIN:", "25  F003").color_of("_MAIN:"),
+        rgba(syntax.label)
+    );
+    let call = code("JSR", "28  F006");
+    assert_eq!(call.color_of("JSR"), rgba(syntax.instruction));
+    assert_eq!(call.color_of("_INIT"), usual);
+    let comment = robot.find("-- Procedure MAIN --");
+    assert_eq!(comment.color_of("MAIN"), rgba(syntax.comment));
+
+    // While the program runs past, the line of the PC is amber as a whole.
+    robot.key(Key::F5);
+    robot.frames(3);
+    let passing = robot
+        .find_all("> ")
+        .into_iter()
+        .filter(|text| text.text.starts_with("> "))
+        .max_by(|a, b| a.min[0].total_cmp(&b.min[0]))
+        .expect("the line of the PC in the source");
+    let amber = rgba(palette().pc);
+    assert!(passing.colors.iter().all(|&color| color == amber));
+}
+
 /// The place of the lowest item that is `text` (the form lies under the
 /// table).
 fn lowest(robot: &Robot, text: &str) -> [f32; 2] {
@@ -697,7 +742,7 @@ fn the_source_panel_follows_the_pc_and_the_disassembly_shows_source_lines() {
         let text = robot.find(&format!("{}  {address:04X}", line.line));
         assert_eq!(
             text.colors[0],
-            rgba(palette().pc_text),
+            robot.style_color(StyleColor::Text),
             "the line of the PC is marked"
         );
         assert_eq!(robot.color_at(text.middle()), Some(rgba(palette().pc_bar)));

@@ -46,6 +46,7 @@ mod source_panel;
 mod stack_panel;
 mod status;
 mod stim_table;
+mod syntax;
 #[cfg(test)]
 mod test_support;
 mod theme;

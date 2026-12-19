@@ -404,15 +404,13 @@ impl SourcePanel {
                     .source_address(line)
                     .map_or_else(|| "    ".to_string(), |address| format!("{address:04X}"));
                 let mark = if is_pc { '>' } else { ' ' };
-                let text = format!(
-                    "  {mark} {:>5}  {address}  {}",
-                    index + 1,
-                    expand_tabs(text)
-                );
-                // `###`: the ID of the line alone (the mark of the PC changes).
+                let head = format!("  {mark} {:>5}  {address}  ", index + 1);
+                // The ID of the line alone (the mark of the PC changes).
                 let clicked = code::code_line(
                     ui,
-                    &format!("{text}###{index}"),
+                    &index.to_string(),
+                    (&head, &expand_tabs(text)),
+                    source.pieces.get(index).map_or(&[], Vec::as_slice),
                     if is_pc { at_pc } else { PcLine::Other },
                     *cursor == Some(Cursor::Line(line)),
                 );
@@ -490,14 +488,13 @@ fn draw_code(
             ui.text_colored(palette().label, format!("     {label}:"));
         }
         let mark = if line.is_pc { '>' } else { ' ' };
-        let text = format!(
-            "  {mark} {:04X}  {:<8}  {}",
-            line.address, line.bytes, line.text
-        );
+        let head = format!("  {mark} {:04X}  {:<8}  ", line.address, line.bytes);
         let this = Cursor::Address(line.address);
         let clicked = code::code_line(
             ui,
-            &format!("{text}###code{:04X}", line.address),
+            &format!("code{:04X}", line.address),
+            (&head, &line.text),
+            &[],
             if line.is_pc {
                 code::pc_line(session)
             } else {
