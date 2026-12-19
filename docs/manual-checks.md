@@ -471,18 +471,24 @@ makes the layout from the matrix, and colours the display green, also
 through the text; and
 `the_configuration_window_previews_a_keypad_and_a_display` (plan step 46)
 checks the previews (the keycaps and their tooltips, the note of an error,
-the display in its colour, the tooltip of a digit). The unit tests of
+the display in its colour, the tooltip of a digit); and
+`the_same_rom_chosen_again_changes_nothing` does step 2 with the KIM-1
+started by a relative path. The unit tests of
 `sbc_core::config::document` keep every configuration of the repository
 unchanged. Run them with `cargo test -p sbc-emu configuration` and
 `cargo test -p sbc-core config::`.
 
 What needs a person: how the window looks with the real machines, and a
 real serial adapter. Work on a copy of the machine (or undo with git).
+All the steps are done in the window *Configuration* (Ctrl+K), not in the
+panels of the debugger: the panel *Memory* shows a ROM grey, as it cannot
+be changed there.
 
 | # | Action | Expected result |
 | --- | --- | --- |
 | 1 | Start the KIM-1 (`machines/KIM-1/kim1.cfg`), Ctrl+K | The bar shows the RAM, the parts of the 6530s and the mirror; the table lists the items sorted by address with their comments |
-| 2 | Select `$1C00`, *Browse...* the ROM file and choose the same file; *Revert* | The file is shown as `6530-002 fillerbyte00.bin`; nothing changed after *Revert* |
+| 2 | In the window *Configuration*, tab *Memory map*, click the row `$1C00` - `$1FFF` of the table; in the form under the table click *Browse...* next to *File*; `6530-002 fillerbyte00.bin` is filled in already, click *Choose* | *File* shows `6530-002 fillerbyte00.bin` without a directory; the line at the bottom says `As in the file.` and *Revert* is greyed out, as nothing changed |
+| | *Browse...* again, choose `6530-003 fillerbyte00.bin`; then *Revert* (do not save) | `Changed; not saved yet.`; after *Revert* the row `$1C00` has `6530-002 fillerbyte00.bin` again and the line says `As in the file.` |
 | 3 | Start the G3 (`machines/Ex65C02SBC_G3/Ex65C02SBC_G3.cfg`) with the USB serial adapter plugged in; select the ACIA, *Devices...* | The adapter is listed under `/dev/serial/by-id/`; choosing it keeps the line as in the file |
 | 4 | Change the clock to `3MHz`, *Save and power cycle*; look at the file in a text editor; change it back | Only the `CLOCK` line changed (its comment kept); the status bar shows 3 MHz |
 | 5 | In the KIM-1, *Keypads and displays*: select the keypad, look at its tabs; select the display | The pins, keys, extra keys and layout are as in the file; the lists of pins and keys fit and can be read; the previews look like the windows of the keypad and the display |

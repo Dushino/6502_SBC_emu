@@ -39,6 +39,19 @@ _None open._
 
 ## Done
 
+- [x] Bug (found 2026-12-19, manual check UI-20 step 2): with the configuration given by a
+      relative path (`sbc-emu machines/KIM-1/kim1.cfg`) a file chosen with *Browse...* (and
+      *Add labels...* etc.) in the configuration window is written with its absolute path, not
+      relative to the configuration: the file browser gives absolute paths, the directory of
+      the configuration stays relative and `relative_path` finds nothing in common
+      Fixed: the directory of the configuration is made absolute as the file browser does
+      it (`file_browser::absolute`); tests for a relative path and for the KIM-1 in the
+      window (`the_same_rom_chosen_again_changes_nothing`)
+- [x] Documentation bug (author, 2026-12-19): manual check UI-20 step 2 does not say that
+      `$1C00` is selected in the table of the configuration window (tab *Memory map*), not in
+      the panel *Memory*, where the ROM is grey; *Revert* stays greyed out after the same file
+      was chosen, as nothing changed
+      Fixed: the step says where to click and what to expect
 - [x] Manual check UI-12 (logic analyser) by the author: all steps confirmed (2026-12-19);
       the export of this day is of the Ex65C02SBC (IRQ and `trigger`)
 - [x] Documentation bug (found 2026-12-19): the overview table of `docs/plan.md` still said

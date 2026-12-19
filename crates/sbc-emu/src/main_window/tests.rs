@@ -379,6 +379,36 @@ fn the_configuration_window_adds_files_and_displays() {
     assert_eq!(robot.session().config().labels.len(), 1);
 }
 
+/// Manual check UI-20, step 2, with the KIM-1 started by a relative path.
+#[test]
+fn the_same_rom_chosen_again_changes_nothing() {
+    // The tests run in the directory of the crate. Nothing is saved.
+    let mut robot = Robot::start("../../machines/KIM-1/kim1.cfg");
+    robot.key_with(&[Key::ModCtrl], Key::K);
+    robot.click_near("$1C00", "002 ROM \"6530-002 fillerbyte00.bin\"");
+    robot.click("Browse...");
+    robot.expect(&["Choose the file", "6530-003 fillerbyte00.bin"]);
+    robot.click("Choose");
+    robot.expect(&["As in the file."]);
+    assert!(robot.greyed("Revert"));
+    assert!(!robot.window.config_window.changed());
+
+    // The other ROM: written without its directory; *Revert* takes it back.
+    robot.click("Browse...");
+    robot.double_click("6530-003 fillerbyte00.bin");
+    robot.expect(&["Changed; not saved yet."]);
+    assert!(
+        robot
+            .window
+            .config_window
+            .text()
+            .contains("$1C00 - $1FFF RIOT6530 002 ROM \"6530-003 fillerbyte00.bin\"\n")
+    );
+    robot.click("Revert");
+    robot.expect(&["As in the file."]);
+    assert!(!robot.window.config_window.changed());
+}
+
 /// A copy of the KIM-1 (`machines/KIM-1`) in `temp`; its configuration.
 fn kim1_copy(temp: &TempDir) -> std::path::PathBuf {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../machines/KIM-1");

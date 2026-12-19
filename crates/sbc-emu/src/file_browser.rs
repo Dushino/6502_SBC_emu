@@ -65,8 +65,13 @@ pub fn read_entries(dir: &Path, all_files: bool, extensions: &[&str]) -> io::Res
 }
 
 /// `path` as an absolute path without `.`, `..` and symbolic links if
-/// possible.
-fn absolute(path: &Path) -> PathBuf {
+/// possible; an empty path is the current directory.
+pub fn absolute(path: &Path) -> PathBuf {
+    let path = if path.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        path
+    };
     path.canonicalize()
         .or_else(|_| std::path::absolute(path))
         .unwrap_or_else(|_| path.to_path_buf())

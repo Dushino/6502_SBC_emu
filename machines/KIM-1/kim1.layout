@@ -26,14 +26,14 @@ speed=1
 run_after_start=0
 disassembly.follow_pc=1
 disassembly.source=1
-disassembly.top=$1F4B
+disassembly.top=$1C08
 disassembly.cursor=$1F5E
 disassembly.goto=
 source.follow_pc=1
 source.file=
 source.top=1
 memory.view=0
-memory.top=$0080
+memory.top=$1BC0
 memory.goto=
 analyzer.follow=1
 analyzer.export=machines/KIM-1/kim1-analyser.vcd
@@ -59,56 +59,56 @@ Pos=9,754
 Size=1269,334
 Collapsed=0
 DockId=0x00000002,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][riot 1700]
 Pos=9,754
 Size=1269,334
 Collapsed=0
 DockId=0x00000002,1
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][riot 1740]
 Pos=9,754
 Size=1269,334
 Collapsed=0
 DockId=0x00000002,2
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][keypad 0]
 ViewportPos=1302,332
 ViewportId=0xB918D688
 Size=447,426
 Collapsed=0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][display7 0]
 ViewportPos=1300,54
 ViewportId=0x5E56275C
 Size=447,244
 Collapsed=0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][trace]
 Pos=9,754
 Size=1269,334
 Collapsed=0
 DockId=0x00000002,3
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][breakpoints]
 Pos=9,754
 Size=1269,334
 Collapsed=0
 DockId=0x00000002,4
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][analyzer]
 Pos=9,754
 Size=1269,334
 Collapsed=0
 DockId=0x00000002,5
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][generator]
 Collapsed=0
@@ -119,34 +119,34 @@ Pos=9,512
 Size=277,240
 Collapsed=0
 DockId=0x00000006,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][registers]
 Pos=9,62
 Size=277,448
 Collapsed=0
 DockId=0x00000005,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][memory]
 Pos=624,62
 Size=654,690
 Collapsed=0
 DockId=0x00000008,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][disassembly]
 Pos=288,62
 Size=334,690
 Collapsed=0
 DockId=0x00000007,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][Debug##Default]
 Pos=60,60
 Size=400,400
 Collapsed=0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][Font]
 Pos=707,344
@@ -155,10 +155,16 @@ Collapsed=0
 LastUsed=20261216
 
 [Window][configuration]
-Pos=114,125
+Pos=114,180
 Size=1058,787
 Collapsed=0
-LastUsed=20261218
+LastUsed=20261219
+
+[Window][file chooser]
+Pos=298,316
+Size=689,516
+Collapsed=0
+LastUsed=20261219
 
 [Table][0x80B983B5,4]
 RefScale=16
@@ -166,7 +172,7 @@ Column 0  Width=154 ID=0x4FCC24C2
 Column 1  Width=225 ID=0x6398AE1F
 Column 2  Weight=1.0000 ID=0xA5F9976D
 Column 3  Width=84 ID=0x068E7892
-LastUsed=20261218
+LastUsed=20261219
 
 [Table][0xB0106225,6]
 RefScale=16
@@ -176,7 +182,7 @@ Column 2  Width=184 ID=0x6398AE1F
 Column 3  Width=109 ID=0x7177C99B
 Column 4  Width=85 ID=0x08F8C603
 Column 5  Weight=1.0000 ID=0x54B805DE
-LastUsed=20261218
+LastUsed=20261219
 
 [Table][0x3F255539,5]
 RefScale=16
@@ -185,7 +191,7 @@ Column 1  Width=73 ID=0x40EC8ECD
 Column 2  Width=110 ID=0x517A6DEB
 Column 3  Weight=1.0000 ID=0xF95C6CA9
 Column 4  Weight=1.0000 ID=0xD6A23E19
-LastUsed=20261218
+LastUsed=20261219
 
 [Docking][Data]
 DockSpace       ID=0x52BE8703 Window=0xD9ADAC80 Pos=14,116 Size=1269,1026 Split=Y

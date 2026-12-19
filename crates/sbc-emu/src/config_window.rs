@@ -26,6 +26,7 @@ use crate::config_form::{
 };
 use crate::device_fields::{DeviceChoice, Preview, display_fields, keypad_fields};
 use crate::device_form::{DisplayForm, KeypadForm};
+use crate::file_browser;
 use crate::file_chooser::FileChooser;
 use crate::panel;
 use crate::theme::palette;
@@ -574,7 +575,10 @@ impl ConfigWindow {
 
     /// A file was chosen in the file chooser.
     fn file_chosen(&mut self, path: &Path) {
-        let written = relative_path(&self.dir(), path).display().to_string();
+        // The file browser gives absolute paths; the configuration may have
+        // been given by a relative one.
+        let dir = file_browser::absolute(&self.dir());
+        let written = relative_path(&dir, path).display().to_string();
         match self.choosing.take() {
             Some(FileTarget::Map) => {
                 if let Some(form) = &mut self.map_form {
@@ -1658,6 +1662,30 @@ $E000 - $FFFF ROM rom.bin
                 .text()
                 .ends_with("ROM rom.bin\n\nLABELS out/a.lbl\n")
         );
+    }
+
+    /// The configuration given by a relative path, as in `sbc-emu
+    /// machines/KIM-1/kim1.cfg`: the file chooser gives absolute paths.
+    #[test]
+    fn a_file_chosen_is_relative_to_a_configuration_with_a_relative_path() {
+        // The tests run in the directory of the crate.
+        for (config, chosen, written) in [
+            ("tests/data/riot/riot.cfg", "tests/data/riot/a.lbl", "a.lbl"),
+            ("tests/data/riot/riot.cfg", "tests/a.lbl", "../../a.lbl"),
+            ("machine.cfg", "out/a.lbl", "out/a.lbl"),
+        ] {
+            let mut window = ConfigWindow::new(StartupOptions {
+                config: PathBuf::from(config),
+                loads: Vec::new(),
+                labels: Vec::new(),
+                debug_infos: Vec::new(),
+            });
+            window.choosing = Some(FileTarget::NewFile(FileKind::Labels));
+            let here = Path::new(".").canonicalize().unwrap();
+            window.file_chosen(&here.join(chosen));
+            let form = window.file_form.clone().unwrap();
+            assert_eq!(form.file, written, "{config}");
+        }
     }
 
     #[test]
