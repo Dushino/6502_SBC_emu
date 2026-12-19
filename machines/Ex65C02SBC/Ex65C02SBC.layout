@@ -16,7 +16,7 @@ open.stack=1
 open.breakpoints=1
 open.trace=1
 open.messages=1
-open.analyzer=1
+open.analyzer=0
 open.generator=0
 open.vga=1
 open.acia 8100=1
@@ -26,12 +26,12 @@ speed=1
 run_after_start=0
 disassembly.follow_pc=0
 disassembly.source=1
-disassembly.top=$C8C5
+disassembly.top=$8516
 disassembly.cursor=$9D8F
 disassembly.goto=KBD_GET
 source.follow_pc=0
-source.file=./src/main.s
-source.top=55
+source.file=./lib/mycomp.s
+source.top=462
 memory.view=0
 memory.top=$0000
 memory.goto=
@@ -54,7 +54,7 @@ event.GeneratorBreak=message=1 stop=1
 event.GeneratorError=message=1 stop=1
 event.GeneratorDrivesOutput=message=1 stop=0
 [sbc-emu][analyzer]
-capacity=1048576
+capacity=65536
 units=cycles
 lane=pin IRQ @ 6522 VIA ($8000-$80FF)
 trigger=pins
@@ -62,8 +62,8 @@ trigger_edge=falling IRQ @ 6522 VIA ($8000-$80FF)
 trigger_address=
 trigger_access=write
 trigger_value=
-trigger_after=1000
-trigger_unit=cycles
+trigger_after=500
+trigger_unit=ms
 trigger_stop=1
 
 [Window][messages]
@@ -71,49 +71,49 @@ Pos=9,613
 Size=1550,208
 Collapsed=0
 DockId=0x00000002,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][acia 8100]
 Pos=9,613
 Size=1550,208
 Collapsed=0
 DockId=0x00000002,1
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][via 8000]
 Pos=9,613
 Size=1550,208
 Collapsed=0
 DockId=0x00000002,2
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][mbank]
 Pos=9,613
 Size=1550,208
 Collapsed=0
 DockId=0x00000002,3
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][trace]
 Pos=9,613
 Size=1550,208
 Collapsed=0
 DockId=0x00000002,4
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][breakpoints]
 Pos=9,613
 Size=1550,208
 Collapsed=0
 DockId=0x00000002,5
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][analyzer]
-ViewportPos=40,530
+ViewportPos=184,321
 ViewportId=0x116469A3
 Size=1550,770
 Collapsed=0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][generator]
 Collapsed=0
@@ -124,41 +124,41 @@ Pos=9,358
 Size=277,253
 Collapsed=0
 DockId=0x00000006,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][registers]
 Pos=9,62
 Size=277,294
 Collapsed=0
 DockId=0x00000005,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][vga]
 Pos=903,62
 Size=656,549
 Collapsed=0
 DockId=0x00000008,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][memory]
 Pos=903,62
 Size=656,549
 Collapsed=0
 DockId=0x00000008,1
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][disassembly]
 Pos=288,62
 Size=613,549
 Collapsed=0
 DockId=0x00000007,0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][Debug##Default]
 Pos=60,60
 Size=400,400
 Collapsed=0
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][Font]
 ViewportPos=1287,604
@@ -172,7 +172,7 @@ Pos=288,62
 Size=613,549
 Collapsed=0
 DockId=0x00000007,1
-LastUsed=20261218
+LastUsed=20261219
 
 [Window][file chooser]
 Pos=613,219
@@ -187,12 +187,12 @@ Collapsed=0
 LastUsed=20261218
 
 [Window][Export the recording to VCD]
-ViewportPos=142,342
+ViewportPos=184,321
 ViewportId=0x116469A3
-Pos=483,224
+Pos=441,245
 Size=584,165
 Collapsed=0
-LastUsed=20261218
+LastUsed=20261219
 
 [Table][0x80B983B5,4]
 RefScale=16
@@ -200,7 +200,7 @@ Column 0  Width=154 ID=0x4FCC24C2
 Column 1  Width=225 ID=0x6398AE1F
 Column 2  Weight=1.0000 ID=0xA5F9976D
 Column 3  Width=84 ID=0x068E7892
-LastUsed=20261218
+LastUsed=20261219
 
 [Table][0xB0106225,6]
 RefScale=16
@@ -210,7 +210,7 @@ Column 2  Width=184 ID=0x6398AE1F
 Column 3  Width=109 ID=0x7177C99B
 Column 4  Width=85 ID=0x08F8C603
 Column 5  Weight=1.0000 ID=0x54B805DE
-LastUsed=20261218
+LastUsed=20261219
 
 [Table][0x3F255539,5]
 RefScale=16

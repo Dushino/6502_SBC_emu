@@ -5,8 +5,6 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-12 steps 10-12 with `ports.cfg` (the bus PB0-PB7 and `trigger` in
-      GTKWave and PulseView) by the author
 - [ ] Manual check UI-20 steps 1-5 (the configuration window on the real machines, a serial
       adapter, the forms of the keypad and display) by the author
 - [ ] Manual check UI-21 steps 1-4 (another machine on the desktop, the start without a
@@ -41,6 +39,11 @@ _None open._
 
 ## Done
 
+- [x] Manual check UI-12 (logic analyser) by the author: all steps confirmed (2026-12-19);
+      the export of this day is of the Ex65C02SBC (IRQ and `trigger`)
+- [x] Documentation bug (found 2026-12-19): the overview table of `docs/plan.md` still said
+      *not run yet* for manual checks that passed (UI-4, UI-12, UI-19, UI-22 steps 1-6) or
+      became automatic (UI-5 to UI-9, UI-13). Fixed after `docs/manual-checks.md`
 - [x] Manual check BIOS-1 confirmed by the author (2026-12-18): the run of 2026-12-16 stands;
       the BIOS only initialises so far, thorough tests come with the work on the BIOS
 - [x] Requirement (author, 2026-12-18, manual check UI-22): with a breakpoint on `bios.zap:16`
@@ -83,7 +86,7 @@ _None open._
 - [x] Manual check UI-19 (colour schemes) by the author: all steps passed (2026-12-18)
 - [x] Manual check UI-12 steps 10-12 and 15 by the author (2026-12-18): passed with an export
       of the Ex65C02SBC (IRQ) in GTKWave (*Zoom Fit* works) and PulseView; the speed stays at
-      100 %. The export of `ports.cfg` is still to be checked (Next steps)
+      100 %. The rest confirmed on 2026-12-19 (above)
 - [x] Requirement (author, 2026-12-18): git ignores the VCD files the logic analyser exports
       (`*.vcd`); they are saved next to the configuration by default, e.g.
       `machines/Ex65C02SBC/Ex65C02SBC-analyser.vcd`, and must not get into a commit.

@@ -21,7 +21,7 @@ after changes to the user interface, and all of them before a release.
 | [BUILD-1](#build-1-the-program-as-one-file) | The program as one file | 2026-12-18, passed (author) |
 | [UI-10](#ui-10-font) | Fonts and their size | automatic (plan steps 38, 41) |
 | [UI-11](#ui-11-pin-points) | Pin points | 2026-12-18, step 13 passed (author); the rest automatic (plan step 35) |
-| [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | 2026-12-18, steps 2, 10-12 and 15 passed with an export of the Ex65C02SBC (author); the export of `ports.cfg` (PB0-PB7, `trigger`) not checked yet; the rest automatic (plan step 35) |
+| [UI-12](#ui-12-logic-analyser-plan-step-26) | Logic analyser | 2026-12-19, steps 2, 10-12 and 15 passed (author); the rest automatic (plan step 35) |
 | [UI-13](#ui-13-pattern-generator-plan-step-28) | Pattern generator | automatic (plan step 36) |
 | [UI-14](#ui-14-keypad-matrix-plan-step-29) | Keypad matrix | automatic (plan step 36) |
 | [UI-15](#ui-15-seven-segment-display-plan-step-30) | Seven-segment display | 2026-12-18, steps 2 and 9 passed (author); the rest automatic (plan step 37) |
@@ -317,6 +317,7 @@ Results of the last run:
 | --- | --- | --- |
 | 2026-12-18 | Xubuntu 26.04.1 LTS (author) | step 2 passed; GTKWave read an export of the Ex65C02SBC (IRQ of the VIA only, no trigger; the file has the IRQ pulses 10 ms apart); steps 10-12 as written and 15 not run yet, PulseView not installed |
 | 2026-12-18 | Xubuntu 26.04.1 LTS, GTKWave, PulseView (author) | steps 10-12 and 15 passed with an export of the Ex65C02SBC (IRQ); *Zoom Fit* in GTKWave shows the whole recording; the export of `ports.cfg` (PB0-PB7, `trigger`) still to be checked |
+| 2026-12-19 | Xubuntu 26.04.1 LTS, GTKWave, PulseView (author) | all steps confirmed by the author; the export of this day is of the Ex65C02SBC (IRQ and `trigger`, the IRQ pulses 10 ms apart) |
 
 ## UI-13: Pattern generator (plan step 28)
 

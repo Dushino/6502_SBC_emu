@@ -61,17 +61,17 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 15 | Serial port | A6 | done |
 | 16 | Main window and run loop | A9 | done (manual check UI-2 by the author) |
 | 17 | Debugger panels | A9 | done (manual check UI-3 by the author) |
-| 18 | G3 peripheral windows | A9 | done (manual check UI-4 not run yet) |
-| 19 | *Load program* dialog and power cycle | A9 | done (manual check UI-5 not run yet) |
+| 18 | G3 peripheral windows | A9 | done (manual check UI-4 by the author) |
+| 19 | *Load program* dialog and power cycle | A9 | done (check UI-5 automatic, step 34) |
 | 20 | First run with the real BIOS and ESP32 | all | done (manual check BIOS-1 by the author) |
-| 21 | 6522 VIA, part 2: handshake, shift register | A5, A9 | done (manual check UI-6 not run yet) |
-| 22 | `PORT_IN` and `PORT_OUT` | A5, A9 | done (manual check UI-7 not run yet) |
-| 23 | 6520 PIA | A5, A9 | done (manual check UI-8 not run yet) |
-| 24 | 6526 CIA | A5, A9 | done (manual check UI-9 not run yet) |
+| 21 | 6522 VIA, part 2: handshake, shift register | A5, A9 | done (check UI-6 automatic, step 33) |
+| 22 | `PORT_IN` and `PORT_OUT` | A5, A9 | done (check UI-7 automatic, step 34) |
+| 23 | 6520 PIA | A5, A9 | done (check UI-8 automatic, step 33) |
+| 24 | 6526 CIA | A5, A9 | done (check UI-9 automatic, step 33) |
 | 25 | Logic analyser, part 1: recording, trigger, VCD export | A8 | done |
-| 26 | Logic analyser, part 2: its window | A9 | done (manual check UI-12 not run yet) |
+| 26 | Logic analyser, part 2: its window | A9 | done (manual check UI-12 by the author) |
 | 27 | Pattern generator, part 1: file format and driving the pins | A5, A8 | done |
-| 28 | Pattern generator, part 2: its window and table editor | A9 | done (manual check UI-13 not run yet) |
+| 28 | Pattern generator, part 2: its window and table editor | A9 | done (check UI-13 automatic, step 36) |
 | 29 | Keypad matrix | A5, A9 | done |
 | 30 | Seven-segment display | A5, A9 | done |
 | 31 | 6530 RRIOT and `MIRROR` | A2, A5, A9 | done |
@@ -85,14 +85,14 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 39 | Slowed-down run (10× to 1 000 000× slower) | A7, A9 | done |
 | 40 | Keyboard shortcuts for the speed | A9 | done |
 | 41 | A proportional font for the texts of the user interface | A9 | done |
-| 42 | A light colour scheme and the scheme of the system | A9 | done (manual check UI-19 not run yet) |
+| 42 | A light colour scheme and the scheme of the system | A9 | done (manual check UI-19 by the author) |
 | 43 | Configuration window: system items, files, memory map | A3, A9 | done (manual check UI-20 not run yet) |
 | 44 | Configuration window: forms of keypads and displays | A9 | done |
 | 45 | New, open and save-as configuration; start without a configuration; run after start | A9 | done (manual check UI-21 not run yet) |
 | 46 | Configuration window: preview of keypads and displays | A9 | done |
-| 47 | Source-level debugging, part 1: the debug file of ld65 and the panel *Source* | A3, A8, A9 | done (manual check UI-22 not run yet) |
-| 48 | Source-level debugging, part 2: breakpoints on source lines, stepping by lines | A8, A9 | done (manual check UI-22 steps 4-5 not run yet) |
-| 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | done (manual check UI-22 step 6 not run yet) |
+| 47 | Source-level debugging, part 1: the debug file of ld65 and the panel *Source* | A3, A8, A9 | done (manual check UI-22 by the author) |
+| 48 | Source-level debugging, part 2: breakpoints on source lines, stepping by lines | A8, A9 | done (manual check UI-22 steps 4-5 by the author) |
+| 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | done (manual check UI-22 step 6 by the author) |
 | 50 | Source-level debugging, part 4: code without a `.zap` line or a source; *Follow PC* stays on | A8, A9 | done (manual check UI-22 step 7 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
