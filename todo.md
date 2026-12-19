@@ -5,7 +5,7 @@ Every new bug or requirement is written here first and only then worked on.
 
 ## Next steps
 
-- [ ] Manual check UI-22 steps 7-9 (code without `.zap` lines in the assembly, F10 after *Reset*
+- [ ] Manual check UI-22 steps 7-10 (code without `.zap` lines in the assembly, F10 after *Reset*
       in the toolbar, F11 through a `.zap` line, with the real BIOS) by the author
 - [ ] The plan is done: go on with the requirements and bugs below (the author decides the order)
 
@@ -35,6 +35,25 @@ _None open._
 
 ## Done
 
+- [x] Requirement (author, 2026-12-19, manual check UI-22 step 9): F11 that goes from the `.zap`
+      to the `.s` (or to another file in general) should first only show the instruction it is
+      going to execute, and execute it with the next press. Now the first instruction of the
+      line is executed by the press that switches the view, so it is never seen, and a line of
+      one instruction is never shown in the `.s` at all. The author asks whether this makes
+      sense and whether it is inconsistent with anything
+      Found (the instructions of every F11 on the real BIOS): F11 executes instructions never
+      shown in three places: the first one of a line without a call (`vga.zap:202`,
+      `system.zap:70`); the parameters and the call of a line with a call (`vga.zap:251`:
+      `LDA`, `LDX`, `JSR`; `vga.zap:190`: four); the rest of the line after the return from a
+      procedure (`bios.zap:32`: `BEQ` after the `RTS`). Going to another file by a call or a
+      jump loses nothing: the PC stands before the line shown (`bios.zap:15` → `vga.zap:180`)
+      Decided by the author (2026-12-19), plan step 52; it may change again after some use:
+      1. F11 on a line without a call first only shows its first instruction in the `.s`,
+         without executing it; every next press executes the instruction shown
+      2. F11 on a line with a call enters the procedure at once, as before (the parameters
+         and the call are executed without being shown)
+      3. F11 that returns into the middle of a `.zap` line stops there, in the `.s`
+      Done in plan step 52; checked with the real BIOS; manual check UI-22 steps 9 and 10
 - [x] Requirement (author, 2026-12-19, manual check UI-22 step 7): F11 on `vga.zap:202` of the
       real BIOS should show the place in the `.s`, but it goes to the next line as F10 does.
       Found: as designed in plan steps 48-50. The line (`bg_ptr^ = VGA_BG`) is `LDA`, `STA`

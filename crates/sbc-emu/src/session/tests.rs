@@ -1099,11 +1099,13 @@ fn stepping_goes_on_in_the_assembly_and_then_by_instructions() {
     assert_eq!(step(false), at(0xE002, "-"), "INX");
     assert_eq!(step(true), at(0xE003, "-"), "RTS, F10 too");
     assert_eq!(step(false), at(0xF024, "prog.s:61"), "RTS after the block");
-    // Back in `main` (in the middle of `Twice()`): on to the next line.
+    // Back in `main`, in the middle of `Twice()`: it stops there, before
+    // the `BRA` (plan step 52), then on to the next line.
+    assert_eq!(step(false), at(0xF00E, "prog.zap:12"));
     assert_eq!(step(false), at(0xF009, "prog.zap:11"));
 }
 
-/// Plan step 51: F11 on a `.zap` line without a call.
+/// Plan steps 51 and 52: F11 on a `.zap` line without a call.
 #[test]
 fn stepping_into_a_line_without_a_call_goes_through_its_instructions() {
     let (_, mut session) = zap_session();
@@ -1130,19 +1132,29 @@ fn stepping_into_a_line_without_a_call_goes_through_its_instructions() {
         until_paused(session, &mut now);
         shown(session)
     };
-    // `STA _STORE$VAL` done, then `LDA _STORE$VAL`: in the assembly.
+    // First `STA _STORE$VAL` is only shown, in the assembly; nothing is
+    // executed. Then every step executes the instruction shown.
+    let before = session.machine().cycles();
+    assert_eq!(step(&mut session, false), inside(0xF019, "prog.s:52"));
+    assert_eq!(session.machine().cycles(), before);
     assert_eq!(step(&mut session, false), inside(0xF01B, "prog.s:54"));
+    assert_eq!(session.machine().cycles(), before + 3, "one STA");
     assert_eq!(step(&mut session, false), inside(0xF01D, "prog.s:55"));
     // The end of the line: the block `asm`.
     assert_eq!(step(&mut session, false), in_zap(0xF01F, "prog.s:57"));
 
-    // Step over in the middle of the line finishes it.
+    // Step over finishes the line, from its first instruction shown and
+    // from the middle.
     let back = |session: &mut Session| {
         let mut registers = session.machine().cpu().registers();
         registers.pc = 0xF019;
         session.set_registers(registers);
     };
     back(&mut session);
+    assert_eq!(step(&mut session, false), inside(0xF019, "prog.s:52"));
+    assert_eq!(step(&mut session, true), in_zap(0xF01F, "prog.s:57"));
+    back(&mut session);
+    step(&mut session, false);
     assert_eq!(step(&mut session, false), inside(0xF01B, "prog.s:54"));
     assert_eq!(step(&mut session, true), in_zap(0xF01F, "prog.s:57"));
 
@@ -1160,11 +1172,62 @@ fn stepping_into_a_line_without_a_call_goes_through_its_instructions() {
     assert_eq!(session.sources().files[file].name, "prog.s");
     assert_eq!((address(54), address(57)), (Some(0xF01B), Some(0xF01F)));
 
-    // A line of one instruction goes on to the next line.
+    // A line of one instruction is shown too, then on to the next line.
     let mut registers = session.machine().cpu().registers();
     registers.pc = 0xF009;
     session.set_registers(registers);
+    let shown = (
+        0xF009,
+        "prog.s:32".to_string(),
+        Some("prog.zap:11".to_string()),
+    );
+    assert_eq!(step(&mut session, false), shown);
     assert_eq!(step(&mut session, false), in_zap(0xF00B, "prog.zap:12"));
+}
+
+/// Plan step 52: F11 at a return stops where it leads to, also in the
+/// middle of a `.zap` line; step over goes on to the next line as before.
+#[test]
+fn a_return_into_the_middle_of_a_line_is_shown() {
+    let (_, mut session) = zap_session();
+    let mut now = Duration::ZERO;
+    for (over, pc, place, stepped) in [
+        (false, 0xF00E, "prog.s:35", Some("prog.zap:12")),
+        (true, 0xF009, "prog.zap:11", None),
+    ] {
+        // The `RTS` after the block `asm` of `Store`.
+        session
+            .add_breakpoint(Location::Address(0xF024), None)
+            .unwrap();
+        session.start(Command::Run, now);
+        until_paused(&mut session, &mut now);
+        session.clear_points();
+        session.step_line(over, now);
+        until_paused(&mut session, &mut now);
+        assert_eq!(session.machine().cpu().registers().pc, pc);
+        let name = |line: Option<SourceRef>| line.map(|line| session.sources().place(line));
+        assert_eq!(name(session.pc_line()).as_deref(), Some(place));
+        assert_eq!(name(session.stepped_line()).as_deref(), stepped);
+    }
+
+    // The return from an interrupt too: an `RTI` in RAM, back to the `LDA`
+    // in the middle of `copy = val`.
+    let mut registers = session.machine().cpu().registers();
+    (registers.pc, registers.s) = (0x0300, 0xF0);
+    session.set_registers(registers);
+    for (address, byte) in [
+        (0x0300, 0x40),
+        (0x01F1, 0x04),
+        (0x01F2, 0x1B),
+        (0x01F3, 0xF0),
+    ] {
+        session.poke(address, byte, None).unwrap();
+    }
+    session.step_line(false, now);
+    until_paused(&mut session, &mut now);
+    let name = |line: Option<SourceRef>| line.map(|line| session.sources().place(line));
+    assert_eq!(name(session.pc_line()).as_deref(), Some("prog.s:54"));
+    assert_eq!(name(session.stepped_line()).as_deref(), Some("prog.zap:23"));
 }
 
 /// Plan step 51: `Store(counter)`, the last line of `Twice`, is `JMP

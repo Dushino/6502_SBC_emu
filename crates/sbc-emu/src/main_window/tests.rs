@@ -850,7 +850,13 @@ fn code_without_a_zap_line_or_a_source_is_shown_in_the_assembly_or_disassembly()
     assert_eq!(pc(&robot), 0xF019);
     robot.expect(&["23  F019"]);
     // `copy = val` has no call: its instructions, shown in the assembly
-    // (plan step 51).
+    // (plan step 51); the first press executes nothing (plan step 52).
+    let cycles = robot.session().machine().cycles();
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF019);
+    assert_eq!(robot.session().machine().cycles(), cycles);
+    robot.expect(&["The instructions of prog.zap:23:  copy = val", "52  F019"]);
+    robot.expect_not(&["23  F019"]);
     robot.key(Key::F11);
     assert_eq!(pc(&robot), 0xF01B);
     robot.expect(&[
@@ -898,6 +904,10 @@ fn code_without_a_zap_line_or_a_source_is_shown_in_the_assembly_or_disassembly()
     assert_eq!(pc(&robot), 0xF024);
     assert!(!robot.window.panels.source.shows_disassembly());
     robot.expect(&["61  F024"]);
+    // Returned into the middle of `Twice()`: the `BRA` after the call.
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF00E);
+    robot.expect(&["The instructions of prog.zap:12:  Twice()", "35  F00E"]);
     robot.key(Key::F11);
     assert_eq!(pc(&robot), 0xF009);
     robot.expect(&["11  F009"]);
@@ -1156,6 +1166,9 @@ fn a_program_of_zapc_is_shown_and_stepped_by_its_zap_lines() {
     robot.key(Key::F10);
     assert_eq!(pc(&robot), 0xF009, "counter += 1");
     assert_eq!(robot.session().source_line_at(pc(&robot)), Some(at(11)));
+    robot.key(Key::F11);
+    assert_eq!(pc(&robot), 0xF009, "`INC _COUNTER` only shown");
+    robot.expect(&["The instructions of prog.zap:11:  counter += 1"]);
     robot.key(Key::F11);
     assert_eq!(pc(&robot), 0xF00B, "Twice()");
     robot.key(Key::F11);

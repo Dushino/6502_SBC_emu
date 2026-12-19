@@ -627,15 +627,18 @@ routine of another ROM) is stepped by instructions: F11 stops at its first
 instruction. A breakpoint stops the step; F6 pauses it.
 Shift+F11 steps out of the subroutine as before.
 
-At the level *Zap*, F11 and F10 differ on every line of more than one
-instruction:
+At the level *Zap*, F11 and F10 differ:
 
-- On a line with a call, F11 enters the procedure called. On a line without
-  a call it goes **through the instructions of the line**: it executes the
-  first one and shows the second one in the assembly, with the note *The
-  instructions of vga.zap:202: bg_ptr^ = VGA_BG*; at the end of the line the
-  panel is back in the `.zap` file. A line of one instruction goes on to the
-  next line.
+- On a line with a call, F11 enters the procedure called (the instructions
+  before the call, which prepare the parameters, are executed without being
+  shown). On a line without a call it goes **through the instructions of the
+  line**: the first press only shows the first instruction in the assembly,
+  with the note *The instructions of vga.zap:202: bg_ptr^ = VGA_BG*, and
+  executes nothing; every next press executes the instruction shown. At the
+  end of the line the panel is back in the `.zap` file.
+- F11 at the end of a procedure called in the middle of a line (`if
+  ACIA_IsByte()`) stops behind the call, shown in the assembly, before the
+  rest of the line; when nothing is left of the line, at the next line.
 - F10 executes the whole line with its calls, or the rest of it from the
   middle of the line. A call at the end of a procedure, which `zapc` makes
   as a jump (`BRA _CPY_2K_MEM` instead of `JSR` and `RTS`), counts as a

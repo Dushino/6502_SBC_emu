@@ -98,6 +98,9 @@ pub struct SourcePanel {
     menu_open: bool,
     /// The last stop of the program the view went to.
     pc_watch: PcWatch,
+    /// The line of the PC in the last frame: F11 into a `.zap` line shows
+    /// the same PC in the assembly (plan step 52).
+    pc_line_seen: Option<SourceRef>,
     /// Where the tests put the window.
     #[cfg(test)]
     placement: Option<[[f32; 2]; 2]>,
@@ -120,6 +123,7 @@ impl Default for SourcePanel {
             shown: false,
             menu_open: false,
             pc_watch: PcWatch::default(),
+            pc_line_seen: None,
             #[cfg(test)]
             placement: None,
         }
@@ -219,6 +223,7 @@ impl SourcePanel {
             shown,
             menu_open,
             pc_watch,
+            pc_line_seen,
             #[cfg(test)]
             placement,
         } = self;
@@ -304,10 +309,12 @@ impl SourcePanel {
             // *Follow PC*, unless the user works in the panel.
             let running = session.is_running();
             let pc = session.machine().cpu().registers().pc;
-            let stopped = pc_watch.stopped(running, pc, session.machine().cycles());
+            let pc_line = session.pc_line();
+            let stopped = pc_watch.stopped(running, pc, session.machine().cycles())
+                || (!running && pc_line != *pc_line_seen);
+            *pc_line_seen = pc_line;
             let held = (ui.is_window_hovered() && running) || std::mem::take(menu_open) || picked;
             let reveal = stopped || (*follow_pc && running && !held);
-            let pc_line = session.pc_line();
             // The disassembly only at a stop: while running, the PC may
             // pass through code without a source many times a frame.
             let mut to_line = None;

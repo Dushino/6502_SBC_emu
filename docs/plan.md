@@ -95,6 +95,7 @@ Bugs and new requirements found during a step go into `todo.md` first.
 | 49 | Source-level debugging, part 3: the `.zap` source of `zapc` | A8, A9 | done (manual check UI-22 step 6 by the author) |
 | 50 | Source-level debugging, part 4: code without a `.zap` line or a source; *Follow PC* stays on | A8, A9 | done (manual check UI-22 steps 7 and 8 not run yet) |
 | 51 | Source-level debugging, part 5: F11 through the instructions of a `.zap` line, F10 over a call made as a jump | A4, A8, A9 | done (manual check UI-22 step 9 not run yet) |
+| 52 | Source-level debugging, part 6: F11 shows an instruction before it executes it | A9 | done (manual check UI-22 steps 9 and 10 not run yet) |
 
 After step 20 the emulator is usable for the BIOS work. Steps 21–24 add the
 peripherals the reference machine does not need.
@@ -1146,7 +1147,7 @@ it is):
   with a call F11 enters the procedure called, as before.
 - The first F11 executes the first instruction and shows the second one; a
   line of one instruction goes on to the next line: every press executes
-  something.
+  something. (Changed in step 52.)
 - F10 goes over a call made as a jump (`JMP`, `BRA` or a branch to the label
   of another procedure) as over a `JSR`: it stops after the procedure
   returned.
@@ -1164,6 +1165,34 @@ have the addresses of all their lines. Checked with the real BIOS from the
 reset on: 202 → `bios.s:281` → 204 with F11; 190 → 181, 243 → 182 and
 `bios.zap:16` → 32 with F10; in 300 presses of F10, and of F11, every one
 moved the line shown.
+
+### Step 52: Source-level debugging, part 6: F11 shows an instruction before it executes it
+
+Found by the author in manual check UI-22 (2026-12-19): the F11 that goes
+from the `.zap` to the `.s` executed the first instruction of the line at
+once, so it was never seen, and a line of one instruction was never shown in
+the `.s` at all.
+
+Decided by the author (2026-12-19; to be judged in use, it may change):
+
+- F11 on a `.zap` line without a call first only shows the instruction at
+  the PC in the assembly and executes nothing; every next press executes
+  the instruction shown.
+- On a line with a call F11 enters the procedure at once, as before: the
+  instructions before the call are the only ones executed unseen.
+- F11 that returns into the middle of a `.zap` line stops there, shown in
+  the assembly (before, the rest of the line was executed).
+- Going to another file by a call or a jump needs no press of its own: the
+  PC stands before the line shown. F10, the level *Assembly* and the panel
+  *Disassembly* stay as they are.
+
+Done: `Session::step_line` (the first press sets `inside_line` without a
+command for the debugger; `RTS` and `RTI` are executed by `StepInto`);
+the panel *Source* goes to the line of the PC also when only the line
+changed, not the PC (`pc_line_seen`). Checked with the real BIOS: 202 →
+`bios.s:280` → 281 → 204; `system.zap:70` → `bios.s:428` → 73;
+`bios.zap:32` → … → `bios.s:498` (`RTS`) → 762 (`BEQ`) → 38; in 300 presses
+of F11, and of F10, every one moved the line shown.
 
 ## Later
 

@@ -766,10 +766,13 @@ the cycle count.
   by its name alone, by its whole path when two have the same name). The
   `.zap` files are read from the paths of the comments, or else found by
   name next to the assembly and in the directories above it.
-- **Into and over a `.zap` line** (plan step 51): F11 on a line without a
-  call, or behind its last call, goes through its instructions one at a
-  time, shown in the assembly, up to the end of the line; on a line with a
-  call it enters the procedure called. F10 goes over a call made as a jump
+- **Into and over a `.zap` line** (plan steps 51 and 52): F11 on a line
+  without a call, or behind its last call, goes through its instructions,
+  shown in the assembly, up to the end of the line: the first press only
+  shows the instruction at the PC and executes nothing, each of the next
+  ones executes the instruction shown; on a line with a call it enters the
+  procedure called. F11 on `RTS` or `RTI` executes this one instruction and
+  stops, also in the middle of a `.zap` line (shown in the assembly). F10 goes over a call made as a jump
   (a jump or branch to the label of another procedure, or the code going on
   into the procedure that follows) as over a `JSR`, up to the return to the
   caller. The level *Assembly* steps by its lines as before.

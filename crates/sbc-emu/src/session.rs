@@ -29,6 +29,10 @@ use crate::status::{
 };
 use crate::stim_table::PinDevice;
 
+/// The opcodes of the returns from a subroutine and from an interrupt.
+const RTS: u8 = 0x60;
+const RTI: u8 = 0x40;
+
 /// Wall time given to the emulation in one frame at maximum speed; the rest
 /// of a frame (1/60 s) is left for drawing.
 pub const MAX_SPEED_TIME: Duration = Duration::from_millis(10);
@@ -123,11 +127,13 @@ pub struct Session {
     zap_calls: Vec<ZapCall>,
     /// Where stepping by the lines of the level shown stops.
     line_stops: LineStarts,
-    /// The command running goes through the instructions of a `.zap` line
-    /// (F11 on a line without a call, plan step 51).
-    through_line: bool,
-    /// The PC and the cycle where such a command stopped last: while the
-    /// machine stands there, the place is shown in the assembly.
+    /// The command running is F11 at the `.zap` level: where it stops in
+    /// the middle of a `.zap` line, the place is shown in the assembly
+    /// (plan steps 51 and 52).
+    into_line: bool,
+    /// The PC and the cycle of such a place, or of the start of a `.zap`
+    /// line F11 went into without executing anything yet: while the machine
+    /// stands there, it is shown in the assembly.
     inside_line: Option<(u16, u64)>,
     /// The level of sources shown and stepped by.
     level: SourceLevel,
@@ -150,7 +156,7 @@ impl Session {
             symbol_infos: Vec::new(),
             zap_calls: Vec::new(),
             line_stops: LineStarts::default(),
-            through_line: false,
+            into_line: false,
             inside_line: None,
             level: SourceLevel::default(),
             debugger: Debugger::new(),
@@ -300,17 +306,28 @@ impl Session {
         (!calls).then_some(rest)
     }
 
+    /// Where the machine stands: the PC and the cycle.
+    fn place(&self) -> (u16, u64) {
+        let machine = self.machine();
+        (machine.cpu().registers().pc, machine.cycles())
+    }
+
+    /// Whether `pc` is in the middle of the code of a `.zap` line.
+    fn in_the_middle(&self, pc: u16) -> bool {
+        self.zap_infos
+            .iter()
+            .filter_map(|debug| debug.info.line_at(pc))
+            .any(|line| line.ranges.iter().all(|range| range.start() != pc))
+    }
+
     /// The `.zap` line whose instructions F11 goes through: the machine
-    /// stands between two of them, where such a step stopped.
+    /// stands before one of them, shown in the assembly.
     pub fn stepped_line(&self) -> Option<SourceRef> {
-        let pc = self.machine().cpu().registers().pc;
-        if self.source_level() != SourceLevel::Zap
-            || self.inside_line != Some((pc, self.machine().cycles()))
-            || self.source_line_starting_at(pc).is_some()
-        {
+        let place = self.place();
+        if self.source_level() != SourceLevel::Zap || self.inside_line != Some(place) {
             return None;
         }
-        self.source_line_at(pc)
+        self.source_line_at(place.0)
             .filter(|line| !self.sources().files[line.file].fallback)
     }
 
@@ -547,14 +564,31 @@ impl Session {
 
     /// Steps one source line (F11 and F10 in the panel *Source*): into
     /// calls, or `over` them and interrupts. Into a `.zap` line without a
-    /// call means through its instructions, one at a time (plan step 51).
+    /// call means through its instructions (plan step 51): the first step
+    /// only shows the one at the PC in the assembly, without executing it
+    /// (plan step 52), each of the next ones executes one.
     pub fn step_line(&mut self, over: bool, now: Duration) {
-        let pc = self.machine().cpu().registers().pc;
-        let rest = if over {
-            None
-        } else {
+        let place = self.place();
+        let pc = place.0;
+        let into = !over && self.source_level() == SourceLevel::Zap;
+        let rest = if into {
             self.rest_without_call(pc)
+        } else {
+            None
         };
+        if rest.is_some() && self.inside_line != Some(place) {
+            self.inside_line = Some(place);
+            self.last_stop = None;
+            return;
+        }
+        // A return may lead into the middle of a `.zap` line: it stops
+        // there, so that the rest of the line is not executed unseen.
+        let opcode = self.machine().bus().peek(pc);
+        if into && matches!(opcode, RTS | RTI) {
+            self.start(Command::StepInto, now);
+            self.into_line = true;
+            return;
+        }
         let mut stops = self.line_stops.clone();
         if let Some(rest) = rest {
             for debug in &self.setup.debug_infos {
@@ -570,7 +604,7 @@ impl Session {
             Command::StepLine
         };
         self.start(command, now);
-        self.through_line = rest.is_some();
+        self.into_line = into;
     }
 
     /// Removes the breakpoints at `address` if there are any, otherwise
@@ -804,7 +838,7 @@ impl Session {
     pub fn start(&mut self, command: Command, now: Duration) {
         self.debugger.start(command, &self.setup.machine);
         self.last_stop = None;
-        self.through_line = false;
+        self.into_line = false;
         self.inside_line = None;
         self.restart_timing(now);
     }
@@ -1139,8 +1173,9 @@ impl Session {
         };
         self.meter.record(clock(), machine.cycles());
         if let Some(stop) = stop {
-            if self.through_line {
-                self.inside_line = Some((machine.cpu().registers().pc, machine.cycles()));
+            let (pc, cycles) = self.place();
+            if self.into_line && self.in_the_middle(pc) {
+                self.inside_line = Some((pc, cycles));
             }
             self.last_stop = Some(stop);
             self.meter.clear();

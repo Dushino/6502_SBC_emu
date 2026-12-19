@@ -31,7 +31,7 @@ after changes to the user interface, and all of them before a release.
 | [UI-19](#ui-19-colours-plan-step-42) | Colour schemes | 2026-12-18, steps 1-5 passed (author); the choice and the scheme of the system automatic (plan step 42) |
 | [UI-20](#ui-20-configuration-window-plan-step-43) | Configuration window | 2026-12-19, steps 1-5 passed (author); the window, the draft, saving, the forms automatic (plan steps 43, 44) |
 | [UI-21](#ui-21-machines-plan-step-45) | Machines: new, open, save as, start without a configuration | 2026-12-19, steps 1-4 passed (author); the dialogs and switches automatic (plan step 45) |
-| [UI-22](#ui-22-source-plan-steps-47-51) | The panel *Source*, breakpoints and steps on lines | 2026-12-18, steps 1-6 passed (author); steps 7-9 to be run after the changes of 2026-12-19; automatic (plan steps 47, 48, 50, 51) |
+| [UI-22](#ui-22-source-plan-steps-47-52) | The panel *Source*, breakpoints and steps on lines | 2026-12-18, steps 1-6 passed (author); steps 7-10 to be run after the changes of 2026-12-19; automatic (plan steps 47, 48, 50-52) |
 | [SER-1](#ser-1-serial-device-with-the-esp32-peripheral-plan-step-15) | Serial device with the ESP32 | 2026-12-18, passed (author; step 3 by Claude, 2026-12-16) |
 | [BIOS-1](#bios-1-the-real-bios-with-the-esp32-plan-step-20) | The real BIOS with the ESP32 | 2026-12-16, passed |
 
@@ -56,7 +56,7 @@ programs or hardware:
 | How the colour schemes look, the theme of the desktop (UI-19) | 1-5 | 5 min |
 | The configuration window on the real machines, the serial devices (UI-20) | 1-5 | 10 min |
 | Another machine on the desktop, the start without a configuration (UI-21) | 1-4 | 5 min |
-| The panel *Source* with the real BIOS (UI-22) | 1-9 | 10 min |
+| The panel *Source* with the real BIOS (UI-22) | 1-10 | 15 min |
 
 ## UI-1: User interface libraries (plan step 2)
 
@@ -526,7 +526,7 @@ Results of the last run:
 | --- | --- | --- |
 | 2026-12-19 | Xubuntu 26.04.1 LTS (author) | all steps passed |
 
-## UI-22: Source (plan steps 47-51)
+## UI-22: Source (plan steps 47-52)
 
 The test robot checks the panel with the test ROM of the G3 and its debug
 file: `the_source_panel_follows_the_pc_and_the_disassembly_shows_source_lines`
@@ -549,9 +549,10 @@ a source as disassembly with F9 on it), and in the panel *Disassembly*
 `the_wheel_scrolls_whole_lines_and_keeps_follow_pc_on`.
 `f10_steps_by_source_lines_after_a_click_in_the_toolbar` (found by step 7)
 checks which panel F10 and F9 act on after *Reset* in the toolbar. For plan
-step 51 `code_without_a_zap_line_or_a_source_is_shown_in_the_assembly_or_disassembly`
+steps 51 and 52 `code_without_a_zap_line_or_a_source_is_shown_in_the_assembly_or_disassembly`
 goes through the instructions of a `.zap` line, and the tests of the session
-`stepping_into_a_line_without_a_call_goes_through_its_instructions` and
+`stepping_into_a_line_without_a_call_goes_through_its_instructions`,
+`a_return_into_the_middle_of_a_line_is_shown` and
 `stepping_over_a_call_made_as_a_jump`. Run them with
 `cargo test -p sbc-emu stepping`, `cargo test -p sbc-emu source`, `cargo test -p sbc-emu zap` and
 `cargo test -p sbc-emu follow_pc`.
@@ -568,14 +569,15 @@ What needs a person: the real BIOS.
 | 6 | Choose the level *Zap*; pause; F10 several times, F11 on a line that calls a procedure; set a breakpoint on a `.zap` line, F5; choose *Assembly* | The files `CIO.zap`, `bios.zap`, `system.zap`, `vga.zap`; F10 goes by `.zap` lines (`system.zap:63`, `66`, `67`, …), F11 into the procedure at its first `.zap` line; the disassembly shows `; system.zap:66`…; it stops at the breakpoint; in *Assembly* the dot is on the assembly line of that code; the level is kept after closing and starting again |
 | 7 | Level *Zap*: choose `vga.zap` in the list, set a breakpoint on line 251 (`set_2k_mem(0, $68)`), power cycle (the BIOS calls it at the start); F11 several times; with *Follow PC* off too | F11 into `set_2k_mem` shows `./src/bios.s` (line 150 and on) with the note *The assembly of code without `.zap` lines*, steps by its lines through the block `asm`, then back in `vga.zap`; *Follow PC* is never switched off by itself (plan step 50) |
 | 8 | Level *Zap*, paused: *Reset* in the toolbar, then F10 again and again without a click in the panel | Every press moves the marked line: `./src/bios.s:406`-`409`, `system.zap:63`, `66`, …, `./src/bios.s:441`, `442`, `vga.zap:19`, `20`, `21`, `26`, …, `CIO.zap:171`, `./src/bios.s:130` (`JSR _MAIN`; F10 there runs `main`, which does not return: F11 goes into it) |
-| 9 | Level *Zap*: a breakpoint on `vga.zap:202` (`bg_ptr^ = VGA_BG`), *Reset*, F5; F11 twice. Then the same with a breakpoint on 190 (`cpy_2k_mem($F0, page)`) and F10 once | From 202 F11 shows `./src/bios.s:281` (`STA (_BG_PTR)`) with the note *The instructions of vga.zap:202*, then `vga.zap:204`; from 190 F10 goes to `vga.zap:181` (`CLS()`), not into `cpy_2k_mem` |
+| 9 | Level *Zap*: a breakpoint on `vga.zap:202` (`bg_ptr^ = VGA_BG`), *Reset*, F5; F11 three times. Then the same with a breakpoint on 190 (`cpy_2k_mem($F0, page)`) and F10 once | From 202 the first F11 only shows `./src/bios.s:280` (`LDA _VGA_BG`) with the note *The instructions of vga.zap:202* (the cycles do not change), then 281 (`STA (_BG_PTR)`), then `vga.zap:204`; from 190 F10 goes to `vga.zap:181` (`CLS()`), not into `cpy_2k_mem` |
+| 10 | Level *Zap*: a breakpoint on `bios.zap:32` (`if ACIA_IsByte()`), *Reset*, F5; F11 until the function returns | Into `system.zap:136`, through its instructions; after the `RTS` (`./src/bios.s:498`) it stops at `./src/bios.s:762` (`BEQ`) with the note *The instructions of bios.zap:32*, then `bios.zap:38` |
 
 Results of the last run:
 
 | Date | System | Result |
 | --- | --- | --- |
 | 2026-12-18 | Xubuntu 26.04.1 LTS, the real BIOS (author) | steps 1-6 passed; found: after F11 into another file nothing was shown, *Follow PC* having been switched off by choosing a file (plan step 50) |
-| 2026-12-19 | Xubuntu 26.04.1 LTS, the real BIOS (author) | step 7: the breakpoint on `vga.zap:251` stopped the program and showed the line; found: after *Reset* in the toolbar F10 stepped by instructions, so `vga.zap` lines 19-21 took several presses each (fixed; step 8 added); F11 on `vga.zap:202` did not show the assembly (plan step 51; step 9 added); steps 7 to 9 to be run |
+| 2026-12-19 | Xubuntu 26.04.1 LTS, the real BIOS (author) | step 7: the breakpoint on `vga.zap:251` stopped the program and showed the line; found: after *Reset* in the toolbar F10 stepped by instructions, so `vga.zap` lines 19-21 took several presses each (fixed; step 8 added); F11 on `vga.zap:202` did not show the assembly (plan step 51; step 9 added); the first instruction of the line was executed without being shown (plan step 52; step 10 added); steps 7 to 10 to be run |
 
 ## SER-1: Serial device with the ESP32 peripheral (plan step 15)
 
